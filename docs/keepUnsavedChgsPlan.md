@@ -6,7 +6,7 @@
 
 **How to review this revision**
 
-- Read the [five agreed directions](#106-agreed-directions-from-the-december-17-review) from `keepUnsavedChgsPlan_Review.md` and the [open questions and proposed defaults](#107-open-questions-and-proposed-defaults).
+- Read the [agreed directions](#106-agreed-directions-from-the-december-17-review) and [open questions](#107-open-questions-and-proposed-defaults). The nine [PR #2 review threads](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/2) refine the eight original findings. The maintainer settled the original questions in threads 8 and 9. Other review changes, including [cleanup after a new exclusion](#791-adding-an-exclusion-after-saving), await approval.
 - The [proposed PR sequence](#proposed-pull-request-sequence) maps all eight findings to separate follow-up pull requests and acceptance tests. No finding is fixed by the baseline PR. Finding 6 corrects the documented lock order to match the implementation.
 - The [protected and offline recovery plan](protectedRecoveryPlan.md) carries the Phase 2 design. Its implementation waits for Phase 1 acceptance in daily use.
 
@@ -37,10 +37,12 @@
 | Set aside | A retained automatic set the user chose to bypass. It can still be resumed in the manager |
 | Waiting set | An unowned automatic set containing pending work that the current launch did not resume |
 | Window identity | A persistent UUID representing a logical working window across restarts |
-| Missing source | A previously associated document whose location no longer resolves on its verified filesystem |
+| Missing source | A file missing from its expected location while the correct filesystem is mounted |
+| Reference only | A named layout can remember the file’s location for reopening. Recovery does not capture its text |
+| Explicit exclusion | A location or tab the user chose to omit from both named layouts and automatic recovery |
 | Detached draft | A recovered editable buffer retaining an association with an unavailable or conflicting source |
 | Untitled draft | A document that has never had an associated source |
-| Unavailable source | A location whose expected storage is absent or cannot be verified |
+| Unavailable source | A location whose expected storage is absent, mismatched or inaccessible |
 | Protected source | A location requiring encrypted recovery storage when tracking is enabled |
 
 ## 1. Problem
@@ -74,7 +76,7 @@ The December 16 review reproduced the following on Xed 3.4.3.
 - Restore Tabs can attempt to open an empty URI on first use.
 - Both plugins omit unsaved buffer contents from their session representations.
 
-The detailed review and GUI evidence are in `~/Projects/xed_test/xed-session-review.html`.
+See the [baseline test report](recovery.md) and the [isolated GUI scenarios](../tests/gui.py) for the combined plugin’s test coverage.
 
 ### 1.2 External modification and data loss
 
@@ -148,9 +150,9 @@ For example, save **Project** with an edit B based on file A. Continue editing a
 - Session grouping, filtering and sorting.
 - Configurable recovery storage and exclusions.
 - Compatibility with existing saved session lists.
-- Installation and testing on the maintainer's Mint system.
+- Installation and testing on Linux Mint Cinnamon.
 
-Phase 1 reserves the storage and source identity interfaces in §7.11. Protected and remote tracking remain disabled.
+Phase 1 reserves the storage and source identity interfaces in §7.11. Named layouts may contain paths to protected and remote files. Recovery of their contents remains disabled.
 
 ### Deferred
 
@@ -169,7 +171,7 @@ Phase 1 reserves the storage and source identity interfaces in §7.11. Protected
 |---|---|
 | R1 | Restore existing, modified and untitled text documents. |
 | R2 | Preserve unsaved work without automatically writing it to the original file. |
-| R3 | Store ordered file references, view positions and eligible untitled drafts in named sessions. Store edits to sourced files only in automatic sets, including edits to detached files. |
+| R3 | Keep ordered file references, view positions and eligible untitled drafts in named sessions. Keep only a reference for USB, network, vault and oversize files. Omit explicitly excluded tabs. Only automatic sets can hold edits to covered sourced files, including detached drafts. |
 | R4 | Maintain an independent automatic recovery set for each window. |
 | R5 | Resume the newest eligible window on a plain launch and announce other qualifying waiting sets on first launch under §7.5.3. |
 | R6 | Preserve normal behavior when opening explicitly requested files. |
@@ -182,7 +184,7 @@ Phase 1 reserves the storage and source identity interfaces in §7.11. Protected
 | R13 | Preserve existing URI-only session data through migration. |
 | R14 | Protect the last good commit and each session’s previous distinct draft against interruption, corruption and unrelated checkpoints. |
 | R15 | Provide explicit deletion and recovery management operations. |
-| R16 | Reserve interfaces for the [separate Phase 2 plan](protectedRecoveryPlan.md). Never admit protected or remote content to plaintext recovery. |
+| R16 | Reserve interfaces for the [separate Phase 2 plan](protectedRecoveryPlan.md). Never admit protected or remote file contents to plaintext recovery. Apply the reference policy in D9. |
 
 **R17 — Closing and discarding.**
 
@@ -200,7 +202,7 @@ Phase 1 reserves the storage and source identity interfaces in §7.11. Protected
 | Cancel | Preserve the open document and its recovery state |
 | Unexpected termination | Recover the most recent completed checkpoint |
 
-Discard removes the tab from automatic recovery. A named layout and its saved untitled drafts remain intact. A canceled close leaves the window active. Excluded dirty tabs keep Xed’s normal confirmation. Logout, restart, SIGTERM and sudden termination do not count as normal window closes (§7.5).
+Discard removes the tab from automatic recovery. A named layout and its saved untitled drafts remain intact. A canceled close leaves the window active. On window quit, prompt for uncovered dirty tabs only after securing covered work (§7.5.1). Logout, restart, SIGTERM and sudden termination do not count as normal window closes (§7.5).
 
 **R18 — Missing-source identity.** Persist and visibly indicate when a recovered document previously had a source that is now unavailable. Preserve its original location, base contents and source identity through subsequent checkpoints.
 
@@ -210,7 +212,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **R21 — Session organization.** Support grouping and sorting by session type, error status and association with the current window, with secondary sorting by timestamp, name and tab count.
 
-**R22 — Atomic named saves.** Save the layout, automatic recovery of pending work, current association and history event together. Identify any uncovered files and ensure that a successful named save leaves no pending edits unprotected (§7.3.1).
+**R22 — Atomic named saves.** When recovery is enabled, commit the layout, automatic set with every covered pending edit and draft, current association and history event together. Uncovered file edits may remain open after a warning naming each one. With recovery off, a named save can proceed after all sourced edits are saved. Eligible untitled drafts stay in the named layout (§7.3.1).
 
 **R23 — Resume by identity.** Match by current named session UUID. Switch to a live owner or offer recovery of a closed set. Retain bypassed work until resumed or explicitly discarded.
 
@@ -228,13 +230,13 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR3 — Durability.** A failed checkpoint must leave the previous completed checkpoint recoverable.
 
-**NFR4 — Privacy.** Use owner-only storage. Exclude sensitive sources unless their recovery policy permits them. Keep document contents out of logs.
+**NFR4 — Privacy.** Use owner-only storage. Disclose plaintext references and respect explicit exclusions for names, paths and contents. Keep file contents, excluded paths and credentials out of logs.
 
 **NFR5 — Predictability.** Recovery must never silently overwrite an original file.
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. The separate checkout at `~/Projects/xed` (3.9.5) was compared by source only. Runtime compatibility there remains unverified.
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Xed 3.9.5 was compared by source only. Runtime compatibility there remains unverified.
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 
@@ -250,9 +252,11 @@ Initial performance targets for small local documents are less than 50 ms additi
 
 ### D2 — Save the layout and recover the work together
 
-**R2–R4, R20, R22, R23 · Finding 2 · Agreed.** A named session stores file references, tab order, active document, cursor positions, selections and copies of eligible untitled drafts. A file with a missing original remains a sourced file. Its pending edits and base belong exclusively to automatic recovery.
+**R2–R4, R20, R22, R23 · Finding 2 · Agreed.** A named session stores file references, tab order, active document, view state for covered files and copies of eligible untitled drafts. A file with a missing original remains a sourced file. Its pending edits and base belong exclusively to automatic recovery.
 
-Saving or updating a name also commits the window’s automatic set (§7.3.1). Later edits and normal file saves advance only that set. To reopen a name, resolve its current automatic sets first (§7.6). Copies of file edits under a name can outlive later Ctrl+S saves and create false conflicts. Use Save As or version control to keep deliberate variants. Untitled drafts need a named copy because they have no disk version.
+For USB, network, vault and oversize files, save only the reference needed to reopen the tab. Explicit exclusions override even this reference. Explain any omissions by name in the save dialog. See D9 for privacy and §7.3.1 for edits that cannot be recovered.
+
+When recovery is on, saving or updating a name also commits the window’s automatic set (§7.3.1). Later edits and normal file saves advance only that set. To reopen a name, resolve its current automatic sets first (§7.6). Copies of file edits under a name can outlive later Ctrl+S saves and create false conflicts. Use Save As or version control to keep deliberate variants. Untitled drafts need a named copy because they have no disk version.
 
 ### D3 — One automatic set per logical window
 
@@ -282,29 +286,38 @@ Keep named sessions until explicitly removed. Retain unresolved and unsaved work
 
 **R2, R8, R9, R19, R24 · Findings 2 and 8 recommendation.** Restore editable drafts, mark conflicts on the tab and defer the decision until Save or explicit Resolve. Per-file dialogs can block the entire restore. Opening a shared file alone does not change its contents. Default to keeping both versions. Verify the disk version again immediately before replacement.
 
-### D9 — Include local boot disks by default
+### D9 — Separate file references from content recovery
 
-**R10, R12, R18, R19, R26 · Finding 1 · Agreed.** A fixed list of root and home paths misses ordinary data disks. Accepting every native pathname would admit remote mounts and unlocked vaults. Evaluate exclusions first, then the configured mount and its live identity.
+**R3, R10, R12, R18, R19, R26 · Finding 1 and PR #2 comment 8.** Decide separately whether the project may remember a file and whether the plugin may copy its text. Evaluate explicit exclusions first, including resolved aliases. Then apply the most specific configured and live mount, including nested mounts.
 
-| Location | Phase 1 policy |
-|---|---|
-| Excluded document or directory, including resolved path aliases | Exclude. This overrides every inclusion below |
-| `/`, `/home`, login-mounted home and `/tmp` on the root disk | Include ordinary local documents |
-| Local boot mount in `/etc/fstab` without `noauto` | Include local filesystems, including NTFS, FAT and exFAT, when verified |
-| Network filesystem, even if listed in `/etc/fstab`, or remote URI | Exclude |
-| `noauto` entry, USB or removable media, vaults and other FUSE mounts | Exclude |
-| Additional boot mount provided only by a systemd unit | Outside Phase 1 detection. Document this limitation |
-
-Use the most specific expected mount point and the live filesystem type. An fstab type of `auto` conveys no type guarantee. Include local `ext4`, `xfs`, `ntfs3`, `vfat`, `exfat` and verified local NTFS presented as `fuseblk`. Do not treat arbitrary FUSE mounts such as `fuse.sshfs` as NTFS. Apply the rules to nested mounts as well. The maintainer’s four boot disks are test cases, never hard-coded exceptions.
-
-| Mount point | Expected live type | Special case |
+| Source | Named layout | Automatic content recovery |
 |---|---|---|
-| `/mnt/data2` | ext4 | Ordinary local data disk |
-| `/mnt/xfsstore` | xfs | Ordinary local data disk |
-| `/mnt/xfsstore2` | xfs | `auto`, `nofail` |
-| `/mnt/ntfs_backup` | fuseblk (NTFS) | `auto`, `nofail` |
+| Explicitly excluded location or tab | Omit entirely, even if another row would allow a reference | None |
+| Local root, home, login-mounted home or temporary directory on the root disk | File reference and view state | Eligible |
+| Local boot mount listed in `/etc/fstab` without `noauto`, including NTFS, FAT and exFAT | File reference and view state | Eligible while mounted on the expected filesystem |
+| Network filesystem, including a boot mount, or remote URI | Reference only | None |
+| USB or removable media, `noauto`, vaults and other FUSE mounts | Reference only | None |
+| Additional boot mount defined only in a systemd unit | Reference only | Outside Phase 1 mount detection |
+| File over the document size limit | Reference only, even on an otherwise eligible disk | None for the oversized text |
 
-Record the filesystem UUID, mount root and relative path. Device numbers may change across boots. Inodes are hints and can be unstable or unavailable on FAT. When a listed disk fails to mount, its empty mount directory may still exist on the root filesystem. Retain the original identity, mark **Source unavailable**, and block recreation or replacement there (§7.6.1). The store itself must independently satisfy §7.9.
+**Paths and filenames can be sensitive.** Phase 1 stores named references in plaintext. Until Phase 2 encryption is available, add sensitive locations to **Recovery Preferences → Excluded directories** before saving a session if their paths or filenames should remain private. This includes locked vaults and network shares. The exclusion must also work for remote location prefixes and aliases. An exclusion blocks new records. For existing copies see §7.9.1.
+
+**Filesystem coverage.** Retain the baseline’s `ext2`, `ext3`, `ext4`, `btrfs`, `xfs`, `zfs`, `f2fs`, `ecryptfs` and `overlay` support. Extend it to local boot filesystems, including `ntfs3`, `vfat`, `exfat` and verified local NTFS reported as `fuseblk`. Match the live type when fstab says `auto`. An arbitrary FUSE mount such as `fuse.sshfs` does not qualify. These generic fixtures illustrate the rules.
+
+| Example mount | Live type | Configuration |
+|---|---|---|
+| `/mnt/example-work` | ext4 | Local boot disk |
+| `/mnt/example-archive` | xfs | Local boot disk with `auto` and `nofail` |
+| `/mnt/example-shared` | fuseblk (local NTFS) | Local boot disk with `auto` and `nofail` |
+| `/media/example-removable` | exfat | Removable USB drive, reference only |
+
+**Mount identity.** Store the expected mount root and relative path. Prefer a filesystem UUID. For a stacked filesystem such as eCryptfs or overlay without its own UUID, compare filesystem type, mount root and the backing filesystem UUID when it can be identified. Device numbers may change and inodes are only hints.
+
+- If the expected mount is absent or identity positively differs, show **Source unavailable**, retain any prior draft and prohibit recreation or replacement there. A writable empty `nofail` mount directory is still an absent mount.
+- If the expected mount is present but no stable identifier can be obtained, record **identity unverifiable**. Use the normal base, draft and current content checks for existing files. A missing UUID alone must not block a save. For missing files require the explicit, exclusive recreation procedure in §7.6.1.
+- If mount presence itself cannot be established, defer writing until the expected mount can be checked. Never infer presence solely from a directory’s existence.
+
+Source eligibility does not establish that a filesystem can securely host the recovery store (§7.9).
 
 ### D10 — Keep protected storage separate
 
@@ -409,9 +422,9 @@ A proposed automatic record for a previously sourced file on a verified disk. Ob
 | `base_sha256`, `draft_sha256` | SHA-256 over the exact UTF-8 editor text in the corresponding immutable object. Never compare these directly with a raw-byte digest |
 | `encoding`, `bom`, `newline`, `implicit_newline` | Decode the current file using the same editor conventions. Account for a hidden final newline and preserve CRLF pairs |
 | `uncertain` | The load and disk read disagreed or the original could not be established. Do not promote a later disk read into a verified base |
-| `filesystem_uuid`, `source_mount`, `source_relative_path` | Durable source identity and expected location. Device and inode fields are diagnostic hints |
+| `filesystem_uuid`, `source_mount`, `source_relative_path` | Optional filesystem UUID and expected location. For stacked filesystems record `filesystem_type` and `backing_uuid` when available. Device and inode fields are diagnostic hints |
 
-Recheck identity before comparing contents. A raw-byte change can affect encoding or line endings even when displayed text matches. Preserve the current disk representation when loading a clean match. Require review of uncertain comparisons before writing.
+Recheck identity before comparing contents. A raw-byte change can affect encoding or line endings even when displayed text matches. Preserve the current disk representation when loading a clean match. Require review if the editing base is uncertain. A present mount without an available UUID is a separate case under D9.
 
 **Document origins**
 
@@ -442,8 +455,10 @@ Both types have a stable session UUID, type, optional name, originating window U
 
 | Record | Stored content |
 |---|---|
-| Named | Source references and view metadata. Only eligible untitled documents carry draft text. Omit sourced-file base, draft and previous-draft references |
+| Named | Covered file references and view metadata, minimal references for USB, network, vault and oversize files, and text for eligible untitled drafts only. Omit explicitly excluded entries and all sourced-file base and draft objects, including previous versions |
 | Automatic | Full eligible working state, base and draft references, previous distinct draft per document, and the fields below |
+
+For a reference-only tab, retain its position and a credential-free location sufficient to reopen it. Do not store contents, previews, content hashes, base objects or drafts. Strip credentials, access tokens and sensitive query parameters before persisting a URI. If no safe reference is possible, omit the entry and warn in the dialog. An explicit exclusion leaves no new entry, path, filename or derived preview in either record.
 
 | Automatic field | Transition |
 |---|---|
@@ -452,7 +467,8 @@ Both types have a stable session UUID, type, optional name, originating window U
 | `closed_at` | Set only on committed normal window close. Clear on resume. A missing value needs a lease check before classifying a crash |
 | `set_aside` | Set when choosing Open Saved Version. Clear when the user resumes this set |
 | `announced` | Mark when included in the one-time notice. Reset on resume, never on mere catalog refresh |
-| `saved_at` | Last successful window checkpoint. Notice, rename and set-aside metadata writes must not change this timestamp |
+| `tracking_stopped` | Set when the plugin or automatic recovery is disabled. Preserve the last covered checkpoint for manual inspection. Clear after explicit resume or re-enabling in the same live window (§7.5.5) |
+| `saved_at` | Last successful working checkpoint. A normal close with no changed work or view state updates only `closed_at`. Notice, rename, tracking and set-aside metadata writes leave `saved_at` unchanged |
 
 Lease ownership is live process state. A stored flag alone cannot prove that a window is running.
 
@@ -469,6 +485,7 @@ The catalog-wide `named_save_history` is keyed by logical window and named sessi
   "closed_at": null,
   "set_aside": false,
   "announced": false,
+  "tracking_stopped": false,
   "saved_at": 1797524100000000
 }
 ```
@@ -501,15 +518,20 @@ A process must claim a window lease before taking ownership. Recheck it after us
 
 #### 7.3.1 Saving and updating a named session
 
-Use the same workflow for **Save Session As…** and **Update Named Session…**. Confirm replacement of an existing name. Count modified sourced files separately from untitled drafts. When files are dirty, explain the count, for example “3 files have unsaved changes. Named sessions store file references. Your automatic recovery set keeps eligible edits.” Always list by name any files whose edits will lack recovery because recovery is disabled, excluded or over the limit. Do not add a preference to bypass this decision.
+Use the same workflow for **Save Session As…** and **Update Named Session…**. Confirm the exact replacement target. Explain that the named layout saves file paths and filenames in plaintext. Offer a way to exclude sensitive locations before saving. List explicitly excluded items by name in the dialog even when clean, so users know which tabs will be omitted. Keep that list transient. Never copy it into a session or log.
 
-| Choice | Effect |
+Count dirty sourced files separately from untitled drafts. Name each file whose changes will lack recovery and distinguish **reference only** from **omitted**. For example, “The session will save only the path to big.log. You’ll lose your edits to big.log if you close without saving.” An excluded file gets the same warning about edits plus an explanation that its path will be omitted.
+
+| Choice | Result |
 |---|---|
-| **Save Files and Session** | Run the normal source checks and explicit file saves. Wait for success, then recapture the window. An unresolved, canceled or failed save stops the named operation |
-| **Save Session Only** | Leave every original untouched. Capture eligible pending work in the automatic set at the same revision as the layout |
+| **Save Files and Session** | Available with recovery on or off. Run the normal source checks and save all dirty sourced files, including those outside recovery. Wait for success and recapture the window. Cancellation, unresolved conflicts or failed writes stop the named operation. Eligible untitled drafts remain in the named layout |
+| **Save Session Only**, recovery on | Leave originals and working edits untouched. Allow excluded, oversize and other uncovered file edits to remain open after the individual warnings. Capture every covered pending edit and draft in the same commit as the layout |
+| **Save Session Only**, recovery off | Disable while any sourced file has unsaved edits. Offer to enable recovery explicitly or save the files first. With no dirty sourced files, allow the layout and eligible untitled drafts to be saved |
 | **Cancel** | Leave both session records, the current association and save history unchanged |
 
-A successful named operation **must** commit the layout, the window’s automatic checkpoint including all eligible pending edits and drafts, its `current_session_id` and one save event in the **same catalog generation**. A timer is insufficient. A failed checkpoint fails the named operation. File writes the user already approved cannot be undone by a later catalog failure. Never silently turn recovery on or override an exclusion. §10.7 proposes how to handle uncovered work before committing.
+With recovery enabled, publish the layout, automatic checkpoint, `current_session_id` and one named-save event in the **same catalog generation**. If the required checkpoint fails, fail the named save. Never downgrade a covered file to a warning because persistence failed. Only the predeclared coverage exceptions above may bypass automatic capture.
+
+With recovery off, do not enable it implicitly or create an automatic checkpoint. Commit the layout and save event together, and update the live window’s current name. Previously stopped sets stay separate. Disk writes already approved by the user cannot be undone by a later catalog failure. Recheck revisions and coverage before committing, and repeat the warning if the uncovered list changed. §7.5.1 still protects unsaved work on close.
 
 #### 7.3.2 Independent fallback for each draft
 
@@ -589,16 +611,20 @@ The session manager displays the same status. For a conflict the tab offers **Re
 
 Xed 3.4.3 shows a window before it finishes opening documents. A plain launch requires **no command-line arguments beyond the executable** and **stdin that is neither a pipe nor a regular file**. When detection is uncertain, preserve the launch request. Defer resume until initial opening settles. Recheck that the first window still contains only the very same untouched startup tab. Never close the next arbitrary untitled tab.
 
-When resume is enabled, choose the newest eligible nonempty automatic set. Skip set-aside sets and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
+When resume is enabled, choose the newest eligible nonempty automatic set. Skip set-aside sets, stopped tracking records and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
 
 Ctrl+Q invokes `FileQuit`. The close button and Alt+F4 reach `window_delete_event()`, which in Xed 3.4.3 checks busy states and calls the same `_xed_cmd_file_quit()`. Cover both entry points and guard against duplicate commits.
 
-1. Check for loading, saving, printing or another unsafe state. Keep excluded or unprotected changes subject to Xed’s normal save confirmation.
-2. Prevent edits while capturing final buffers and view positions. Durably commit the current revisions and the normal close time, even if only metadata changed.
-3. Verify the committed revisions and the close decision before releasing ownership. Clear any provisional close marker if closure is canceled. Close through Xed without writing originals or asking twice.
-4. On checkpoint failure keep the window open. Offer **Retry**, **Save Normally** and **Cancel**. Never treat a failure as consent to discard.
+For a normal window close or Ctrl+Q with recovery enabled, use the following sequence. Ctrl+W and Close All retain their explicit tab-discard semantics.
 
-Clear `closed_at` and reset the notice and set-aside flags when resuming a window. Persist this transition before accepting new edits so an immediate crash can be detected.
+1. Check for loading, saving, printing or another unsafe state. Separate covered edits and drafts from uncovered dirty tabs. Capture a consistent revision and prevent changes while finalizing.
+2. Durably checkpoint every covered edit, untitled draft and final view position **before** asking about uncovered files. Keep the lease and leave `closed_at` unset during the decision. Do not rotate unchanged draft history.
+3. List **only uncovered dirty tabs** by name and offer **Save**, **Close without Saving** and **Cancel**. If Xed cannot limit its prompt to those tabs, use a plugin dialog. Never hand a mixed window to a blanket discard prompt.
+4. **Save** waits for successful native saves of the listed tabs. **Close without Saving** discards only those uncovered edits. **Cancel**, a failed save or a changed revision leaves the window open and the covered checkpoint intact. Recheck coverage after Save As.
+5. For a confirmed exit, verify final revisions, commit any remaining changes and set `closed_at` before releasing ownership. Leave the covered set resumable. Tab destruction during shutdown must never be mistaken for an explicit discard. A timestamp-only close leaves `saved_at` unchanged.
+6. On checkpoint failure keep the window open. Offer **Retry**, **Save Normally** and **Cancel**. Saving normally can write files the user explicitly selects. It cannot bypass protection of remaining covered drafts or silently authorize discard.
+
+With recovery off, use Xed’s ordinary save and close prompts. On resume of an automatic set, clear `closed_at`, `tracking_stopped`, `announced` and `set_aside`. Persist the transition before accepting edits so an immediate crash can be detected.
 
 #### 7.5.2 Logout, restart and termination
 
@@ -615,25 +641,33 @@ Leave `closed_at` unset for logout, restart, SIGTERM and crashes, even when a fi
 | Waiting automatic set | Plain start | Start by opening a file |
 |---|---|---|
 | No `closed_at` and no live lease, regardless of checkpoint age | Announce | Announce |
-| Normally closed from zero through 24 hours before the reference checkpoint | Announce | Silent |
+| Normally closed no earlier than 24 hours before the reference checkpoint, including closes after it | Announce | Silent |
 | Normally closed earlier | Silent | Silent |
-| Already resumed, live anywhere, clean, set aside or already announced | Silent | Silent |
+| Already resumed, live anywhere, clean, set aside, tracking stopped or already announced | Silent | Silent |
 
-Check the exclusion row first. Use one named constant, `RELATED_CLOSE_WINDOW`, initially 24 hours. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
+Check the exclusion row first. For a normal close use `closed_at >= reference_saved_at - RELATED_CLOSE_WINDOW`, initially 24 hours, with no upper bound. A window can close after the reference without advancing its own last checkpoint. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
 
 #### 7.5.4 One window summary
 
 Combine restored files and drafts, waiting windows and skipped files in **one dismissible bar**. Show only relevant clauses and actions. For example, “Restored 3 files with unsaved changes and 1 draft. 2 other windows have unsaved work. 1 file skipped.” Offer **Revert Unsaved Files…**, **Manage Sessions…** and skipped-file details as applicable. Never repeat the waiting count in later windows of the process. Keep source-specific warnings inside their own tabs. Recovery failure can still require an immediate dialog.
 
+#### 7.5.5 Disabling the plugin or stopping automatic recovery
+
+When the plugin or automatic recovery is disabled for a live window, checkpoint its covered working state and mark the set `tracking_stopped` before relinquishing the lease. If persistence fails, report the failure and retain the last good record. Stopping tracking is separate from normal close and crash detection. Do not automatically reopen, announce or offer this set by name. Label it **Tracking stopped** in the manager and allow explicit inspection or resume.
+
+Native saves and discards while the plugin is disabled can make the recorded text stale. Re-enabling in the same live window reconciles against the current tabs, reuses the window identity, clears the flag and checkpoints the live state. Do not replay the stopped checkpoint over the live buffers. A later launch after a native close leaves the old set available only through the manager.
+
 ### 7.6 Restore decision table
 
-**First resolve the session.** A named open looks up automatic sets by exact `current_session_id`. Neither overlapping paths, `opened_from`, history nor a comparison with the named save time is sufficient. A successful named save writes both records together. Consider the newest matching set, with a stable tie-breaker. Leave all other matches accessible in the manager.
+**First resolve the session.** Examine **all** automatic sets whose `current_session_id` matches the requested name’s UUID. File overlap, save history, `opened_from` and the time of the named save cannot establish ownership. Apply these rules in order.
 
-| Newest matching set | Action |
+| Priority | Action |
 |---|---|
-| Owned by a live window | Switch to that window. If it is already here, stay here. Never claim another process’s live lease |
-| No match, clean closed set or set aside | Open the saved layout from current files and named untitled drafts |
-| Unowned, pending and eligible, including after a crash | Offer **Resume Unsaved Work**, **Open Saved Version** and **Cancel**, with counts and time such as “3 files and 1 draft from today at 5:40 PM” |
+| 1. Any live owner | Switch to the owning window even when a newer closed set exists. Stay here if this is the owner. If several windows own matching sets, prefer the current window, otherwise let the user choose. Never take a live lease |
+| 2. No live owner, at least one eligible set with pending work | Filter out clean, set-aside and tracking-stopped records **before** sorting. Offer the newest remaining set by checkpoint time with a stable UUID tie-breaker. Show counts and time, with **Resume Unsaved Work**, **Open Saved Version** and **Cancel** |
+| 3. No owner and no eligible pending work | Open the saved layout using current source files and named untitled drafts |
+
+Recheck ownership before claiming a set. All other matching records remain available in the manager.
 
 **Resume Unsaved Work** claims the existing set and its window ID, clears the flags in §7.5.1 and restores the working versions, including newer untitled text. **Open Saved Version** retains the matched set and marks it set aside. Exclude it from automatic resume and subsequent offers until the user explicitly resumes its row. Give the saved layout its own working set. **Cancel** leaves ownership and stored state untouched. Opening an automatic row resumes it directly. Opening Project does not search for work belonging to Project2.
 
@@ -642,8 +676,9 @@ Combine restored files and drafts, waiting windows and skipped files in **one di
 | Stored state | Current source | Action |
 |---|---|---|
 | Untitled draft | No original | Restore modified with no missing-source warning |
-| Sourced file with no draft, including stale detached records | Available and verified | Load current disk text normally. Clear any obsolete detached state |
-| Clean reference | Missing, inaccessible or unavailable | Keep an entry with its status and offer Retry or Locate inline |
+| Covered file with no draft, including stale detached records | Available and verified | Load current disk text normally. Clear any obsolete detached state |
+| Reference only | Accessible | Reopen the source through Xed. Keep the tab outside automatic content recovery while it remains ineligible under D9 |
+| Clean or reference-only entry | Missing, inaccessible or unavailable | Keep the reference and show the status inline with Retry or Locate. Never fabricate a draft or silently drop the tab |
 | Modified file | Matches draft | Load current file as clean and clear detached state, including on reappearance |
 | Modified file | Matches base | Apply draft as modified without writing the file |
 | Modified file | Differs from both | Keep editable draft, label **Conflict**, offer Resolve on the tab. Defer the dialog until Save or Resolve |
@@ -652,7 +687,7 @@ Combine restored files and drafts, waiting windows and skipped files in **one di
 | Modified file | Unreadable | Retain detached draft with access warning, Retry and Save As |
 | Previously missing | Returns matching base with pending changes | Offer inline reattachment as modified |
 | Previously missing | Returns independently changed | Show **Conflict** inline. Apply §7.7 on Save or Resolve |
-| Any sourced entry | Identity uncertain | Preserve versions and require explicit verification before reassociation or replacement |
+| Any sourced entry | Expected mount present, stable identifier unavailable | Apply D9 and compare contents. Preserve any uncertain editing base for explicit review. Lack of a UUID alone does not imply a mismatch |
 | Any draft | Damaged object | Attempt that document’s previous distinct draft, report damage and preserve healthy siblings |
 | File open in another window | Any content | Apply the same comparisons. Open normally with its own draft where applicable. Leave Xed’s existing cross-window bar and Edit Anyway choice to Xed |
 
@@ -664,13 +699,13 @@ When the user requests Save on a detached document, recheck the original locatio
 
 If the original is still missing, the user can choose among three actions.
 
-- **Recreate Original…** with explicit confirmation when the parent filesystem is verified.
+- **Recreate Original…** with explicit confirmation after checking that the expected mount is present and has no known mismatch.
 - **Save As…**
 - **Cancel**
 
 If the original has returned, follow the applicable comparison and conflict rules.
 
-Verify the expected mount and filesystem UUID immediately before recreation or replacement. An unmounted `nofail` disk, a different UUID or uncertain identity forbids writing to that path, including via Save As. A different safe Save As destination remains available. Use exclusive creation so a file returning during the decision cannot be overwritten.
+Immediately before recreation or replacement, repeat the D9 mount and identity checks. An absent expected mount or positive mismatch blocks the original destination, including via Save As. When the mount is present but a stable identity is unavailable, require normal content checks for an existing file or explicit confirmation for a missing file. A different safe Save As destination remains available. Use exclusive creation so a file returning during the decision cannot be overwritten.
 
 A successful Save As establishes a new association. A canceled or failed save retains the original missing-source information and recovery objects.
 
@@ -749,7 +784,7 @@ Automatic recovery      Today, 3:42 PM
 
 A new window with no successful named saves displays `None` for the last named save.
 
-The Update Named Session action defaults to the most recently saved surviving named session for that window. Require confirmation before replacing its saved layout. Apply §7.3.1 on either named-save action.
+**Update Named Session…** defaults to the live window’s `current_session_id`, including immediately after opening a name. If the ID is empty or its target was deleted, offer **Save Session As…** or let the user explicitly choose a target. Always display the target name in the replacement confirmation. **Last named save** is informational only. Apply §7.3.1 on either named-save action.
 
 #### 7.8.2 Grouping and filtering
 
@@ -844,11 +879,28 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 
 **R12, R14, R26 · Finding 7 recommendations.** Provide controls for automatic recovery and resume, position restoration, idle and maximum intervals, clean-set retention, recovery folder, excluded directories, per-tab exclusion, manager grouping/filtering/sorting and storage usage and cleanup.
 
-- **Document size.** Set a per-document limit (§10.7). Check source size before a full read and buffer size as it grows, before making additional full snapshots. Show **Excluded — size limit** in the tab and explain the limit. Oversize documents use Xed’s native close confirmation. Never silently evict a previous valid checkpoint or claim that newer text is covered. Re-evaluate after shrinking or Save As.
+- **Sensitive references.** The exclude list applies to named layouts as well as automatic recovery. Before saving a session, add any sensitive directory, share or vault to the list if even its path or filenames would disclose private information. Until Phase 2 encryption is available, reference-only entries are plaintext. Match both local and remote prefixes on path boundaries. Apply exclusions to future writes. Offer a separate choice for existing records (§7.9.1).
+- **Document size.** Set a per-document limit (§10.7). Check source size before a full read and buffer size as it grows, before making additional full snapshots. Show **Over size limit — edits not recovered** in the tab. Keep only the named reference for a sourced file. An oversized untitled draft has no reference to keep. Warn the user and include it in §7.5.1’s uncovered-tab confirmation. Never silently evict a previous valid checkpoint or claim that newer text is covered. Re-evaluate after shrinking or Save As.
 - **Root.** When running as root, disable recovery before opening, creating, migrating or cleaning the store. Explain why and preserve Xed’s normal save handling. This prevents a privileged invocation with the user’s home from creating root-owned recovery data.
-- **Private storage.** Require user ownership, effective directory mode `0700` and file mode `0600`. Reject unsafe links and filesystems that cannot enforce those protections. FAT and NTFS as mounted on the trial system can be sources but cannot host this store. Keep managed objects out of GTK Recent Files.
-- **Moving outside home.** Warn before accepting a location outside the home directory. On the trial system the eCryptfs home protects logged-out data. Copies on another disk may remain readable at rest. The store contains plaintext text, filenames and session metadata. Require acknowledgment even when Unix permissions pass. The warning cannot override a failed safety check.
+- **Private storage.** Require user ownership, effective directory mode `0700` and file mode `0600`. Reject unsafe links and filesystems that cannot enforce those protections. A FAT or NTFS mount that cannot enforce private modes can still supply a file reference but cannot host this store. Keep managed objects out of GTK Recent Files.
+- **Moving outside home.** Warn before accepting a location outside the home directory. Moving from an encrypted home to another disk may leave persistent copies readable at rest. The store contains plaintext drafts, filenames and session metadata. Require acknowledgment even when Unix permissions pass. The warning cannot override a failed safety check.
 - **Migration and cleanup.** Copy and verify all current and fallback references before switching paths and leases. Retain the working original until the destination is verified. Leave the prior location active on failure. Explain that existing copies and merge exports may remain. Apply §7.3 locking to explicit cleanup as well.
+
+#### 7.9.1 Adding an exclusion after saving
+
+**Proposal for review · PR #2, thread 8.** When adding an exclusion, check named layouts, automatic sets and per-document fallbacks in both catalogs. Match location prefixes and known aliases, including detached documents’ original locations. Show how many files, sessions and drafts are affected. If matches exist, offer these choices before applying the change.
+
+| Choice | Effect |
+|---|---|
+| **Keep Them** | Apply the exclusion to future captures. Explain that existing paths, filenames and any stored drafts remain readable in the recovery folder |
+| **Remove Stored Records** | Apply the exclusion and remove matching records from the active store. List any unsaved versions by file and require separate confirmation before discarding them |
+| **Cancel** | Leave the exclusion list and stored records unchanged. Canceling the draft confirmation also returns without deleting anything |
+
+Leave open buffers untouched. A newly excluded dirty tab still needs a save or discard decision on close (§7.5.1). Keep the exclusion rule in preferences, separate from recovery records. Explain that the rule itself can reveal the directory name. Skip records owned by a live window in another Xed process. Identify those windows and offer to retry after they close. Do not report a complete cleanup while any match remains.
+
+Follow §7.3. Collect decisions outside the writer lock. Under the lock, recheck leases, revisions and the exclusion policy. Ask again if the removal scope changed. Reject stale checkpoints that could reintroduce excluded records. Publish and verify a cleaned current catalog and a valid cleaned `catalog.previous.json`. Preserve unrelated sessions, remove derived previews and collect only objects no longer reachable from either catalog. An interrupted cleanup must leave a usable catalog. Report incomplete cleanup and allow a retry, including when only the previous catalog or unreferenced objects still need cleaning.
+
+Removal cannot guarantee secure erasure. Backups, merge exports, the previous store after a move and Xed’s own recent-file history are outside this cleanup.
 
 ### 7.10 Compatibility and migration
 
@@ -856,7 +908,7 @@ Import existing SessionSaver named session lists and Restore Tabs URI lists into
 
 Treat their contents as clean source references because neither legacy format contains draft text.
 
-Ignore empty URI entries. Preserve valid unavailable entries.
+Ignore empty URI entries. Preserve valid unavailable references in named layouts, applying D9 exclusions and URI sanitization before importing. Do not import uncovered file contents.
 
 Legacy sessions without known window associations remain unassociated until the user saves them from a working window.
 
@@ -866,11 +918,11 @@ Guard against simultaneous activation of the combined plugin and the original Re
 
 #### 7.10.1 Existing trial stores
 
-Preserve the baseline catalog before any upgrade. Never drop a file draft merely because the new named layout cannot hold it. §10.7 proposes a migration for unique pending versions. Reopening a verified source with no draft or identical text repairs stale detached flags left by the old shared-file behavior. Preserve genuine missing, inaccessible and conflicting drafts. Treat a missing lifecycle field in an older record as unknown until migrated. Do not invent a crash, a save event or a current name based on unrelated files.
+Preserve the baseline catalog and all referenced objects before any upgrade. Define the next record format once. Include `current_session_id`, `set_aside`, `closed_at`, `announced` and `tracking_stopped` in the same migration, along with mount and fallback metadata. Later groups use the same fields. Never drop a file draft merely because the new named layout cannot hold it. §10.7 proposes a migration for unique pending versions. Reopening a verified source with no draft or identical text repairs stale detached flags left by the old shared-file behavior. Preserve genuine missing, inaccessible and conflicting drafts. Treat a missing lifecycle field in an older record as unknown until migrated. Do not invent a crash, a save event or a current name based on unrelated files.
 
 ### 7.11 Interfaces reserved for Phase 2
 
-Keep storage operations behind a provider boundary. Permit versioned source identities and availability states. A future provider must be able to report a locked or unavailable store without falling back to plaintext. Keep protected and remote tracking disabled in Phase 1. See the [protected and offline recovery plan](protectedRecoveryPlan.md) for the design, tests and threat model.
+Keep storage operations behind a provider boundary. Permit versioned source identities and availability states. A future provider must be able to report a locked or unavailable store without falling back to plaintext. Keep protected and remote content recovery disabled in Phase 1. D9 permits credential-free named references unless explicitly excluded. See the [protected and offline recovery plan](protectedRecoveryPlan.md) for the design, tests and threat model.
 
 ## 8. Risks
 
@@ -879,7 +931,8 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 | Failed recovery write followed by exit | Require successful final checkpoint before automatic close |
 | Crash during catalog replacement | Atomic publication and last valid catalog |
 | Another window rotates the previous catalog | Per-document previous distinct draft and matching base stay reachable |
-| A later layout hides unsaved work | Commit its automatic set together and resolve by current session UUID |
+| A later layout hides unsaved work | Commit covered work together and check live owners and all eligible pending sets for the current session UUID |
+| Mixed close discards protected work | Checkpoint covered edits before prompting only about uncovered tabs |
 | Shared files trigger a chain of dialogs | Xed handles sharing. Recovery shows inline conflicts and one summary |
 | Desktop ends Xed before a final write | Bound the termination attempt and keep the last completed checkpoint |
 | Unannounced idle window after a crash | Use close state, live lease and notice flag even for old checkpoints |
@@ -892,7 +945,7 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 | Incorrect latest named session | Transactional save-event recording and stable session UUIDs |
 | Duplicate or misleading session listings | Independent classification properties and deterministic grouping |
 | Xed autosave overwriting recovered conflicts | Suspend automatic source writes for unresolved recovered documents |
-| Sensitive plaintext recovery | Exclusion precedence, verified local mounts, private storage and a warning outside home |
+| Sensitive paths in plaintext named layouts | Explain that even an uncovered file can reveal a path. Apply explicit exclusions before saving or importing any references and warn before moving outside home |
 | Exhausted disk space | Visible failure and no silent draft eviction |
 | Excessive memory use | Lazy loading, immutable object reuse and bounded background work |
 | Plugin lifecycle incompatibility | Early feasibility tests against installed Xed |
@@ -941,15 +994,17 @@ After plan approval, use one PR per group against `p20bolin/xed-sessionsaver-plu
 
 | Group | Findings | Scope | Requirements | Tests |
 |---|---|---|---|---|
-| A | 1 | Local boot disks, UUID verification, absent mount safeguards | R10, R12, R17, R18, R19, R26 | S1–S4 |
+| A | 1 | Local boot disks, stacked and UUID-less filesystems, absent mount safeguards | R1, R3, R9, R10, R12, R16–R19, R26 | S1–S4 |
 | B | 4, 6 | Independent draft fallback, no-op suppression and locked cleanup regression. Finding 6 needs no lock reordering in the baseline code | R1, R2, R4, R7, R11, R14, R17 | I1–I5 |
-| C | 2 | Named contents, simultaneous automatic checkpoint, history, migration, update prompt and removal of Preserve As | R3, R4, R13, R14, R20, R22 | N1–N5 |
-| D | 2, 8 | Current-session routing, switch or resume, set aside, quiet shared-file restore and summary bar | R5, R8–R11, R18, R19, R23, R24 | N6–N9, S5–S8, W1–W3 |
-| E | 3 | Normal close state, Cinnamon lifecycle, SIGTERM and failure evidence | R2, R7, R17 | L1–L5 |
+| C | 2 | Complete record format, named references, coverage prompts, atomic automatic checkpoint, update targeting and staged migration | R3, R4, R12, R13, R14, R20, R22, R26 | N1–N5 |
+| D | 2, 8 | Live-owner routing, resume, set aside, quiet shared-file restore, summary bar and activation of the new named format | R2, R4–R6, R8–R11, R14, R15, R18–R20, R22–R24 | N6–N9, S5–S8, W1–W3 |
+| E | 3 | Mixed-window close, tracking stopped, Cinnamon lifecycle, SIGTERM and failure evidence | R2, R4–R7, R15, R17, R23 | L1–L5 |
 | F | 5 | One-time first-window notice using close state, leases and summary bar | R5, R6, R23, R24 | W4–W8 |
 | G | 2, 8 | Expandable manager rows, grouping, filtering, live ownership and selection | R15, R20, R21, R23 | M1–M5 |
 | H | 2 | Revert Unsaved Files checklist and confirmation | R2, R9, R15, R25 | M6–M7 |
-| I | 7 | Per-document limit, root guard, private store checks and outside-home warning | R12, R14, R26 | P1–P4 |
+| I | 7 | Per-document limit, exclusion cleanup, root guard, private store checks and outside-home warning | R12, R14, R15, R26 | P1–P5 |
+
+**Deployment dependency for C and D.** Review them in separate PRs and install them together. Group C defines the complete §7.2.2 record and migration, including the fields needed by E and F. Stage its new writer and migration without switching the installed format. Groups A and B must not trigger independent store conversions. Group D enables the format only once users can find and resume pending work, including set-aside copies, and the named-save tests pass. Never install C alone or strip a named draft before its replacement is accessible.
 
 **Phase 1 exit criterion** — Pass the local data-integrity and lifecycle tests on Xed 3.4.3, document accepted limitations and repeat the maintainer’s daily-use trial after the fixes. Confirm or adjust the notice interval and size limit. Keep Phase 2 pending until these conditions hold.
 
@@ -965,18 +1020,18 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | I2 | Checkpoint draft v1 then v2. Let another window commit, run cleanup and damage v2. Restore v1 with its matching base. Other documents retain their newest good versions | R14 |
 | I3 | Repeat I2 with unchanged text, a different dirty tab, cursor movements, selection and tab switches. No cursor-only timer write or draft rotation. Next real commit and normal exit preserve view state | R7, R11, R14 |
 | I4 | Interrupt object and catalog publication, damage the manifest, then race a writer against cleanup in another process. At least one valid catalog survives. Neither catalog nor any fallback loses a referenced object | R4, R14 |
-| I5 | Deny writes and separately exhaust a disposable store. Check the last good set, visible error, retry and cancel. Measure checkpoint time and UI responsiveness for small and larger workloads on the maintainer’s eCryptfs home. Count writes during cursor-only activity | R7, R14, R17, NFR1–NFR3 |
+| I5 | Deny writes and separately exhaust a disposable store. Check the last good set, visible error, retry and cancel. Measure checkpoint time and UI responsiveness for small and larger workloads on an eCryptfs test home. Count writes during cursor-only activity | R7, R14, R17, NFR1–NFR3 |
 
 ### 10.2 Sources, missing files and conflicts
 
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
-| S1 | Edit, quit and resume a file on each D9 disk, including the two `auto` entries. Cover root, login home, FAT, exFAT and NTFS fixtures. A changed device number with a stable UUID is accepted | R1, R10, R26 |
-| S2 | Exclude a whole data disk and a subdirectory. Test an alias, `noauto`, USB, a network fstab entry, vault and SSHFS. No excluded content enters the store. Modified excluded files retain native confirmation | R12, R17, R26 |
+| S1 | Edit, quit and resume on local boot fixtures including `auto`, root, FAT, exFAT and NTFS. On an eCryptfs home exercise save, exclusive recreation and conflict resolution with a backing UUID and with no stable ID. Keep baseline types eligible and tolerate device renumbering | R1, R9, R10, R26 |
+| S2 | Save and reopen a layout containing USB, network, vault and oversize files. Check each reference, order and unavailable placeholder. Verify no contents, hashes or credentials in the store. Repeat with explicit exclusions for a directory, remote prefix, alias and tab. Omit all their metadata and name omissions only in the save dialog. Include `noauto`, network fstab and SSHFS cases | R3, R12, R16, R17, R26 |
 | S3 | Simulate a missing `nofail` mount with a writable empty directory beneath it. Restart twice and edit the recovered draft. Show Source unavailable, keep the original base and never write beneath the mount point | R10, R18, R26 |
 | S4 | Return the expected filesystem, then substitute another UUID at the same path. Verify rechecking on focus, Retry and Save, including unstable inode cases. Prevent replacement or recreation on the wrong volume | R9, R19, R26 |
 | S5 | Delete a file on its verified disk. Restart repeatedly, edit the detached draft and check the missing indicator, original URI and base. A clean missing entry remains discoverable. Ordinary untitled text has no source warning | R1, R10, R18 |
-| S6 | Return the base, the draft, independently changed text and uncertain identity in turn. Check inline reassociation, clean reopening, deferred conflict and guarded confirmation respectively. Repeat immediately before Ctrl+S | R8–R10, R19, R24 |
+| S6 | Return the base, the draft, independently changed text and a mismatched volume in turn. Check inline reassociation, clean reopening, deferred conflict and blocked writes respectively. Repeat immediately before Ctrl+S | R8–R10, R19, R24 |
 | S7 | Cancel or fail Save As and verify the old association. Complete it and check the new base. Confirm recreation on the right disk and race it against another creator | R2, R9, R18, R19 |
 | S8 | Change a file before and after checkpointing, including with preserved size and mtime. Keep the true base. Check private three-way merge output, missing-base explanation, canceled resolution and another disk change during confirmation | R2, R8, R9, R14 |
 
@@ -986,13 +1041,13 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 |---|---|---|
 | N1 | Save a layout with modified files and untitled drafts. Try all three choices. Only Save Files and Session writes originals. Cancel changes neither record. No named record retains sourced-file edits | R2, R3, R22 |
 | N2 | Kill Xed immediately after a named save, before the timer fires. Open the name explicitly and resume every eligible edit and draft. Simulate checkpoint failure and verify that neither name, association nor history advanced | R4, R14, R20, R22 |
-| N3 | Turn automatic recovery off, then test excluded and oversize modified files. Name every uncovered file, enforce the reviewed safeguard and verify no hidden recovery writes | R12, R22, R26 |
+| N3 | With recovery off, save dirty files and a named layout without enabling recovery. Verify untitled drafts, no automatic write and a disabled Save Session Only with an offer to enable recovery while sourced edits remain. With recovery on, choose Save Session Only after warnings naming excluded and oversize files. Check that edits stay open, excluded paths are omitted, oversize references survive and all covered edits and drafts commit atomically | R3, R12, R22, R26 |
 | N4 | Save A, B, A, then checkpoint, rename A and delete it. Events retain their order across equal timestamps. B becomes the last surviving save. Deletion preserves automatic work. Check concurrent windows and stale named updates | R4, R14, R20 |
-| N5 | Import URI-only sessions twice, ignoring empty entries. Upgrade a trial store with unique old named drafts and clean detached files. Preserve all unique work without manufacturing associations or conflicts | R3, R13, R14, R24 |
+| N5 | Import URI-only sessions twice, ignoring empty entries. Upgrade a trial store with unique named drafts and clean detached files. Verify one migration for C–F and no C-only rollout. Recover each migrated version through the manager without manufacturing associations or conflicts | R3, R13, R14, R24 |
 | N6 | Save Project with edit B, then save later text C to disk normally. Reopen and read C without a stale conflict. Repeat with newer unsaved edits and Ctrl+Q. Opening Project offers Resume Unsaved Work and restores its window ID | R3, R8, R23 |
-| N7 | Open Project, save as Project2, edit and quit. Only Project2 offers those edits. Opening a name updates current identity without adding a save event. Verify provenance independently | R20, R23 |
+| N7 | Open Project in a fresh window and update it. Save as Project2, edit and quit. Only Project2 offers those edits. Reopen Project in the same logical window and check Update targets Project even if Project2 was the last named save. Delete the current name and verify the picker or Save Session As, never a fallback overwrite | R20, R22, R23 |
 | N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves all records unchanged | R15, R23 |
-| N9 | With multiple matching sets, offer the newest and retain the rest. Include untitled-only work. Switch to a live owner instead of duplicating it and reject competing process claims | R4, R20, R23 |
+| N9 | A newer clean or set-aside set cannot hide an older pending set. A newer closed set cannot hide an older idle live owner. Include untitled-only work, multiple pending sets and competing processes. Switch to a live owner first, otherwise offer the newest eligible pending set | R4, R20, R23 |
 
 ### 10.4 Session manager and selective revert
 
@@ -1011,7 +1066,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
 | L1 | Close two windows in reverse order using Ctrl+Q, Alt+F4 and the physical close button. Verify independent IDs, final revisions, persisted close times and cleared markers on resume | R4, R7, R17 |
-| L2 | Test Ctrl+W, Close All, excluded tabs, failed final writes and cancellation. Verify explicit discard only affects automatic work. Disable and re-enable the plugin without duplicate handlers or changed file-browser preferences | R6, R15, R17 |
+| L2 | Test Ctrl+W, Close All, cancellation and failed final writes. Quit with one covered dirty file, one untitled draft and one excluded dirty file. Confirm only the excluded item is listed and Close without Saving preserves both covered versions across restart. Disable the plugin, save or discard natively and close. Verify no automatic restore, offer or crash notice. Re-enable in the same window and check the live state, flag reset, single handlers and unchanged file-browser preferences | R2, R4–R7, R15, R17, R23 |
 | L3 | Log out of Cinnamon with unsaved files and scratchpads in several windows. Record inhibitor behavior. Cancel once, then proceed. Recover at least the last completed revisions with no normal-close marker | R2, R7, R17 |
 | L4 | Repeat with Cinnamon restart, including an idle window. Compare the stored and recovered revisions after reboot and document any warning | R5, R7, R17 |
 | L5 | Send SIGTERM while idle, editing and writing a checkpoint. Check exit time and last complete revisions. Repeat with forced kill. No partial commit or fabricated normal close | R7, R14, R17 |
@@ -1020,23 +1075,26 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | W3 | Double-click a file, press Ctrl+N immediately and type. Repeat launches with explicit options, stdin pipe, stdin file, `--wait` and an extra window. Preserve launch intent and all new tabs | R5, R6 |
 | W4 | Crash with three dirty windows, one idle for more than a day. Plain start restores one and announces two, even after a weekend | R5, R24 |
 | W5 | Repeat W4 starting by opening a file. Open only that file and announce all three crash sets | R5, R6 |
-| W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour boundary | R5, R6 |
-| W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress live, clean and set-aside sets | R4, R5, R23 |
+| W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
+| W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress sets that are live, clean, set aside or marked `tracking_stopped` | R4, R5, R23 |
 | W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs | R5, R24, R25 |
-| P1 | Open files below, at and above the reviewed limit. Grow an untitled buffer past it. Check visible exclusion, bounded copying, previous valid data and native close confirmation | R12, R17, R26 |
+| P1 | Open files below, at and above the reviewed limit. Grow an untitled buffer past it. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
 | P2 | Simulate effective UID zero with a disposable user home. Verify no recovery directory, files, migrations or ownership changes | R26, NFR4 |
 | P3 | Select private and non-private stores, symlinks, FAT and NTFS without owner-only protection. Check outside-home warning and cancellation, permissions and absence of recovery paths from Recent Files | R12, R26, NFR4 |
 | P4 | Move a store with current and previous drafts successfully, then interrupt another migration. Verify checksums, leases and continued access to the last complete store | R14, R26 |
+| P5 | Exclude a directory with a named reference, a pending draft and a fallback, including an alias. Test Keep, Cancel, declining draft disposal and confirmed removal. For unique test content, verify no matching path, filename or text survives in either catalog or the object store after removal. Preserve open edits, unrelated sessions and shared objects. Repeat with a lease held by another process and an interrupted cleanup, then retry | R12, R14, R15, R26, NFR4 |
 
 ### 10.6 Agreed directions from the December 17 review
 
 | Question | Maintainer decision | Design |
 |---|---|---|
 | Q1 | Include local boot-mounted data disks, including NTFS and FAT. Exclusions win | D9, §7.6.1 |
-| Q2 | Named layouts omit edits to sourced files. A named save must guarantee the automatic recovery copy in the same commit | D2, D12, §7.3.1, §7.6, §7.8 |
+| Q2 | Named layouts omit edits to sourced files. With recovery on, the same commit protects all covered pending edits. See Q6 and Q7 for exceptions | D2, D12, §7.3.1, §7.6, §7.8 |
 | Q3 | The logout warning may remain if it cannot safely be removed, is documented and the last checkpoint is recovered | R17, §7.5.2 |
 | Q4 | Announce related waiting work once in the first window. Trial the 24-hour interval | D4, §7.5.3 |
 | Q5 | Give protected and offline recovery a separate plan, gated by acceptance of local recovery | D10, §7.11 |
+| Q6 · PR #2 comment 8 | Keep references only for USB, network, vault and oversize files. Explicit exclusions omit even paths and filenames. Warn users to exclude sensitive locations before saving plaintext layouts | D2, D9, §§7.2.2, 7.3.1, 7.9, S2 |
+| Q7 · PR #2 comment 9 | Save Files and Session works with recovery off. Disable Save Session Only while recovery is off and sourced edits remain, offering to enable it. With recovery on, allow uncovered edits after naming each file and warning about loss on close. Commit all covered work together | R22, §7.3.1, N3 |
 
 The earlier decisions on independent windows, keeping changes after successful quit, explicit replacement, external merge preparation, private storage, missing-source identity, ordered save history and secondary sorting remain in force. The review recommendations in §§7–9 await approval with this revision.
 
@@ -1044,7 +1102,7 @@ The earlier decisions on independent windows, keeping changes after successful q
 
 | Question | Recommendation for review |
 |---|---|
-| What happens if automatic recovery is off or an exclusion prevents a complete copy? | List uncovered files explicitly. Keep all three choices visible and explain why **Save Session Only** is disabled for unprotected edits. Offer file saving or cancellation. If automatic recovery is off, ask for explicit re-enabling before committing either named-save choice. Never silently override an exclusion or publish a partial success |
+| What should happen when a new exclusion matches existing records? | Offer Keep Them, Remove Stored Records and Cancel. Require separate confirmation to discard drafts and report any skipped live records (§7.9.1, P5) |
 | How large should a recoverable document be? | Start with a configurable 10 MiB per document, checking raw source and UTF-8 buffer size. Trial the threshold with eCryptfs timing and larger logs. This value is a proposal |
 | How should the trial’s older named file drafts migrate? | Keep a verified backup. Preserve unique versions as separately labelled, set-aside automatic recovery copies before stripping file edits from named layouts. Require a verified migration and leave the old store usable on failure |
 | How should a live owner in another Xed process be handled if focus cannot be transferred? | Attempt activation through supported desktop APIs. Otherwise identify the owner in the manager and leave its lease intact |
