@@ -1,205 +1,583 @@
-/*
- * sessionsaver.vala
- *
- * Copyright 2021 Nicola Tudino
- *
- * This file is part of xed-sessionsaver-plugin.
- *
- * xed-sessionsaver-plugin is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3 of the License.
- *
- * xed-sessionsaver-plugin is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with xed-sessionsaver-plugin.  If not, see <http://www.gnu.org/licenses/>.
- *
- * SPDX-License-Identifier: GPL-3.0-only
- */
-
+// SPDX-License-Identifier: GPL-3.0-only
+// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
 
 namespace SessionSaverPlugin {
 
-
-    /*
-    * Register plugin extension types
-    */
     [CCode (cname="G_MODULE_EXPORT peas_register_types")]
     [ModuleInit]
-    public void peas_register_types (TypeModule module) 
-    {
-        var objmodule = module as Peas.ObjectModule;
-
-        // Register my plugin extension
-        objmodule.register_extension_type (typeof (Xed.AppActivatable), typeof (SessionSaverPlugin.SessionSaverApp));
-        objmodule.register_extension_type (typeof (Xed.WindowActivatable), typeof (SessionSaverPlugin.SessionSaverWindow));
-        // Register my config dialog
-        objmodule.register_extension_type (typeof (PeasGtk.Configurable), typeof (SessionSaverPlugin.ConfigSessionSaver));
+    public void peas_register_types (TypeModule module) {
+        var engine = (Peas.ObjectModule) module;
+        engine.register_extension_type (typeof (Xed.AppActivatable), typeof (SessionSaverApp));
+        engine.register_extension_type (typeof (Xed.WindowActivatable), typeof (SessionSaverWindow));
+        engine.register_extension_type (typeof (PeasGtk.Configurable), typeof (ConfigSessionSaver));
     }
-    
-    /*
-    * AppActivatable
-    */
-    public class SessionSaverApp : Xed.AppActivatable, Peas.ExtensionBase {
 
-        public SessionSaverApp () {
-            GLib.Object ();
-        }
-
-        public Xed.App app {
-            owned get; construct;
-        }
-
+    public class SessionSaverApp : Peas.ExtensionBase, Xed.AppActivatable {
+        public Xed.App app { owned get; construct; }
+        internal static Coordinator core;
         public void activate () {
-            // print ("SessionSaverApp activated\n");
-
+            if (core == null) core = new Coordinator (app);
         }
+        public void deactivate () { core = null; }
+    }
 
-        public void deactivate () {
-            // print ("SessionSaverApp deactivated\n");
+    internal class Hook : Object {
+        public Gtk.Action action;
+        public ulong native_id;
+        public ulong ours;
+        public Hook (Gtk.Action a, Xed.Window w) {
+            action = a;
+            native_id = SignalHandler.find (a, SignalMatchType.ID | SignalMatchType.DATA,
+                Signal.lookup ("activate", typeof (Gtk.Action)), 0, null, null, w);
+            if (native_id != 0) SignalHandler.block (action, native_id);
         }
-
-        public static Xed.Window create_window (Gdk.Screen screen) {
-            return create_window (screen);
+        public void disconnect_hook () {
+            if (ours != 0 && SignalHandler.is_connected (action, ours)) action.disconnect (ours);
+            if (native_id != 0 && SignalHandler.is_connected (action, native_id))
+                SignalHandler.unblock (action, native_id);
         }
     }
-    
-    /*
-    * WindowActivatable
-    */
-    public class SessionSaverWindow : Xed.WindowActivatable, Peas.ExtensionBase {
-        
-        private uint merge_id;
-        private Gtk.UIManager manager;
-        private SchemaSessionStore store;
-        private string current_session = "";
-        private int n_sessions = 0;
-        private Gtk.ActionGroup action_group;
-        
-        public SessionSaverWindow () {
-            GLib.Object ();
-        }
 
-        public Xed.Window window {
-            owned get; construct;
-        }
+    // Kept on a live Xed window while the extension is disabled. A window
+    // that closes while paused releases the same lease on finalization.
+    internal class Parked : Object {
+        public string wid;
+        public string id;
+        public string opened;
+        public int64 generation;
+        public Lease? lease;
+    }
 
+    public class SessionSaverWindow : Peas.ExtensionBase, Xed.WindowActivatable {
+        public Xed.Window window { owned get; construct; }
+        internal Coordinator core;
+        internal string wid = uuid ();
+        internal Lease? lease;
+        internal string auto_id = uuid ();
+        internal string opened = "";
+        internal bool alive;
+        private int64 generation;
+        private int64 revision;
+        private bool restoring;
+        private bool writing;
+        private bool closing;
+        private bool closing_native;
+        private bool startup;
+        private bool suspended;
+        private bool ready;
+        private ulong init_handler;
+        private bool alerted;
+        private uint idle_timer;
+        private uint max_timer;
+        private uint merge;
+        private uint removed_timer;
+        private Gtk.ActionGroup menu;
+        private Gee.ArrayList<Hook> hooks = new Gee.ArrayList<Hook> ();
+        private Settings plugins;
+        private Settings prefs;
+        private uint loads;
+        private string? custom_title;
+
+        internal Gtk.Action? action (string id) {
+            foreach (var g in window.get_ui_manager ().get_action_groups ()) {
+                var a = g.get_action (id);
+                if (a != null) return a;
+            }
+            return null;
+        }
+        private Hook? intercept (string id) {
+            var a = action (id);
+            if (a == null) return null;
+            var h = new Hook (a, window);
+            if (h.native_id == 0) return null;
+            hooks.add (h);
+            return h;
+        }
+        private void add_menu (string id, string label, string? accel, owned ActionFunc clicked) {
+            var a = new Gtk.Action (id, label, null, null);
+            a.activate.connect (() => clicked ());
+            menu.add_action_with_accel (a, accel);
+            window.get_ui_manager ().add_ui (merge, "/MenuBar/ToolsMenu/ToolsOps_3",
+                id, id, Gtk.UIManagerItemType.MENUITEM, false);
+        }
+        private delegate void ActionFunc ();
         public void activate () {
-            // print ("SessionSaverWindow activated\n");
-            store = new SchemaSessionStore ();
-            manager = window.get_ui_manager ();
-
-            this.n_sessions = store.size;
-
-            this.insert_menu ();
+            if (SessionSaverApp.core == null) SessionSaverApp.core = new Coordinator ((Xed.App) window.application);
+            core = SessionSaverApp.core;
+            prefs = core.settings;
+            plugins = new Settings ("org.x.editor.plugins");
+            alive = true;
+            var parked = window.steal_data<Parked> ("recovery-paused");
+            if (parked != null) {
+                wid = parked.wid;
+                auto_id = parked.id;
+                opened = parked.opened;
+                generation = parked.generation;
+                lease = parked.lease;
+            }
+            startup = core.first && parked == null;
+            core.first = false;
+            window.set_data<SessionSaverWindow> ("sessionsaver-owner", this);
+            var ui = window.get_ui_manager ();
+            menu = new Gtk.ActionGroup ("SessionSaver");
+            merge = ui.new_merge_id ();
+            ui.insert_action_group (menu, -1);
+            add_menu ("SaveSession", "Save Session As…", "<Control><Alt>s", () => save_named.begin (false));
+            add_menu ("UpdateSession", "Update Named Session…", null, () => save_named.begin (true));
+            add_menu ("ManageSessions", "Manage Sessions…", "<Control><Alt>m", () => manage_sessions (this));
+            add_menu ("RecoveryPreferences", "Recovery Preferences…", null, () => preferences (this));
+            add_menu ("ExcludeRecoveryTab", "Toggle Recovery for This Tab", null, toggle);
+            var quit = intercept ("FileQuit");
+            if (quit != null) quit.ours = quit.action.activate.connect (quit_requested);
+            var save = intercept ("FileSave");
+            if (save != null) save.ours = save.action.activate.connect (save_requested);
+            var all = intercept ("FileSaveAll");
+            if (all != null) all.ours = all.action.activate.connect (save_all);
+            window.event.connect (on_event);
+            window.tab_added.connect (added);
+            window.tab_removed.connect (removed);
+            window.tabs_reordered.connect (changed);
+            window.active_tab_changed.connect (active_changed);
+            window.focus_in_event.connect (focus);
+            prefs.changed.connect (preference_changed);
+            plugins.changed.connect (plugin_changed);
+            foreach (var d in window.get_documents ()) added (Xed.Tab.get_from_document (d));
+            plugin_changed ("active-plugins");
+            if (core.ready) initialize ();
+            else init_handler = core.initialized.connect (initialize);
         }
-
+        private void plugin_changed (string key) {
+            suspended = "restore-tabs" in plugins.get_strv ("active-plugins");
+            if (suspended) {
+                startup = false;
+                Idle.add (() => {
+                    if (alive) notice (window, "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery.");
+                    return false;
+                });
+            } else changed ();
+        }
+        private void preference_changed (string key) {
+            core.store.retention = prefs.get_int ("retain");
+            if (key == "exclude" || key == "directory") {
+                foreach (var d in window.get_documents ()) tracked (d).probe.begin ();
+            }
+            if (key == "automatic" || key == "idle-seconds" || key == "max-seconds") {
+                cancel_timers ();
+                changed ();
+            }
+        }
+        private void initialize () {
+            Idle.add (() => {
+                if (!alive) return false;
+                ready = true;
+                if (core.problem != null) notice (window, "Recovery failed. " + core.problem);
+                else if (core.catalog.fallback) notice (window, "Damaged catalog. Using the previous generation.");
+                if (startup && automatic () && prefs.get_boolean ("resume") && untouched ())
+                    open_session.begin (null, false);
+                else changed ();
+                return false;
+            });
+        }
+        private bool untouched () {
+            var all = window.get_documents ();
+            return all.length () == 1 && all.data.is_untouched () &&
+                Xed.Tab.get_from_document (all.data).get_state () == Xed.TabState.STATE_NORMAL;
+        }
+        private bool automatic () { return alive && ready && !suspended && prefs.get_boolean ("automatic"); }
+        private void active_changed (Xed.Tab t) { changed (); }
+        private bool focus (Gdk.EventFocus e) {
+            if (!restoring && !closing)
+                foreach (var d in window.get_documents ()) tracked (d).focus ();
+            return false;
+        }
+        internal Tracked tracked (Xed.Document doc) {
+            var t = doc.get_data<Tracked> ("recovery-document");
+            if (t == null) {
+                t = new Tracked (this, doc);
+                doc.set_data<Tracked> ("recovery-document", t);
+            }
+            if (t.paused) t.resume (this);
+            t.owner = this;
+            return t;
+        }
+        private void added (Xed.Tab tab) { tracked (tab.get_document ()); changed (); }
+        private void removed (Xed.Tab tab) {
+            var t = tab.get_document ().get_data<Tracked> ("recovery-document");
+            if (t != null && t.owner == this) {
+                t.stop_watch ();
+                t.owner = null;
+            }
+            changed ();
+            if (!closing && removed_timer == 0) removed_timer = Idle.add (() => {
+                removed_timer = 0;
+                if (automatic () && !closing && !restoring) checkpoint.begin ();
+                return false;
+            });
+        }
+        private void toggle () {
+            if (window.get_active_document () == null) return;
+            var t = tracked (window.get_active_document ());
+            t.opted_out = !t.opted_out;
+            t.probe.begin ();
+            changed ();
+        }
+        public void update_state () {}
         public void deactivate () {
-            // print ("SessionSaverWindow deactivated\n");
-            this.remove_menu ();
-        }
-
-        public void update_state () {
-            // print ("SessionSaverWindow update_state\n");
-        }
-
-        private void insert_menu () {
-            //TODO refactoring of menu using xml and action entry
-            action_group = new Gtk.ActionGroup ("sessionsaver");
-            Gtk.Action action_manage_sessions = new Gtk.Action ("managedsession", _("Manage Saved Sessions"), _("Manage Saved Sessions"), "system-software-install");
-            action_manage_sessions.activate.connect (this.on_manage_sessions_action);
-            action_group.add_action (action_manage_sessions);
-            Gtk.Action action_save_sessions = new Gtk.Action ("savesession", _("Save Session"), _("Save Session"), "document-save-as");
-            action_save_sessions.activate.connect (this.on_save_session_action);
-            action_group.add_action (action_save_sessions);
-
-            merge_id = manager.new_merge_id ();
-            manager.insert_action_group (action_group, -1);
-            manager.add_ui (merge_id, "/MenuBar/ToolsMenu/ToolsOps_3", "managedsession", "managedsession", Gtk.UIManagerItemType.MENUITEM, false);
-            manager.add_ui (merge_id, "/MenuBar/ToolsMenu/ToolsOps_3", "savesession", "savesession", Gtk.UIManagerItemType.MENUITEM, false);
-            
-        }
-
-        private void remove_menu () {
-            manager.remove_action_group (action_group);
-            this.window.remove_action ("managedsession");
-            this.window.remove_action ("savesession");
-            manager.remove_ui (this.merge_id);
-        }
-
-        public void on_manage_sessions_action () {
-            SessionManagerDialog dialog = new SessionManagerDialog (this.window, this.store);
-            dialog.session_selected.connect (load_session);
-            dialog.sessions_updated.connect (on_sessions_updated);
-        }
-
-        public void on_save_session_action () {
-            SessionSaverDialog dialog = new SessionSaverDialog (this.window, this.store, this.current_session);
-            dialog.sessions_updated.connect (on_sessions_updated);
-        }
-
-        public void load_session (Session session) {
-            /* FIXME seems not to work because sessions are binded to windows so when I create a new one it can't find session to load
-            Xed.Tab tab = this.window.get_active_tab ();
-            Xed.Window new_window;
-            if (tab != null && ! (tab.get_document ().is_untouched () && tab.get_state () == Xed.TabState.STATE_NORMAL)) {
-                new_window = SessionSaverApp.create_window (Gdk.Screen.get_default ());
-                new_window.show ();
-            } else {
-                new_window = this.window;
+            alive = false;
+            if (!closing && window.get_visible ()) {
+                var parked = new Parked ();
+                parked.id = auto_id;
+                parked.wid = wid;
+                parked.opened = opened;
+                parked.lease = lease;
+                parked.generation = generation;
+                window.set_data<Parked> ("recovery-paused", parked);
             }
-            Xed.commands_load_locations (new_window, session.session_files, null, 0);
-            */
-            Xed.commands_load_locations (this.window, session.session_files, null, 0);
-            this.current_session = session.session_name;
+            cancel_timers ();
+            if (removed_timer != 0) Source.remove (removed_timer);
+            if (init_handler != 0) core.disconnect (init_handler);
+            foreach (var h in hooks) h.disconnect_hook ();
+            hooks.clear ();
+            window.event.disconnect (on_event);
+            window.tab_added.disconnect (added);
+            window.tab_removed.disconnect (removed);
+            window.tabs_reordered.disconnect (changed);
+            window.active_tab_changed.disconnect (active_changed);
+            window.focus_in_event.disconnect (focus);
+            prefs.changed.disconnect (preference_changed);
+            plugins.changed.disconnect (plugin_changed);
+            foreach (var d in window.get_documents ()) {
+                tracked (d).detach_handlers ();
+            }
+            window.get_ui_manager ().remove_ui (merge);
+            window.get_ui_manager ().remove_action_group (menu);
+            menu = null;
+            window.steal_data<SessionSaverWindow> ("sessionsaver-owner");
+            lease = null;
         }
-
-        public void on_sessions_updated (Gtk.Dialog dialog) {
-            store = new SchemaSessionStore ();
-            this.n_sessions = store.size;
-            GLib.Type dialog_type = dialog.get_class ().get_type ();
-            dialog.destroy ();
-            if (dialog_type.name () == "SessionSaverPluginSessionManagerDialog") {
-                this.on_manage_sessions_action ();
+        private void cancel_timers () {
+            if (idle_timer != 0) Source.remove (idle_timer);
+            if (max_timer != 0) Source.remove (max_timer);
+            idle_timer = max_timer = 0;
+        }
+        internal void changed () {
+            revision++;
+            if (!automatic () || closing || restoring) return;
+            if (idle_timer != 0) Source.remove (idle_timer);
+            idle_timer = Timeout.add (prefs.get_int ("idle-seconds") * 1000, () => {
+                idle_timer = 0;
+                checkpoint.begin ();
+                return false;
+            });
+            if (max_timer == 0) max_timer = Timeout.add (prefs.get_int ("max-seconds") * 1000, () => {
+                max_timer = 0;
+                checkpoint.begin ();
+                return false;
+            });
+        }
+        private bool busy () {
+            if (!ready || !alive || core.moving || restoring || writing || loads != 0) return true;
+            foreach (var d in window.get_documents ()) {
+                var t = tracked (d);
+                var state = t.tab.get_state ();
+                if (t.probing || t.checking || t.pending_load ||
+                    (state != Xed.TabState.STATE_NORMAL && state != Xed.TabState.STATE_EXTERNALLY_MODIFIED_NOTIFICATION))
+                    return true;
+            }
+            return false;
+        }
+        private bool excluded_dirty () {
+            foreach (var d in window.get_documents ()) {
+                var t = tracked (d);
+                if (d.get_modified () && (t.excluded || t.opted_out)) return true;
+            }
+            return false;
+        }
+        private Snapshot capture (string name, Json.Object? replace) throws Error {
+            var s = session (wid, name);
+            if (name == "") {
+                s.set_string_member ("session_id", auto_id);
+                if (custom_title != null) s.set_string_member ("name", custom_title);
+                if (opened != "") s.set_string_member ("opened_from", opened);
+            } else if (replace != null) s.set_string_member ("session_id", str (replace, "session_id"));
+            var snap = new Snapshot (s);
+            foreach (var doc in window.get_documents ()) {
+                var t = tracked (doc);
+                if (t.excluded || t.opted_out || (doc.is_untouched () && !flag (t.meta, "detached"))) continue;
+                if (doc.get_location () != null && str (t.meta, "source_uri") == "")
+                    throw new IOError.PENDING ("Document has not finished loading.");
+                t.capture (snap);
+            }
+            if (name != "" && docs (s).get_length () == 0) throw new IOError.FAILED ("No eligible documents.");
+            return snap;
+        }
+        private async void persist (string name, Json.Object? replace) throws Error {
+            var snap = capture (name, replace);
+            if (name == "" && generation == 0 && docs (snap.record).get_length () == 0) return;
+            writing = true;
+            int64 expected = name == "" ? generation : (replace == null ? 0 : num (replace, "generation"));
+            var filters = core.exclusions ();
+            var active = lease;
+            var id = wid;
+            Catalog updated = null;
+            try {
+                yield core.run (() => {
+                    var store = core.store;
+                    if (active == null) {
+                        store.read ();
+                        active = store.claim (id);
+                    }
+                    var a = docs (snap.record);
+                    for (uint i = 0; i < a.get_length (); i++)
+                        if (!permitted (str (a.get_object_element (i), "source_uri"), filters))
+                            throw new IOError.PERMISSION_DENIED ("Recovery policy changed. Review the excluded locations.");
+                    updated = store.commit (snap, expected);
+                });
+                if (alive) lease = active;
+                if (name == "") generation = docs (snap.record).get_length () == 0 ? 0 : num (snap.record, "generation");
+                core.publish (updated);
+                core.problem = null;
+                alerted = false;
+            } finally { writing = false; }
+        }
+        private async void checkpoint () {
+            cancel_timers ();
+            if (!automatic () || closing) return;
+            if (busy ()) { changed (); return; }
+            try { yield persist ("", null); }
+            catch (Error e) {
+                core.problem = e.message;
+                if (alive && !alerted) { alerted = true; notice (window, "Checkpoint failed. " + e.message); }
+                if (alive) changed ();
             }
         }
-    }
-
-    /*
-    * Plugin config dialog
-    */
-    public class ConfigSessionSaver : Peas.ExtensionBase, PeasGtk.Configurable
-    {
-        public ConfigSessionSaver () 
-        {
-            GLib.Object ();
+        internal async void save_named (bool update, Json.Object? selected = null) {
+            Json.Object? target = selected;
+            if (suspended || busy ()) { notice (window, "Recovery is busy or paused. Please retry."); return; }
+            if (update && target == null) {
+                var last = core.catalog.latest (wid);
+                if (last != null) target = core.catalog.lookup (str (last, "session_id"));
+                else { manage_sessions (this); return; }
+            }
+            string? name = target == null ? request_name (window, "Save Session As", "") : str (target, "name");
+            if (name == null || (target != null && !confirm (window, "Replace the named snapshot “" + name + "”?"))) return;
+            if (busy ()) return;
+            try { yield persist (name, target); }
+            catch (Error e) { if (alive) notice (window, e.message); }
+        }
+        private void save_requested () {
+            var d = window.get_active_document ();
+            if (d != null) tracked (d).retry.begin (true, true);
+        }
+        private async void save_every () {
+            var copy = new Gee.ArrayList<Xed.Document> ();
+            foreach (var d in window.get_documents ()) copy.add (d);
+            foreach (var d in copy) {
+                if (!alive) break;
+                if (window.get_documents ().find (d) == null) continue;
+                if (d.get_modified ()) yield tracked (d).retry (true, true);
+            }
+        }
+        private void save_all () { save_every.begin (); }
+        private void quit_requested () { if (!closing) exit_window.begin (); }
+        private bool on_event (Gdk.Event event) {
+            if (event.type != Gdk.EventType.DELETE) return false;
+            if (closing_native || !prefs.get_boolean ("automatic") || suspended) return false;
+            quit_requested ();
+            return true;
+        }
+        private void native_close () {
+            closing_native = true;
+            window.close ();
+            Idle.add (() => { closing_native = false; return false; });
+        }
+        private async void exit_window () {
+            if (suspended || !prefs.get_boolean ("automatic")) { native_close (); return; }
+            cancel_timers ();
+            closing = true;
+            window.sensitive = false;
+            for (int i = 0; i < 100 && alive && busy (); i++) {
+                Timeout.add (25, exit_window.callback);
+                yield;
+            }
+            if (!alive) return;
+            if (busy () || excluded_dirty ()) {
+                window.sensitive = true;
+                closing = false;
+                changed ();
+                if (busy ()) notice (window, "Recovery is busy or a document needs attention. Finish the operation before closing.");
+                else native_close ();
+                return;
+            }
+            int64 final_revision = revision;
+            try {
+                yield persist ("", null);
+                if (!alive) return;
+                if (revision != final_revision || busy ()) throw new IOError.BUSY ("The window changed during the checkpoint.");
+                window.close_all_tabs ();
+                window.destroy ();
+            } catch (Error e) {
+                if (!alive) return;
+                window.sensitive = true;
+                closing = false;
+                changed ();
+                int choice = ask (window, "Could not preserve this window.\n" + e.message,
+                                  {"Retry", "Save Normally", "Cancel"});
+                if (choice == 0) quit_requested ();
+                else if (choice == 1) native_close ();
+            }
         }
 
-        public Gtk.Widget create_configure_widget () 
-        {
-
-            var label = new Gtk.Label ("");
-            label.set_markup (_("<big>Xed SessionSaver Plugin Settings</big>"));
-            label.set_margin_top (10);
-            label.set_margin_bottom (15);
-            label.set_margin_start (10);
-            label.set_margin_end (10);
-
-            Gtk.Grid main_grid = new Gtk.Grid ();
-            main_grid.set_valign (Gtk.Align.START);
-            main_grid.set_margin_top (10);
-            main_grid.set_margin_bottom (10);
-            main_grid.set_margin_start (10);
-            main_grid.set_margin_end (10);
-            main_grid.set_column_homogeneous (false);
-            main_grid.set_row_homogeneous (false);
-            main_grid.set_vexpand (true);
-            main_grid.attach (label, 0, 0, 1, 1);
-
-            return main_grid;
+        internal Tracked blank () { return tracked (window.create_tab (false).get_document ()); }
+        private Tracked load_file (Json.Object d, string? draft, string? original, Tracked? old = null) {
+            var file = File.new_for_uri (str (d, "source_uri"));
+            unowned Gtk.SourceEncoding? enc = Gtk.SourceEncoding.get_from_charset (str (d, "encoding"));
+            var tab = window.create_tab_from_location (file, enc, 0, false, false);
+            var t = tracked (tab.get_document ());
+            t.pending_load = true;
+            loads++;
+            int old_revision = old == null ? -1 : old.revision;
+            ulong done = 0;
+            ulong state = 0;
+            state = tab.notify["state"].connect (() => {
+                if (tab.get_state () != Xed.TabState.STATE_LOADING_ERROR &&
+                    tab.get_state () != Xed.TabState.STATE_CLOSING) return;
+                tab.disconnect (state);
+                t.doc.disconnect (done);
+                loads--;
+                t.pending_load = false;
+                if (old != null) return;
+                // The source may have vanished between inspection and Xed's async load.
+                Idle.add (() => {
+                    if (alive) {
+                        var copy = blank ();
+                        copy.apply (d, draft, original, "unreadable");
+                        window.set_active_tab (copy.tab);
+                        if (t.owner == this && tab.get_state () == Xed.TabState.STATE_LOADING_ERROR)
+                            window.close_tab (tab);
+                    }
+                    return false;
+                });
+            });
+            done = t.doc.loaded.connect_after (() => {
+                t.doc.disconnect (done);
+                tab.disconnect (state);
+                loads--;
+                if (!alive || t.owner == null) { return; }
+                t.native_loaded (d, draft, original);
+                if (old != null && old.owner == this && old.revision == old_revision) {
+                    window.set_active_tab (t.tab);
+                    window.close_tab (old.tab);
+                }
+                changed ();
+            });
+            return t;
+        }
+        internal void reattach (Tracked old, Json.Object d, string? draft, string? original) {
+            // Leave the detached version open until the replacement finishes loading.
+            if (old.owner == this && old.doc.get_location () != null) old.doc.get_file ().set_location (null);
+            load_file (d, draft, original, old);
+        }
+        private Tracked restore_tab (Json.Object d, Snapshot snap, Disk disk, bool copy) {
+            string key = str (d, "document_id");
+            string? draft = snap.payloads[key + "draft"];
+            string? base_text = snap.payloads[key + "base"];
+            if (copy) d.set_string_member ("document_id", uuid ());
+            string state = disk.compare (d, base_text, draft);
+            bool duplicate_tab = false;
+            if (disk.status == "available") {
+                foreach (var existing in ((Xed.App) window.application).get_documents ()) {
+                    var f = existing.get_location ();
+                    if (f == null || f.get_uri () != str (d, "source_uri")) continue;
+                    if (draft == null && !existing.get_modified () && window.get_tab_from_location (f) != null)
+                        return tracked (existing);
+                    duplicate_tab = true;
+                }
+            }
+            if (duplicate_tab) state = "conflict";
+            else if (disk.status == "available" && flag (d, "detached")) state = "available";
+            else if (state == "available" || state == "clean" || state == "modified")
+                return load_file (d, draft, base_text);
+            var t = blank ();
+            t.apply (d, draft, base_text, state == "available" ? "unknown" : state);
+            if (state == "conflict" || state == "available") {
+                Idle.add (() => {
+                    if (alive && t.owner != null) {
+                        if (duplicate_tab) notice (window, "This source is already open. Both versions have been kept. Use Retry to resolve.");
+                        else t.retry.begin (false, true);
+                    }
+                    return false;
+                });
+            }
+            return t;
+        }
+        internal async void open_session (Json.Object? selected, bool append) {
+            if (restoring || closing || suspended || writing || core.moving) return;
+            restoring = true;
+            bool auto_launch = selected == null;
+            var starter = untouched () && !append ? window.get_active_tab () : null;
+            var filters = core.exclusions ();
+            var initial_id = wid;
+            Lease? acquired = null;
+            Snapshot? snap = null;
+            bool damaged = false;
+            var disks = new Gee.ArrayList<Disk> ();
+            try {
+                yield core.run (() => {
+                    var store = core.store;
+                    var c = store.read ();
+                    var list = new Gee.ArrayList<Json.Object> ();
+                    if (auto_launch) {
+                        foreach (var key in c.sessions.get_members ()) {
+                            var s = c.lookup (key);
+                            if (!named (s) && docs (s).get_length () > 0) list.add (s);
+                        }
+                        list.sort ((a,b) => by_time (num (b, "saved_at"), num (a, "saved_at")));
+                    } else list.add (selected);
+                    foreach (var s in list) {
+                        if (!named (s) && !append && str (s, "window_id") != initial_id) {
+                            try { acquired = store.claim (str (s, "window_id")); }
+                            catch (IOError.BUSY e) {
+                                if (auto_launch) continue;
+                                throw e;
+                            }
+                        }
+                        snap = store.restore (str (s, "session_id"), out damaged);
+                        for (uint i = 0; i < docs (snap.record).get_length (); i++)
+                            disks.add (new Disk (docs (snap.record).get_object_element (i), filters));
+                        break;
+                    }
+                });
+                if (!alive || snap == null || (auto_launch && (!untouched () || starter != window.get_active_tab ()))) return;
+                if (damaged) notice (window, "Damaged recovery data. Opened the previous valid generation as a copy.");
+                bool partial = false;
+                foreach (var disk in disks) if (!disk.allowed) partial = true;
+                if (partial) notice (window, "Excluded sources were skipped. The saved session has been retained.");
+                var s = snap.record;
+                bool copy = append || damaged || partial || named (s);
+                if (!copy && acquired != null) {
+                    lease = acquired;
+                    wid = str (s, "window_id");
+                    auto_id = str (s, "session_id");
+                    generation = num (s, "generation");
+                    custom_title = str (s, "name");
+                    opened = str (s, "opened_from");
+                } else if (!append && named (s)) opened = str (s, "session_id");
+                Tracked? active = null;
+                for (int i = 0; i < disks.size; i++) {
+                    if (!disks[i].allowed) continue;
+                    var d = docs (s).get_object_element ((uint) i);
+                    bool selected_doc = str (d, "document_id") == str (s, "active_document_id");
+                    var t = restore_tab (d, snap, disks[i], copy);
+                    if (active == null || selected_doc) active = t;
+                }
+                if (active != null) {
+                    window.set_active_tab (active.tab);
+                    if (starter != null && starter.get_document ().is_untouched () && starter != active.tab)
+                        window.close_tab (starter);
+                }
+            } catch (Error e) { if (alive) notice (window, "Cannot open session. " + e.message); }
+            finally { restoring = false; changed (); }
         }
     }
 }

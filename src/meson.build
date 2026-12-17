@@ -11,6 +11,10 @@ sources = files(
     'sessionsaver.vala',
     'session.vala',
     'dialogs.vala',
+    'storage.vala',
+    'document.vala',
+    'source.vala',
+    'coordinator.vala',
 )
 
 libsessionsaver = library(
@@ -19,7 +23,7 @@ libsessionsaver = library(
     vala_header: 'sessionsaver.h',
     dependencies : dependencies,
     vala_args: [
-        '--abi-stability'
+        '--abi-stability', '--pkg=posix'
     ],
     install: true,
     include_directories: include_dirs,

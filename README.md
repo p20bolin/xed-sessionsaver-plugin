@@ -1,69 +1,34 @@
-# xed-sessionsaver-plugin
+# SessionSaver & Recovery for Xed
 
-Porting of the Gedit SessionSaver plugin to Xed
+This local Vala plugin saves named window snapshots and checkpoints unsaved text in Xed 3.4.3. On a blank launch it resumes the most recent available window. Use **Tools → Manage Sessions…** to reopen others.
 
-## Requirements
+**Recovery data is plaintext.** Check exclusions before working with sensitive material. The plugin skips remote URIs, FUSE and separate non-system mounts. An untitled document has no source to classify. Use **Tools → Toggle Recovery for This Tab** before typing sensitive text.
 
-To interface with xed some libraries are needed:
+Read the [user guide and test report](docs/recovery.md) and the [implementation plan](docs/keepUnsavedChgsPlan.md).
 
-* meson
-* ninja-build
-* valac
-* libpeas-1.0-dev
-* libpeas-gtk-1.0
-* libglib2.0-dev
-* libgtk-3-dev
-* libgtksourceview-4-dev
-* libxapp-dev
-* xed-dev
+## Build and test
 
-To install on Ubuntu based distros:
+Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. The bundled Xed bindings target the GTK 3 plugin API.
 
-    sudo apt install meson ninja-build build-essential valac cmake libgtk-3-dev libpeas-dev xed-dev libxapp-dev libgtksourceview-4-dev libgee-0.8-dev libjson-glib-dev
+```sh
+meson setup build --prefix=/usr --buildtype=debugoptimized
+meson compile -C build
+meson test -C build --print-errorlogs
+/usr/bin/python3 tests/gui.py
+```
 
-## Install
+The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. It uses a separate X server, session bus, settings backend and XDG directories. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
 
-Run <code>./run.sh</code> to install with meson build system.
+## Per-user installation
 
-Or if you want to do it manually:
+Close Xed after saving any work you need. Run the installer as your normal user.
 
-    meson setup build --prefix=/usr
-    ninja -v -C build com.github.tudo75.xed-sessionsaver-plugin-gmo
-    ninja -v -C build
-    ninja -v -C build install
-    
+```sh
+/usr/bin/python3 build-aux/install-local.py
+```
 
-Run <code>xed</code> and go to <i>Preferences->Plugin</i> and enable the <code>SessionSaver</code>. 
-You can verify the plugin preferences pane and information with the bottom buttons.
-
-## Uninstall
-
-Run <code>./uninstall.sh</code> if you installed through meson system or if you would it manually:
-    
-    sudo ninja -v -C build uninstall
-    sudo rm /usr/share/locale/en/LC_MESSAGES/com.github.tudo75.xed-sessionsaver-plugin.mo
-    sudo rm /usr/share/locale/it/LC_MESSAGES/com.github.tudo75.xed-sessionsaver-plugin.mo
-
-## Instructions
-
-Save Session
-
-To save current session go to "Tools" -> "Save Session" and in opened window give it a name, or choose from a previous saved one.
-
-Load Session
-
-To load a saved session go to "Tools" -> "Mange sessions" and choose the session you want to restore.
-Here you can also delete a saved session or export your saved sessions to import in another pc or to backup them.
+The installer leaves the active plugin list unchanged. In Xed's plugin preferences, disable **Restore Tabs**, then enable **SessionSaver & Recovery**. The plugin replaces the original SessionSaver module. The installer stops if it finds a different local copy.
 
 ## Credits
 
-Based on this Gedit Plugin
-
-https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver
-
-## My Xed Plugins
-* xed-terminal-plugin https://github.com/tudo75/xed-terminal-plugin
-* xed-codecomment-plugin https://github.com/tudo75/xed-codecomment-plugin
-* xed-sessionsaver-plugin https://github.com/tudo75/xed-sessionsaver-plugin
-* xed-restore-tabs-plugin https://github.com/tudo75/xed-restore-tabs-plugin
-* xed-plantuml-plugin https://github.com/tudo75/xed-plantuml-plugin 
+Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This branch combines their functionality under GPL-3.0-only.

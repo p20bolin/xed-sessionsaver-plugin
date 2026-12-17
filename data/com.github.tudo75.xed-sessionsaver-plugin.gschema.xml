@@ -7,6 +7,19 @@
             <summary>Saved sessions</summary>
             <description>Archive of the saved sessions.</description>
         </key>
+        <key name="automatic" type="b"><default>true</default></key>
+        <key name="resume" type="b"><default>true</default></key>
+        <key name="positions" type="b"><default>true</default></key>
+        <key name="directory" type="s"><default>''</default></key>
+        <key name="exclude" type="as"><default>[]</default></key>
+        <key name="idle-seconds" type="i"><range min="1" max="600"/><default>5</default></key>
+        <key name="max-seconds" type="i"><range min="1" max="3600"/><default>30</default></key>
+        <key name="retain" type="i"><range min="1" max="1000"/><default>20</default></key>
+        <key name="group" type="b"><default>true</default></key>
+        <key name="filter" type="i"><range min="0" max="4"/><default>0</default></key>
+        <key name="only-current" type="b"><default>false</default></key>
+        <key name="only-issues" type="b"><default>false</default></key>
+        <key name="order" type="i"><range min="0" max="3"/><default>1</default></key>
+        <key name="descending" type="b"><default>true</default></key>
     </schema>
 </schemalist>
-

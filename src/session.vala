@@ -1,209 +1,187 @@
-/*
- * session.vala
- *
- * Copyright 2021 Nicola Tudino
- *
- * This file is part of xed-sessionsaver-plugin.
- *
- * xed-sessionsaver-plugin is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3 of the License.
- *
- * xed-sessionsaver-plugin is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with xed-sessionsaver-plugin.  If not, see <http://www.gnu.org/licenses/>.
- *
- * SPDX-License-Identifier: GPL-3.0-only
- */
-
+// SPDX-License-Identifier: GPL-3.0-only
+// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
 
 namespace SessionSaverPlugin {
 
-    public struct Session {
+    internal const string SCHEMA = "com.github.tudo75.xed-sessionsaver-plugin";
+    internal const string RESTORE_SCHEMA = "com.github.tudo75.xed-restore-tabs-plugin";
+    internal string uuid () { return Uuid.string_random (); }
+    internal int by_time (int64 a, int64 b) { return a == b ? 0 : (a < b ? -1 : 1); }
+    internal int64 now () { return get_real_time (); }
+    internal string digest (string text) { return Checksum.compute_for_string (ChecksumType.SHA256, text); }
 
-        public string session_name;
-        public unowned GLib.SList<GLib.File> session_files;
-
-        public bool lt (Session session) {
-            return (this.session_name.down () < session.session_name.down ());
+    // Small, typed accessors keep the on-disk schema independent of GTK and GObject.
+    internal string str (Json.Object o, string key) {
+        return o.get_string_member_with_default (key, "");
+    }
+    internal int64 num (Json.Object o, string key) {
+        return o.get_int_member_with_default (key, 0);
+    }
+    internal bool flag (Json.Object o, string key) {
+        return o.get_boolean_member_with_default (key, false);
+    }
+    internal string encode (Json.Object o) {
+        var node = new Json.Node (Json.NodeType.OBJECT);
+        node.set_object (o);
+        return Json.to_string (node, false);
+    }
+    internal Json.Object duplicate (Json.Object o) {
+        var copy = new Json.Object ();
+        foreach (var k in o.get_members ()) copy.set_member (k, o.get_member (k).copy ());
+        return copy;
+    }
+    internal Json.Object document (string uri, string name) {
+        var d = new Json.Object ();
+        d.set_string_member ("document_id", uuid ());
+        d.set_string_member ("display_name", name);
+        d.set_string_member ("source_uri", uri);
+        d.set_string_member ("origin", uri == "" ? "untitled" : "local");
+        d.set_string_member ("source_status", uri == "" ? "none" : "available");
+        return d;
+    }
+    internal Json.Object session (string window_id, string name = "") {
+        var s = new Json.Object ();
+        s.set_string_member ("session_id", uuid ());
+        s.set_string_member ("window_id", window_id);
+        s.set_string_member ("type", name == "" ? "automatic" : "named");
+        s.set_string_member ("name", name);
+        s.set_int_member ("created", now ());
+        s.set_array_member ("documents", new Json.Array ());
+        return s;
+    }
+    internal bool named (Json.Object s) { return str (s, "type") == "named"; }
+    internal unowned Json.Array docs (Json.Object s) { return s.get_array_member ("documents"); }
+    internal bool unresolved (Json.Object d) {
+        string status = str (d, "source_status");
+        return flag (d, "detached") || (status != "available" && status != "none");
+    }
+    internal int count (Json.Object s, bool issues = false) {
+        int n = 0;
+        for (uint i = 0; i < docs (s).get_length (); i++) {
+            var d = docs (s).get_object_element (i);
+            if (issues ? unresolved (d) : flag (d, "modified")) n++;
         }
+        return n;
+    }
+    internal string title (Json.Object s) {
+        if (str (s, "name") != "") return str (s, "name");
+        var a = docs (s);
+        if (a.get_length () == 0) return "Empty window";
+        string label = str (a.get_object_element (0), "display_name");
+        if (a.get_length () > 1) label += ", " + str (a.get_object_element (1), "display_name");
+        if (a.get_length () > 2) label += " + %u".printf (a.get_length () - 2);
+        return label;
+    }
 
-        public bool eq (Session session) {
-            return (this.session_name.down () == session.session_name.down ());
+    internal class Catalog : Object {
+        public Json.Object root;
+        public Json.Object sessions;
+        public Json.Array events;
+        public bool fallback;
+        public Catalog () {
+            root = new Json.Object ();
+            root.set_int_member ("version", 1);
+            sessions = new Json.Object ();
+            events = new Json.Array ();
+            root.set_object_member ("sessions", sessions);
+            root.set_array_member ("named_save_history", events);
         }
-
-        public void add_file (string filename) {
-            this.session_files.append (GLib.File.new_for_uri (filename));
+        public Json.Object? lookup (string id) {
+            return sessions.has_member (id) ? sessions.get_object_member (id) : null;
+        }
+        public Json.Object? latest (string wid, string id = "") {
+            for (uint i = events.get_length (); i > 0; i--) {
+                var e = events.get_object_element (i - 1);
+                if (str (e, "window_id") == wid && (id == "" || str (e, "session_id") == id))
+                    return e;
+            }
+            return null;
+        }
+        public bool associated (string wid, Json.Object s) {
+            return str (s, "window_id") == wid || latest (wid, str (s, "session_id")) != null;
+        }
+        public void drop (string id) {
+            sessions.remove_member (id);
+            for (uint i = events.get_length (); i > 0; i--)
+                if (str (events.get_object_element (i - 1), "session_id") == id)
+                    events.remove_element (i - 1);
+        }
+        public void put (Json.Object s, int64 expected, bool saving = true) throws Error {
+            string id = str (s, "session_id");
+            var before = lookup (id);
+            if ((before == null ? 0 : num (before, "generation")) != expected)
+                throw new IOError.BUSY ("Session changed in another window. Refresh and confirm again or save under another name.");
+            if (named (s)) {
+                foreach (var other in sessions.get_members ())
+                    if (other != id && named (lookup (other)) && str (lookup (other), "name") == str (s, "name"))
+                        throw new IOError.EXISTS ("That name is in use. Choose another name or update the existing session.");
+            }
+            int64 next = num (root, "generation") + 1;
+            s.set_int_member ("generation", next);
+            if (saving) s.set_int_member ("saved_at", now ());
+            if (before != null) s.set_int_member ("created", num (before, "created"));
+            sessions.set_object_member (id, s);
+            if (saving && named (s) && str (s, "window_id") != "") {
+                var e = new Json.Object ();
+                e.set_string_member ("window_id", str (s, "window_id"));
+                e.set_string_member ("session_id", id);
+                e.set_int_member ("saved_at", num (s, "saved_at"));
+                e.set_int_member ("sequence", next);
+                events.add_object_element (e);
+            }
         }
     }
 
-    public class SessionStore : Gee.ArrayList<Session?> {
-
-        // [Signal (run_last=true, type_none=true)]
-        public signal void session_added ();
-        // [Signal (run_last=true, type_none=true)]
-        public signal void session_changed ();
-        // [Signal (run_last=true, type_none=true)]
-        public signal void session_removed (Session session);
-
-        public SessionStore () {
-            this.sort ((CompareDataFunc<Session?>) session_compare);
+    internal class Listing : Object {
+        public bool grouped = true;
+        public bool current_only;
+        public bool issues_only;
+        public bool descending = true;
+        public int filter;
+        public int order = 1;
+        public string wid;
+        public Catalog catalog;
+        public Listing (Catalog c, string window_id) { catalog = c; wid = window_id; }
+        public int group (Json.Object s) {
+            if (count (s, true) > 0 || flag (s, "damaged")) return 0;
+            if (catalog.associated (wid, s)) return 1;
+            return named (s) ? 2 : 3;
         }
-
-        public Session get_item (int index) {
-            return this[index];
-        }
-
-        public int session_compare (Session a, Session b) {          
-            if (a.lt (b))
-                return -1;
-            if (a.eq (b))
-                return 0;
-            return  1;
-        }
-
-        public void add_session (Session session) {
-            bool contains = false;
-            int index = 0;
-            for (var i = 0; i < this.size; i++) {
-                if (this.get_item (i).session_name == session.session_name) {
-                    contains = true;
-                    index = i;
-                }
-            }
-            if (contains) {
-                this [index] = session;
-                this.sort ((CompareDataFunc<Session?>) session_compare);
-                this.session_changed ();
-            } else {
-                this.add (session);
-                this.sort ((CompareDataFunc<Session?>) session_compare);
-                this.session_added ();
+        public bool includes (Json.Object s) {
+            bool current = catalog.associated (wid, s);
+            bool issue = group (s) == 0;
+            if ((current_only && !current) || (issues_only && !issue)) return false;
+            switch (filter) {
+                case 1: return named (s);
+                case 2: return !named (s);
+                case 3: return issue;
+                case 4: return current;
+                default: return true;
             }
         }
-
-        public void remove_session (Session session) {
-            for (var i = 0; i < this.size; i++) {
-                if (this.get_item (i).session_name == session.session_name) {
-                    this.remove_at (i);
-                    this.sort ((CompareDataFunc<Session?>) session_compare);
-                    this.session_removed (session);
-                }
+        public int compare (Json.Object a, Json.Object b) {
+            int value = group (a) - group (b);
+            if (grouped && value != 0 && order != 0) return value;
+            switch (order) {
+                case 1: value = by_time (num (a, "saved_at"), num (b, "saved_at")); break;
+                case 2: value = title (a).collate (title (b)); break;
+                case 3: value = (int) docs (a).get_length () - (int) docs (b).get_length (); break;
             }
+            if (value == 0) return strcmp (str (a, "session_id"), str (b, "session_id"));
+            return descending ? -value : value;
         }
     }
 
-    public class SchemaSessionStore : SessionStore {
-
-        private GLib.Settings settings;
-
-        public SchemaSessionStore () {
-            //get settings from compiled schema
-            settings = new GLib.Settings ("com.github.tudo75.xed-sessionsaver-plugin");
-            GLib.Variant sessionsVariant = settings.get_value ("sessions");
-                        
-            VariantIter iter = sessionsVariant.iterator ();
-            while (true) {
-                GLib.Variant itemVariant = iter.next_value ();
-                if (itemVariant == null)
-                    break;
-
-                Session new_session = {"", new GLib.SList<GLib.File> ()};
-                var i = 0;
-                foreach (var item in itemVariant) {
-                    if (i == 0) {
-                        new_session.session_name = item.get_string ();
-                    } else {
-                        new_session.add_file (item.get_string ());
-                    }
-                    i++;
-                }
-                this.add_session (new_session);
-            }
-        }
-
-        public void save () {
-            VariantBuilder sessions = new VariantBuilder (new VariantType ("aas"));
-            for (var i = 0; i < this.size; i++) {
-                Session current = this.get_item (i);
-                VariantBuilder session = new VariantBuilder (new VariantType ("as"));;
-                session.add ("s", current.session_name);
-                if (current.session_files.length () > 0) {
-                    foreach (var file in current.session_files) {
-                        if (file != null && file.get_uri () != "") {
-                            session.add ("s", file.get_uri ());
-                        }
-                    }
-                }
-                sessions.add ("as", session);
-            }
-            GLib.Variant sessionsVariant = new GLib.Variant ("aas", sessions);
-            settings.set_value ("sessions", sessionsVariant);
-        }
-
-        public void export_sessions (Xed.Window parent_window) {
-            GLib.Variant sessionsVariant = settings.get_value ("sessions");
-            Json.Node root = Json.gvariant_serialize (sessionsVariant);
-            Json.Generator generator = new Json.Generator ();
-            generator.set_root (root);
-            // print ("JSON:\n%s\n", generator.to_data (null));
-            // print ("JSON pretty node:\n%s\n", Json.to_string (root, true));
-
-            Gtk.FileChooserNative export_dialog = new Gtk.FileChooserNative(_("Save saved-sessions.json"),
-                                       parent_window,
-                                       Gtk.FileChooserAction.SAVE,
-                                       _("Save"),
-                                       _("Cancel")
-                                       );
-            export_dialog.set_do_overwrite_confirmation (true);
-            export_dialog.set_current_name ("saved-sessions.json");
-            int response = export_dialog.run ();
-            if (response == Gtk.ResponseType.ACCEPT) {
-                GLib.File f = export_dialog.get_file ();
-                try {
-                    GLib.FileOutputStream file_stream = f.replace (null,
-                                                            false,
-                                                            GLib.FileCreateFlags.REPLACE_DESTINATION);
-                    var data_stream = new DataOutputStream (file_stream);
-                    data_stream.put_string (Json.to_string (root, true));
-                } catch (GLib.Error e) {
-                    print ("Error creating exported file: %s\n", e.message);
-                }
-            }
-        }
-
-        public bool import_sessions (Xed.Window parent_window) {
-            Gtk.FileChooserNative import_dialog = new Gtk.FileChooserNative(_("Open saved-sessions.json"),
-                                       parent_window,
-                                       Gtk.FileChooserAction.OPEN,
-                                       _("Open"),
-                                       _("Cancel")
-                                       );
-            int response = import_dialog.run ();
-            if (response == Gtk.ResponseType.ACCEPT) {
-                GLib.File f = import_dialog.get_file ();
-                try {
-                    GLib.DataInputStream dis = new GLib.DataInputStream (f.read ());
-                    string line;
-                    string content = "";
-                    while ((line = dis.read_line (null)) != null) {
-                        content += line;
-                    }
-                    Json.Parser parser = new Json.Parser ();
-                    parser.load_from_data (content);
-            		Json.Node node = parser.get_root ();
-                    GLib.Variant sessionsVariant = Json.gvariant_deserialize (node, "aas");
-                    settings.set_value ("sessions", sessionsVariant);
-                } catch (GLib.Error e) {
-                    print ("Error importing file: %s\n", e.message);
-                    return false;
-                }
-            }
-            return true;    
+    // Snapshot payloads live only until the worker publishes immutable objects.
+    internal class Snapshot : Object {
+        public Json.Object record;
+        public Gee.Map<string,string> payloads = new Gee.HashMap<string,string> ();
+        public Snapshot (Json.Object s) { record = s; }
+        public void add (Json.Object d, string? base_text, string? draft) {
+            docs (record).add_object_element (d);
+            string id = str (d, "document_id");
+            if (base_text != null) payloads[id + "base"] = base_text;
+            if (draft != null) payloads[id + "draft"] = draft;
         }
     }
 }

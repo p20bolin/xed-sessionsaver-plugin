@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
+
+namespace SessionSaverPlugin {
+
+    [CCode (cname="flock", cheader_filename="sys/file.h")]
+    private extern int flock (int fd, int operation);
+
+    internal class Lease : Object {
+        private int fd = -1;
+        public Lease (string path, bool wait = false) throws Error {
+            fd = Posix.open (path, Posix.O_RDWR | Posix.O_CREAT | Posix.O_NOFOLLOW | Posix.O_CLOEXEC, 0600);
+            Posix.Stat st;
+            if (fd < 0) throw new IOError.FAILED ("Cannot open recovery lock.");
+            if (Posix.fstat (fd, out st) != 0 || !Posix.S_ISREG (st.st_mode) ||
+                st.st_uid != Posix.geteuid () || (st.st_mode & 0077) != 0)
+                throw new IOError.FAILED ("Cannot securely lock recovery storage.");
+            if (flock (fd, wait ? 2 : 6) != 0)
+                throw new IOError.BUSY ("Recovery set is in use by another window.");
+        }
+        ~Lease () { if (fd >= 0) Posix.close (fd); }
+    }
+
+    internal string default_path () {
+        return Path.build_filename (Environment.get_user_state_dir (), "xed", "session-recovery");
+    }
+    internal void private_dir (string path) throws Error {
+        if (!Path.is_absolute (path) || Filename.canonicalize (path) != path || path == "/")
+            throw new IOError.INVALID_ARGUMENT ("Use an absolute recovery directory.");
+        Posix.Stat root;
+        if (Posix.stat ("/", out root) != 0) throw new IOError.FAILED ("Cannot inspect root.");
+        string part = "/";
+        bool private_tree = false;
+        foreach (var component in path.split ("/")) {
+            if (component == "") continue;
+            part = Path.build_filename (part, component);
+            Posix.Stat st;
+            if (Posix.lstat (part, out st) != 0) {
+                if (Posix.mkdir (part, 0700) != 0 && Posix.errno != Posix.EEXIST)
+                    throw new IOError.FAILED ("Cannot create recovery directory %s", part);
+                if (Posix.lstat (part, out st) != 0) throw new IOError.FAILED ("Cannot inspect directory.");
+            }
+            if (!Posix.S_ISDIR (st.st_mode) || (st.st_uid != Posix.geteuid () && st.st_uid != root.st_uid) ||
+                (!private_tree && (st.st_mode & 0022) != 0 && (st.st_mode & 01000) == 0) ||
+                (part == path && (st.st_uid != Posix.geteuid () || (st.st_mode & 0077) != 0)))
+                throw new IOError.PERMISSION_DENIED ("Use a private directory (0700) with no symlinks. Check %s", part);
+            if (st.st_uid == Posix.geteuid () && (st.st_mode & 0077) == 0) private_tree = true;
+        }
+    }
+    internal bool regular (string path) throws Error {
+        Posix.Stat st;
+        if (Posix.lstat (path, out st) != 0) {
+            if (Posix.errno == Posix.ENOENT) return false;
+            throw new IOError.FAILED ("Cannot inspect recovery file.");
+        }
+        if (!Posix.S_ISREG (st.st_mode) || st.st_uid != Posix.geteuid () ||
+            (st.st_mode & 0077) != 0 || st.st_nlink != 1)
+            throw new IOError.PERMISSION_DENIED ("Unsafe recovery file. Check permissions and links.");
+        return true;
+    }
+    internal void durable (string path, string text) throws Error {
+        regular (path);
+        FileUtils.set_contents_full (path, text, -1,
+            FileSetContentsFlags.CONSISTENT | FileSetContentsFlags.DURABLE, 0600);
+    }
+    private string read_private (string path) throws Error {
+        if (!regular (path)) throw new IOError.NOT_FOUND ("Recovery data is missing.");
+        string text;
+        size_t len;
+        FileUtils.get_contents (path, out text, out len);
+        if (len != text.length || !text.validate ()) throw new IOError.INVALID_DATA ("Damaged recovery data.");
+        return text;
+    }
+    internal delegate void Change (Catalog c) throws Error;
+    internal class Store : Object {
+        public string path;
+        public int retention = 20;
+        private string current;
+        private string previous;
+        private string objects;
+        public Store (string dir = "") {
+            path = dir == "" ? default_path () : dir;
+            current = path + "/catalog.json";
+            previous = path + "/catalog.previous.json";
+            objects = path + "/objects";
+        }
+        private Lease writer () throws Error {
+            private_dir (path);
+            foreach (var sub in new string[] {"objects","locks","staging"}) private_dir (path + "/" + sub);
+            var guard = new Lease (path + "/locks/writer", true);
+            if (regular (path + "/moved")) throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+            return guard;
+        }
+        public Lease claim (string wid) throws Error {
+            if (!Uuid.string_is_valid (wid)) throw new IOError.INVALID_DATA ("Invalid window ID.");
+            return new Lease (path + "/locks/" + wid);
+        }
+        private Catalog parse (string file) throws Error {
+            var node = Json.from_string (read_private (file));
+            if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
+                throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
+            var c = new Catalog ();
+            c.root = node.get_object ();
+            if (c.root.has_member ("checksum")) {
+                var checksum = str (c.root, "checksum");
+                c.root.remove_member ("checksum");
+                if (digest (encode (c.root)) != checksum)
+                    throw new IOError.INVALID_DATA ("Recovery catalog checksum mismatch.");
+            }
+            if (num (c.root, "version") != 1) throw new IOError.NOT_SUPPORTED ("Unsupported recovery format.");
+            if (!c.root.has_member ("sessions") || !c.root.has_member ("named_save_history") ||
+                !c.root.has_member ("generation")) throw new IOError.INVALID_DATA ("Incomplete catalog.");
+            c.sessions = c.root.get_object_member ("sessions");
+            c.events = c.root.get_array_member ("named_save_history");
+            if (c.sessions == null || c.events == null) throw new IOError.INVALID_DATA ("Invalid records.");
+            foreach (var id in c.sessions.get_members ()) {
+                var s = c.lookup (id);
+                if (!Uuid.string_is_valid (id) || s == null || str (s, "session_id") != id ||
+                    !s.has_member ("documents") || docs (s) == null)
+                    throw new IOError.INVALID_DATA ("Invalid session.");
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = docs (s).get_object_element (i);
+                    if (d == null || !Uuid.string_is_valid (str (d, "document_id")) ||
+                        (flag (d, "modified") && str (d, "draft_object") == ""))
+                        throw new IOError.INVALID_DATA ("Invalid recovery document.");
+                }
+            }
+            int64 seq = 0;
+            for (uint i = 0; i < c.events.get_length (); i++) {
+                var e = c.events.get_object_element (i);
+                if (e == null || !Uuid.string_is_valid (str (e, "window_id")) ||
+                    c.lookup (str (e, "session_id")) == null || num (e, "sequence") <= seq)
+                    throw new IOError.INVALID_DATA ("Invalid named save history.");
+                seq = num (e, "sequence");
+            }
+            return c;
+        }
+        private string serialize (Catalog c) {
+            var manifest = duplicate (c.root);
+            manifest.set_string_member ("checksum", digest (encode (c.root)));
+            return encode (manifest);
+        }
+        private Catalog latest () throws Error {
+            if (!regular (current) && !regular (previous)) return new Catalog ();
+            try { return parse (current); }
+            catch (IOError.NOT_SUPPORTED e) { throw e; }
+            catch (Error e) {
+                var c = parse (previous);
+                c.fallback = true;
+                return c;
+            }
+        }
+        public Catalog read () throws Error {
+            var guard = writer ();
+            return latest ();
+        }
+        // Keep the lock through publication. GLib stages each file alongside its
+        // destination and syncs both the replacement and its containing directory.
+        public Catalog change (Change edit) throws Error {
+            var guard = writer ();
+            var c = latest ();
+            bool rotate = !c.fallback && regular (current);
+            // Only collect objects which have just aged out of both catalogs.
+            // An interrupted write can also leave orphans for explicit cleanup.
+            Gee.Map<string,string>? expired = null;
+            if (rotate && regular (previous)) {
+                try {
+                    expired = references (parse (previous));
+                    foreach (var id in references (c).keys) expired.unset (id);
+                } catch (Error e) { expired = null; }
+            }
+            edit (c);
+            c.root.set_int_member ("generation", num (c.root, "generation") + 1);
+            if (rotate) durable (previous, read_private (current));
+            durable (current, serialize (c));
+            if (expired != null && !expired.is_empty) {
+                var keep = references (c);
+                foreach (var id in expired.keys) {
+                    if (!Uuid.string_is_valid (id) || keep.has_key (id)) continue;
+                    string path = objects + "/" + id;
+                    try { if (regular (path)) FileUtils.unlink (path); }
+                    catch (Error e) { /* Never roll back a successful commit for cleanup. */ }
+                }
+            }
+            return c;
+        }
+        private Gee.Map<string,string> references (Catalog c) {
+            var refs = new Gee.HashMap<string,string> ();
+            foreach (var id in c.sessions.get_members ()) {
+                var a = docs (c.lookup (id));
+                for (uint i = 0; i < a.get_length (); i++) {
+                    var d = a.get_object_element (i);
+                    foreach (var kind in new string[] {"base","draft"}) {
+                        string ref_id = str (d, kind + "_object");
+                        if (ref_id != "") refs[ref_id] = str (d, kind + "_sha256");
+                    }
+                }
+            }
+            return refs;
+        }
+        private string fetch (string id, string hash) throws Error {
+            if (!Uuid.string_is_valid (id)) throw new IOError.INVALID_DATA ("Invalid recovery object ID.");
+            var text = read_private (objects + "/" + id);
+            if (digest (text) != hash) throw new IOError.INVALID_DATA ("Recovery checksum mismatch.");
+            return text;
+        }
+        public string? payload (Json.Object d, string kind) throws Error {
+            string id = str (d, kind + "_object");
+            if (id == "") return null;
+            return fetch (id, str (d, kind + "_sha256"));
+        }
+        public Snapshot restore (string id, out bool damaged) throws Error {
+            var guard = writer ();
+            var c = latest ();
+            damaged = c.fallback;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var s = c.lookup (id);
+                if (s == null) throw new IOError.NOT_FOUND ("Session is missing or has no usable previous generation.");
+                var snap = new Snapshot (s);
+                try {
+                    for (uint i = 0; i < docs (s).get_length (); i++) {
+                        var d = docs (s).get_object_element (i);
+                        foreach (var kind in new string[] {"base","draft"}) {
+                            var text = payload (d, kind);
+                            if (text != null) snap.payloads[str (d, "document_id") + kind] = text;
+                        }
+                    }
+                    return snap;
+                } catch (Error e) {
+                    if (damaged) throw e;
+                    damaged = true;
+                    c = parse (previous);
+                }
+            }
+            throw new IOError.INVALID_DATA ("No valid snapshot.");
+        }
+        private void trim (Catalog c, string active) throws Error {
+            var clean = new Gee.ArrayList<Json.Object> ();
+            foreach (var id in c.sessions.get_members ()) {
+                var s = c.lookup (id);
+                if (named (s) || id == active || count (s) + count (s, true) > 0) continue;
+                try {
+                    var test = claim (str (s, "window_id"));
+                    clean.add (s);
+                } catch (IOError.BUSY e) { continue; }
+            }
+            clean.sort ((a,b) => by_time (num (b, "saved_at"), num (a, "saved_at")));
+            for (int i = retention; i < clean.size; i++) c.drop (str (clean[i], "session_id"));
+        }
+        public Catalog commit (Snapshot snap, int64 expected) throws Error {
+            return change ((c) => {
+                var s = snap.record;
+                var index = new Gee.HashMap<string,string> ();
+                var refs = references (c);
+                foreach (var key in refs.keys) index[refs[key]] = key;
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = docs (s).get_object_element (i);
+                    foreach (var kind in new string[] {"base","draft"}) {
+                        string? text = snap.payloads[str (d, "document_id") + kind];
+                        if (text == null) continue;
+                        string hash = digest (text);
+                        string? obj = index[hash];
+                        if (obj != null) {
+                            try { fetch (obj, hash); } catch (Error e) { obj = null; }
+                        }
+                        if (obj == null) {
+                            obj = uuid ();
+                            durable (objects + "/" + obj, text);
+                            fetch (obj, hash);
+                            index[hash] = obj;
+                        }
+                        d.set_string_member (kind + "_object", obj);
+                        d.set_string_member (kind + "_sha256", hash);
+                    }
+                }
+                c.put (s, expected);
+                if (!named (s)) {
+                    string id = str (s, "session_id");
+                    if (docs (s).get_length () == 0) c.drop (id);
+                    trim (c, id);
+                }
+            });
+        }
+        public Catalog manage (Json.Object entry, string? name, string? preserve_for = null) throws Error {
+            return change ((c) => {
+                var id = str (entry, "session_id");
+                var s = c.lookup (id);
+                if (s == null || num (s, "generation") != num (entry, "generation"))
+                    throw new IOError.BUSY ("Session changed. Refresh the list.");
+                if (preserve_for != null) {
+                    for (uint i = 0; i < docs (s).get_length (); i++) {
+                        var d = docs (s).get_object_element (i);
+                        payload (d, "base");
+                        payload (d, "draft");
+                    }
+                    var copy = duplicate (s);
+                    copy.set_string_member ("type", "named");
+                    copy.set_string_member ("window_id", preserve_for);
+                    copy.set_string_member ("session_id", uuid ());
+                    copy.set_string_member ("name", name);
+                    copy.set_int_member ("created", now ());
+                    c.put (copy, 0);
+                } else {
+                    Lease? check = null;
+                    if (!named (s)) check = claim (str (s, "window_id"));
+                    if (name == null) c.drop (id);
+                    else {
+                        s.set_string_member ("name", name);
+                        c.put (s, num (s, "generation"), false);
+                    }
+                }
+            });
+        }
+        public int64 usage (bool clean) throws Error {
+            var guard = writer ();
+            var refs = references (latest ());
+            if (regular (previous)) refs.set_all (references (parse (previous)));
+            var dir = Dir.open (objects);
+            string? id;
+            int64 total = 0;
+            while ((id = dir.read_name ()) != null) {
+                string file = objects + "/" + id;
+                if (!Uuid.string_is_valid (id) || !regular (file)) continue;
+                if (clean && !refs.has_key (id) && FileUtils.unlink (file) == 0) continue;
+                Posix.Stat st;
+                if (Posix.lstat (file, out st) == 0) total += st.st_size;
+            }
+            return total;
+        }
+        public Store migrate (string destination, Gee.Collection<string> owned_windows, Gee.List<Lease>? new_locks = null) throws Error {
+            var dest = new Store (destination);
+            if (dest.path == path) return this;
+            var guard = writer ();
+            var source = latest ();
+            if (source.fallback) throw new IOError.INVALID_DATA ("Repair damaged catalog before moving.");
+            if (dest.path.has_prefix (path + "/") || path.has_prefix (dest.path + "/"))
+                throw new IOError.INVALID_ARGUMENT ("Choose a separate empty folder.");
+            private_dir (dest.path);
+            if (Dir.open (dest.path).read_name () != null)
+                throw new IOError.EXISTS ("Choose an empty recovery directory.");
+            var locks = Dir.open (path + "/locks");
+            string? wid;
+            while ((wid = locks.read_name ()) != null) {
+                if (!Uuid.string_is_valid (wid) || owned_windows.contains (wid)) continue;
+                var test = claim (wid);
+            }
+            var lock2 = dest.writer ();
+            var refs = references (source);
+            if (regular (previous)) refs.set_all (references (parse (previous)));
+            foreach (var id in refs.keys) {
+                durable (dest.objects + "/" + id, fetch (id, refs[id]));
+                dest.fetch (id, refs[id]);
+            }
+            if (regular (previous)) durable (dest.previous, read_private (previous));
+            durable (dest.current, serialize (source));
+            if (encode (dest.parse (dest.current).root) != encode (source.root))
+                throw new IOError.INVALID_DATA ("Destination verification failed.");
+            dest.retention = retention;
+            if (new_locks != null) {
+                foreach (var id in owned_windows) new_locks.add (dest.claim (id));
+                durable (path + "/moved", dest.path);
+            }
+            return dest;
+        }
+    }
+}

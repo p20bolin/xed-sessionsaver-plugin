@@ -2,3 +2,7 @@ data/sessionsaver-plugin.desktop.in
 src/sessionsaver.vala
 src/dialogs.vala
 src/session.vala
+src/document.vala
+src/storage.vala
+src/source.vala
+src/coordinator.vala

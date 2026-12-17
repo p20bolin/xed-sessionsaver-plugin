@@ -1,6 +1,5 @@
 meson-configure.txt
 sessionsaver
-tests
 
 *.pot
 *.mo

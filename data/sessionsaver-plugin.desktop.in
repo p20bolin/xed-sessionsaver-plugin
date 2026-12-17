@@ -1,11 +1,11 @@
 [Plugin]
 Module=sessionsaver
 IAge=2
-Name=SessionSaver 
-Version=v0.1.0
-Description=Xed porting of the Gedit sessionsaver plugin
-Comment=Xed porting of the Gedit sessionsaver plugin
-Icon=system-software-install
+Name=SessionSaver & Recovery
+Version=v0.2.0
+Description=Save named sessions and recover unsaved work per window
+Comment=Save named sessions and recover unsaved work per window
+Icon=document-open-recent
 Authors=Nicola "tudo75" Tudino
 Copyright=Copyright © 2021 Nicola "tudo75" Tudino
 Website=https://github.com/tudo75/xed-sessionsaver-plugin
