@@ -518,7 +518,9 @@ A process must claim a window lease before taking ownership. Recheck it after us
 
 #### 7.3.1 Saving and updating a named session
 
-Use the same workflow for **Save Session As…** and **Update Named Session…**. Confirm the exact replacement target. Explain that the named layout saves file paths and filenames in plaintext. Offer a way to exclude sensitive locations before saving. List explicitly excluded items by name in the dialog even when clean, so users know which tabs will be omitted. Keep that list transient. Never copy it into a session or log.
+Use the same workflow for **Save Session As…** and **Update Named Session…**. Confirm the exact replacement target. After applying exclusions, show the inline privacy note from §7.9 only if the layout will retain a **reference-only** entry under D9. This includes USB, network, vault and oversize files. Link directly to **Excluded directories**. Recheck the list if the user changes exclusions before saving. Do not open a separate alert.
+
+For all saves, list any omitted tabs by name in the dialog, even when clean. Keep the list transient. Never copy it into a session or log.
 
 Count dirty sourced files separately from untitled drafts. Name each file whose changes will lack recovery and distinguish **reference only** from **omitted**. For example, “The session will save only the path to big.log. You’ll lose your edits to big.log if you close without saving.” An excluded file gets the same warning about edits plus an explanation that its path will be omitted.
 
@@ -879,7 +881,7 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 
 **R12, R14, R26 · Finding 7 recommendations.** Provide controls for automatic recovery and resume, position restoration, idle and maximum intervals, clean-set retention, recovery folder, excluded directories, per-tab exclusion, manager grouping/filtering/sorting and storage usage and cleanup.
 
-- **Sensitive references.** The exclude list applies to named layouts as well as automatic recovery. Before saving a session, add any sensitive directory, share or vault to the list if even its path or filenames would disclose private information. Until Phase 2 encryption is available, reference-only entries are plaintext. Match both local and remote prefixes on path boundaries. Apply exclusions to future writes. Offer a separate choice for existing records (§7.9.1).
+- **Sensitive references.** Recovery Preferences and the user guide should both say “Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.” Repeat this line in the save dialog only under §7.3.1. Exclusions apply to both named layouts and automatic recovery. Match both local and remote prefixes on path boundaries. Apply exclusions to future writes. Offer a separate choice for existing records (§7.9.1).
 - **Document size.** Set a per-document limit (§10.7). Check source size before a full read and buffer size as it grows, before making additional full snapshots. Show **Over size limit — edits not recovered** in the tab. Keep only the named reference for a sourced file. An oversized untitled draft has no reference to keep. Warn the user and include it in §7.5.1’s uncovered-tab confirmation. Never silently evict a previous valid checkpoint or claim that newer text is covered. Re-evaluate after shrinking or Save As.
 - **Root.** When running as root, disable recovery before opening, creating, migrating or cleaning the store. Explain why and preserve Xed’s normal save handling. This prevents a privileged invocation with the user’s home from creating root-owned recovery data.
 - **Private storage.** Require user ownership, effective directory mode `0700` and file mode `0600`. Reject unsafe links and filesystems that cannot enforce those protections. A FAT or NTFS mount that cannot enforce private modes can still supply a file reference but cannot host this store. Keep managed objects out of GTK Recent Files.
@@ -918,7 +920,13 @@ Guard against simultaneous activation of the combined plugin and the original Re
 
 #### 7.10.1 Existing trial stores
 
-Preserve the baseline catalog and all referenced objects before any upgrade. Define the next record format once. Include `current_session_id`, `set_aside`, `closed_at`, `announced` and `tracking_stopped` in the same migration, along with mount and fallback metadata. Later groups use the same fields. Never drop a file draft merely because the new named layout cannot hold it. §10.7 proposes a migration for unique pending versions. Reopening a verified source with no draft or identical text repairs stale detached flags left by the old shared-file behavior. Preserve genuine missing, inaccessible and conflicting drafts. Treat a missing lifecycle field in an older record as unknown until migrated. Do not invent a crash, a save event or a current name based on unrelated files.
+**Version 1 compatibility.** Group A adds optional mount identity fields. Group B adds an optional previous draft and its matching base to each document record. Neither group converts the store or changes its version. For older records, recheck mount identity under D9 and assume no per-document fallback until one is recorded.
+
+In the [baseline store](../src/storage.vala), `Store.parse()` accepts unknown fields in a valid version 1 catalog. `Store.references()` counts only `base_object` and `draft_object`. Baseline cleanup can delete objects referenced only by a new fallback field, and a store move can omit them. Use isolated stores for A and B tests. Keep fallback writes out of the installed store until D activates the new version (§9).
+
+**Single migration.** Preserve the baseline catalog and all referenced objects before upgrading. Carry forward any mount and fallback metadata and include `current_session_id`, `set_aside`, `closed_at`, `announced` and `tracking_stopped` together. Later groups use the same fields.
+
+Never drop a file draft merely because the new named layout cannot hold it. §10.7 proposes a migration for unique pending versions. Reopening a verified source with no draft or identical text repairs stale detached flags left by the old shared-file behavior. Preserve genuine missing, inaccessible and conflicting drafts. Treat a missing lifecycle field in an older record as unknown until migrated. Do not invent a crash, a save event or a current name based on unrelated files.
 
 ### 7.11 Interfaces reserved for Phase 2
 
@@ -1004,7 +1012,7 @@ After plan approval, use one PR per group against `p20bolin/xed-sessionsaver-plu
 | H | 2 | Revert Unsaved Files checklist and confirmation | R2, R9, R15, R25 | M6–M7 |
 | I | 7 | Per-document limit, exclusion cleanup, root guard, private store checks and outside-home warning | R12, R14, R15, R26 | P1–P5 |
 
-**Deployment dependency for C and D.** Review them in separate PRs and install them together. Group C defines the complete §7.2.2 record and migration, including the fields needed by E and F. Stage its new writer and migration without switching the installed format. Groups A and B must not trigger independent store conversions. Group D enables the format only once users can find and resume pending work, including set-aside copies, and the named-save tests pass. Never install C alone or strip a named draft before its replacement is accessible.
+**Deployment dependency for C and D.** Review them in separate PRs and install them together. After the optional version 1 fields in A and B (§7.10.1), group C defines version 2 and stages its writer and migration. Include all §7.2.2 fields, even those first used by E and F. Group D activates the single version change after the named-save tests pass and users can resume pending work, including set-aside copies. Close older writers before upgrading. Verify that the baseline rejects version 2. Never install C alone or strip a named draft before its replacement is accessible.
 
 **Phase 1 exit criterion** — Pass the local data-integrity and lifecycle tests on Xed 3.4.3, document accepted limitations and repeat the maintainer’s daily-use trial after the fixes. Confirm or adjust the notice interval and size limit. Keep Phase 2 pending until these conditions hold.
 
@@ -1017,7 +1025,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
 | I1 | Recover two distinct Unicode untitled buffers and a modified file. Check exact text, IDs, tab order, active tab, cursor, selection and unchanged original. Repeat with unusual names, BOM, CRLF, implicit newline and non-UTF-8 text | R1, R2, R11 |
-| I2 | Checkpoint draft v1 then v2. Let another window commit, run cleanup and damage v2. Restore v1 with its matching base. Other documents retain their newest good versions | R14 |
+| I2 | Checkpoint draft v1 then v2. Let another window commit, run cleanup and damage v2. Restore v1 with its matching base. Other documents retain their newest good versions. Repeat after moving the store and verify all fallback objects survive | R14 |
 | I3 | Repeat I2 with unchanged text, a different dirty tab, cursor movements, selection and tab switches. No cursor-only timer write or draft rotation. Next real commit and normal exit preserve view state | R7, R11, R14 |
 | I4 | Interrupt object and catalog publication, damage the manifest, then race a writer against cleanup in another process. At least one valid catalog survives. Neither catalog nor any fallback loses a referenced object | R4, R14 |
 | I5 | Deny writes and separately exhaust a disposable store. Check the last good set, visible error, retry and cancel. Measure checkpoint time and UI responsiveness for small and larger workloads on an eCryptfs test home. Count writes during cursor-only activity | R7, R14, R17, NFR1–NFR3 |
@@ -1039,11 +1047,11 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
-| N1 | Save a layout with modified files and untitled drafts. Try all three choices. Only Save Files and Session writes originals. Cancel changes neither record. No named record retains sourced-file edits | R2, R3, R22 |
+| N1 | Save a layout with modified files and untitled drafts. Try all three choices. Only Save Files and Session writes originals. Cancel changes neither record. No named record retains sourced-file edits. On save and update, check that a covered layout shows no privacy note. Add a clean reference-only file, follow the note’s link and exclude it. The note disappears and the omission remains visible | R2, R3, R12, R22 |
 | N2 | Kill Xed immediately after a named save, before the timer fires. Open the name explicitly and resume every eligible edit and draft. Simulate checkpoint failure and verify that neither name, association nor history advanced | R4, R14, R20, R22 |
 | N3 | With recovery off, save dirty files and a named layout without enabling recovery. Verify untitled drafts, no automatic write and a disabled Save Session Only with an offer to enable recovery while sourced edits remain. With recovery on, choose Save Session Only after warnings naming excluded and oversize files. Check that edits stay open, excluded paths are omitted, oversize references survive and all covered edits and drafts commit atomically | R3, R12, R22, R26 |
 | N4 | Save A, B, A, then checkpoint, rename A and delete it. Events retain their order across equal timestamps. B becomes the last surviving save. Deletion preserves automatic work. Check concurrent windows and stale named updates | R4, R14, R20 |
-| N5 | Import URI-only sessions twice, ignoring empty entries. Upgrade a trial store with unique named drafts and clean detached files. Verify one migration for C–F and no C-only rollout. Recover each migrated version through the manager without manufacturing associations or conflicts | R3, R13, R14, R24 |
+| N5 | Import URI-only sessions twice, ignoring empty entries. Upgrade a trial store with unique named drafts and clean detached files. Test version 1 with and without optional A and B fields. Verify a single migration at D, preservation of existing fallback data, refusal by the old reader and no C-only rollout. Recover each migrated version through the manager without manufacturing associations or conflicts | R3, R13, R14, R24 |
 | N6 | Save Project with edit B, then save later text C to disk normally. Reopen and read C without a stale conflict. Repeat with newer unsaved edits and Ctrl+Q. Opening Project offers Resume Unsaved Work and restores its window ID | R3, R8, R23 |
 | N7 | Open Project in a fresh window and update it. Save as Project2, edit and quit. Only Project2 offers those edits. Reopen Project in the same logical window and check Update targets Project even if Project2 was the last named save. Delete the current name and verify the picker or Save Session As, never a fallback overwrite | R20, R22, R23 |
 | N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves all records unchanged | R15, R23 |
