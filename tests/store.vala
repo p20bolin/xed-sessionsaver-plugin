@@ -101,7 +101,8 @@ private void decisions (string path) throws Error {
     assert (read_text (folder + "/Å notes.base") == "aaa");
     assert (read_text (folder + "/Å notes.recovered") == "bbb");
     assert (read_text (folder + "/Å notes.current") == "ccc");
-    assert (!permitted (file.get_uri (), {path}) && !permitted ("sftp://example/file", {}));
+    var table = new Mounts ();
+    assert (!table.inspect (file.get_uri (), {path}).covered && !table.inspect ("sftp://example/file", {}).covered);
     var c = new Catalog ();
     Variant legacy = new Variant.parsed ("[['Legacy','', 'file:///tmp/unknown-file']]");
     import_legacy (c, legacy, {"",file.get_uri ()}, {});
@@ -136,6 +137,7 @@ int main () {
         transactions (folder + "/storage");
         damage (folder + "/damage");
         decisions (folder);
+        mounts (folder);
         stdout.printf ("Recovery tests passed\n");
         return 0;
     } catch (Error e) { stderr.printf ("%s\n", e.message); return 1; }

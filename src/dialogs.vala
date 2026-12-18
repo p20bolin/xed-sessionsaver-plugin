@@ -3,6 +3,53 @@
 
 namespace SessionSaverPlugin {
 
+    // Xed 3.4.3 creates its Save As chooser and connects the response
+    // handler before showing it. Attach while it adds the action buttons,
+    // so we can veto an unsafe destination before Xed starts its saver.
+    internal bool guard_save_dialog (SignalInvocationHint hint, Value[] args) {
+        var button = args[0].get_object () as Gtk.Button;
+        if (button == null || button.get_parent () == null) return true;
+        var dialog = button.get_toplevel () as Xed.FileChooserDialog;
+        if (dialog != null && !dialog.get_data<bool> ("recovery-guard")) {
+            dialog.set_data<bool> ("recovery-guard", true);
+            dialog.response.connect (guard_response);
+        }
+        return true;
+    }
+    private void guard_response (Gtk.Dialog sender, int response) {
+        var dialog = (Xed.FileChooserDialog) sender;
+        if (response != Gtk.ResponseType.OK || dialog.get_action () != Gtk.FileChooserAction.SAVE) return;
+        var window = dialog.get_transient_for () as Xed.Window;
+        if (window == null || window.get_active_document () == null) return;
+        var w = window.get_data<SessionSaverWindow> ("sessionsaver-owner");
+        if (w == null || !w.alive) return;
+        var uri = dialog.get_uri ();
+        if (uri == null || !uri.has_prefix ("file:///")) return;
+        if (!dialog.sensitive) {
+            Signal.stop_emission_by_name (dialog, "response");
+            return;
+        }
+
+        // GTK has already asked about overwriting. Finish this response
+        // exactly once: replaying it would repeat the overwrite question.
+        var record = duplicate (w.tracked (window.get_active_document ()).meta);
+        var wait = new MainLoop ();
+        bool blocked = true;
+        dialog.sensitive = false;
+        w.core.run.begin (() => { blocked = new Mounts ().save_as_blocked (uri, record); }, (obj, res) => {
+            try { w.core.run.end (res); }
+            catch (Error e) { blocked = true; }
+            wait.quit ();
+        });
+        wait.run ();
+        dialog.sensitive = true;
+        if (!w.alive || !dialog.get_visible () || dialog.get_uri () != uri || blocked) {
+            Signal.stop_emission_by_name (dialog, "response");
+            if (blocked && w.alive && dialog.get_visible ())
+                notice (dialog, "Cannot safely use that location. Choose another folder or use Save to check the original.");
+        }
+    }
+
     internal int ask (Gtk.Window? parent, string message, string[] choices) {
         var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
             choices.length == 1 ? Gtk.MessageType.INFO : Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, "%s", message);

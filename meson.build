@@ -24,7 +24,8 @@ add_project_arguments(['--vapidir', vapi_dir], language: 'vala')
 add_project_arguments(['--enable-experimental'], language: 'vala')
 
 
-dependencies = [
+mount_dependencies = [dependency('mount'), dependency('gudev-1.0')]
+dependencies = mount_dependencies + [
 	dependency('gtk+-3.0', version: '>= 3.20'),
 	dependency('glib-2.0'),
 	dependency('gio-2.0'),
@@ -57,8 +58,8 @@ subdir('src')
 subdir('data')
 
 store_tests = executable('store-tests',
-    ['tests/store.vala', 'src/session.vala', 'src/storage.vala', 'src/source.vala'],
-    dependencies: [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
+    ['tests/store.vala', 'tests/mounts.vala', 'src/session.vala', 'src/storage.vala', 'src/source.vala', 'src/mounts.vala'],
+    dependencies: mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
     vala_args: ['--pkg=posix'])
 test('recovery store and decisions', store_tests, env: ['G_DEBUG=fatal-warnings'])
 

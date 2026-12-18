@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using SessionSaverPlugin;
+
+// Exercise the real libmount parsers against disposable tables. Only the
+// hardware lookup is simulated, so none of these tests need root or real disks.
+private class TestMounts : Mounts {
+    private string sysfs;
+    public TestMounts (string folder) {
+        base (folder + "/fstab", folder + "/mountinfo");
+        sysfs = folder + "/devices";
+    }
+    internal override string? backing_disk (string path) {
+        // Stand in for GUdev's partition-to-disk and bus lookup only.
+        if (path == sysfs + "/usb/part1" || path == sysfs + "/removable") return null;
+        if (path == sysfs + "/fixed/part1") return sysfs + "/fixed";
+        return path;
+    }
+    internal override VolumeInfo? device_info (Mount.Entry entry) {
+        switch (entry.source ()) {
+            case "/dev/dm-0":
+                return new VolumeInfo ("volume-a", "ext4",
+                    !fixed_backing (sysfs + "/dm-0", new Gee.HashSet<string> ()));
+            case "/dev/disk": case "/dev/renumbered": return new VolumeInfo ("volume-a", "ext4");
+            case "/dev/other": return new VolumeInfo ("volume-b", "ext4");
+            case "/dev/usb": return new VolumeInfo ("usb", "ext4", true);
+            case "/dev/ntfs": return new VolumeInfo ("ntfs-id", "ntfs");
+            case "/dev/anonymous": return new VolumeInfo ();
+            default: return null;
+        }
+    }
+}
+private string escaped_mount (string path) {
+    return path.replace (" ", "\\040");
+}
+private string mount_line (string path, string type, string source, int n = 2) {
+    return "%d 1 8:%d / %s rw - %s %s rw\n".printf (n, n, escaped_mount (path), type, source);
+}
+private string boot_line (string path, string fs, string options, string device = "UUID=volume-a") {
+    return "%s %s %s %s 0 2\n".printf (device, escaped_mount (path), fs, options);
+}
+private void mount_tables (string folder, string dir, string uri, string root, string local) throws Error {
+    string tab = folder + "/fstab";
+    string info = folder + "/mountinfo";
+    string system_uri = File.new_for_path (folder + "/system").get_uri ();
+    var plain = document (system_uri, "system");
+    var prior = document (uri, "config");
+    prior.set_string_member ("source_mount", dir);
+    prior.set_string_member ("source_relative_path", "config");
+    var no_live = new TestMounts (folder);
+    assert (no_live.inspect (system_uri, {}).blocked && no_live.save_as_blocked (system_uri, plain));
+    durable (info, local);
+    var no_boot = new TestMounts (folder);
+    assert (no_boot.inspect (system_uri, {}).available && !no_boot.save_as_blocked (system_uri, plain));
+    var extra = no_boot.inspect (uri, {});
+    assert (!extra.covered && !extra.blocked && !no_boot.save_as_blocked (uri, plain));
+    assert (no_boot.inspect (uri, {}, prior).blocked && no_boot.save_as_blocked (uri, prior));
+    durable (tab, boot_line (dir, "auto", "defaults"));
+    assert (FileUtils.chmod (tab, 0000) == 0);
+    if (Posix.access (tab, Posix.R_OK) != 0) {
+        var denied = new TestMounts (folder);
+        assert (denied.inspect (system_uri, {}).available && !denied.save_as_blocked (system_uri, plain));
+        assert (!denied.inspect (uri, {}).covered && !denied.save_as_blocked (uri, plain));
+    }
+    assert (FileUtils.chmod (tab, 0600) == 0);
+    durable (info, root + mount_line (dir + "/", "ext4", "/dev/disk"));
+    assert (new TestMounts (folder).inspect (uri, {}, prior).available);
+    durable (info, local);
+    foreach (var point in new string[] {dir + "/", dir + "//", folder + "//work files"}) {
+        durable (tab, boot_line (point, "auto", "defaults,nofail"));
+        var mounted = new TestMounts (folder);
+        var m = mounted.inspect (uri, {}, prior);
+        assert (m.available && m.root == dir && m.relative == "config");
+        assert (!mounted.save_as_blocked (uri + "-copy", prior));
+        durable (info, root);
+        var absent = new TestMounts (folder);
+        assert (absent.inspect (uri, {}).blocked && absent.save_as_blocked (uri, plain));
+        durable (info, local);
+    }
+    durable (info, root);
+    durable (tab, boot_line (dir, "auto", "noauto,nofail"));
+    var manual = new TestMounts (folder);
+    var bare = manual.inspect (uri, {});
+    assert (!bare.covered && !bare.blocked && !manual.save_as_blocked (uri, plain));
+    assert (manual.inspect (uri, {}, prior).blocked && manual.save_as_blocked (uri, prior));
+    assert (manual.save_as_blocked (uri + "-new", plain));
+    durable (tab, boot_line (folder, "auto", "nofail") + boot_line (dir, "auto", "noauto"));
+    assert (new TestMounts (folder).inspect (uri, {}).blocked);
+}
+private void mapped_disks (string folder, string dir, string uri, string root) throws Error {
+    string devices = folder + "/devices";
+    foreach (var node in new string[] {"dm-0/slaves", "dm-1/slaves", "fixed/slaves", "fixed/part1",
+                                      "usb/part1", "removable"})
+        private_dir (devices + "/" + node);
+    durable (folder + "/fstab", boot_line (dir, "auto", "defaults"));
+    durable (folder + "/mountinfo", root + mount_line (dir, "ext4", "/dev/dm-0"));
+    // A mapped internal disk remains covered. A second, USB-backed leg of
+    // the same logical volume disqualifies the entire filesystem.
+    assert (Posix.symlink ("../../dm-1", devices + "/dm-0/slaves/dm-1") == 0);
+    assert (Posix.symlink ("../../fixed/part1", devices + "/dm-1/slaves/internal") == 0);
+    assert (new TestMounts (folder).inspect (uri, {}).available);
+    string link = devices + "/dm-1/slaves/extra";
+    foreach (var node in new string[] {"usb/part1", "removable", "gone"}) {
+        assert (Posix.symlink ("../../" + node, link) == 0);
+        var m = new TestMounts (folder).inspect (uri, {});
+        assert (!m.covered && !m.blocked);
+        assert (FileUtils.unlink (link) == 0);
+    }
+}
+internal void mounts (string folder) throws Error {
+    string dir = folder + "/work files";
+    private_dir (dir);
+    string path = dir + "/config";
+    string uri = File.new_for_path (path).get_uri ();
+    string tab = folder + "/fstab";
+    string info = folder + "/mountinfo";
+    string root = mount_line ("/", "ext4", "/dev/disk", 1);
+    string local = root + mount_line (dir, "ext4", "/dev/disk");
+    string boot = boot_line (dir, "auto", "defaults,nofail");
+    durable (path, "base");
+    mount_tables (folder, dir, uri, root, local);
+    mapped_disks (folder, dir, uri, root);
+    durable (tab, boot);
+    foreach (string fs in new string[] {"ext2","ext3","ext4","btrfs","xfs","zfs","f2fs","ntfs3","vfat","exfat"}) {
+        durable (info, root + mount_line (dir, fs, "/dev/disk"));
+        var m = new TestMounts (folder).inspect (uri, {});
+        assert (m.available && m.covered && m.root == dir && m.relative == "config" && m.fs == fs);
+    }
+    durable (tab, boot_line (dir, "auto", "nofail", "UUID=NTFS-ID"));
+    durable (info, root + mount_line (dir, "fuseblk", "/dev/ntfs"));
+    assert (new TestMounts (folder).inspect (uri, {}).available);
+    foreach (string fs in new string[] {"fuse.sshfs","fuseblk","cifs","nfs4","davfs","fuse"}) {
+        durable (info, root + mount_line (dir, fs, "/dev/anonymous"));
+        assert (!new TestMounts (folder).inspect (uri, {}).covered);
+    }
+    durable (info, root + mount_line (dir, "ext4", "/dev/usb"));
+    durable (tab, boot_line (dir, "auto", "auto", "UUID=usb"));
+    assert (!new TestMounts (folder).inspect (uri, {}).covered);
+    durable (info, local);
+    foreach (string opt in new string[] {"noauto,nofail","rw,_netdev"}) {
+        durable (tab, boot_line (dir, "auto", opt));
+        assert (!new TestMounts (folder).inspect (uri, {}).covered);
+    }
+    durable (tab, "# systemd-only\n");
+    assert (!new TestMounts (folder).inspect (uri, {}).covered);
+    durable (tab, boot);
+    string alias = folder + "/alias";
+    assert (Posix.symlink (dir, alias) == 0);
+    string link = File.new_for_path (alias + "/not-there").get_uri ();
+    assert (!new TestMounts (folder).inspect (link, {dir}).covered);
+    assert (!new TestMounts (folder).inspect (uri, {alias}).covered);
+    assert (new TestMounts (folder).inspect (uri, {dir + "-other"}).covered);
+    string nested = dir + "/nested";
+    string inner = File.new_for_path (nested + "/file").get_uri ();
+    durable (tab, boot + boot_line (nested, "auto", "nofail"));
+    assert (new TestMounts (folder).inspect (inner, {}).blocked);
+    durable (info, local + mount_line (nested, "fuse.sshfs", "sshfs", 3));
+    assert (!new TestMounts (folder).inspect (inner, {}).covered);
+
+    // An abandoned nofail directory can be writable and contain another file.
+    durable (tab, boot);
+    durable (info, local);
+    var d = document (uri, "config");
+    var disk = new Disk (d, {}, new TestMounts (folder));
+    disk.establish (d, "base");
+    assert (str (d, "filesystem_uuid") == "volume-a");
+    var store = new Store (folder + "/trial");
+    var s = session (uuid ());
+    var snap = new Snapshot (s);
+    d.set_boolean_member ("modified", true);
+    snap.add (d, "base", "edited");
+    store.commit (snap, 0);
+    durable (info, root);
+    string id = str (s, "session_id");
+    for (int i = 0; i < 2; i++) {
+        bool damaged;
+        var loaded = store.restore (id, out damaged);
+        var saved = docs (loaded.record).get_object_element (0);
+        var offline = new Disk (saved, {}, new TestMounts (folder));
+        assert (!damaged && offline.allowed && !offline.can_recreate && offline.status == "unavailable");
+        assert (offline.text == null && loaded.payloads[str (saved,"document_id") + "base"] == "base");
+        assert (loaded.payloads[str (saved,"document_id") + "draft"] == "edited");
+        assert (!new Disk (saved, {dir}, new TestMounts (folder)).allowed);
+        if (i == 0) FileUtils.unlink (path);
+    }
+    var absent = new TestMounts (folder);
+    assert (!absent.inspect (uri, {}).covered);
+    assert (absent.save_as_blocked (uri, d) && absent.save_as_blocked (uri + "-copy", d));
+    assert (!absent.save_as_blocked (File.new_for_path (folder + "/elsewhere").get_uri (), d));
+    durable (info, root + mount_line (dir, "ext4", "/dev/other"));
+    assert (!new Disk (d, {}, new TestMounts (folder)).can_recreate);
+    durable (tab, boot_line (dir, "auto", "defaults", "UUID=volume-b"));
+    durable (path, "base");
+    var check = document (uri, "config");
+    SourceMount.copy_identity (d, check);
+    var wrong = new Disk (check, {}, new TestMounts (folder));
+    assert (wrong.status == "unavailable" && wrong.text == null && wrong.allowed);
+    assert (new TestMounts (folder).save_as_blocked (uri, d));
+    assert (new TestMounts (folder).save_as_blocked (uri + "-copy", d));
+    durable (info, root + mount_line (dir, "ext4", "/dev/renumbered", 7));
+    durable (tab, boot);
+    d.set_string_member ("source_device", "99");
+    d.set_string_member ("source_inode", "88");
+    disk = new Disk (d, {}, new TestMounts (folder));
+    assert (disk.compare (d, "base", "edited") == "modified");
+    FileUtils.unlink (path);
+    var missing = new Disk (d, {}, new TestMounts (folder));
+    assert (missing.can_recreate);
+    durable (info, root);
+    bool refused = false;
+    try { missing.write_original (d, {}, "edited".data, true, new TestMounts (folder)); }
+    catch (IOError.BUSY e) { refused = true; }
+    assert (refused && !FileUtils.test (path, FileTest.EXISTS));
+    durable (info, local);
+    missing.write_original (d, {}, "base".data, true, new TestMounts (folder));
+    assert (read_text (path) == "base");
+    refused = false;
+    try { missing.write_original (d, {}, "edited".data, true, new TestMounts (folder)); }
+    catch (IOError.BUSY e) { refused = true; }
+    assert (refused && read_text (path) == "base");
+
+    // A stacked login home often has no UUID of its own.
+    foreach (string device in new string[] {"/dev/disk","/dev/anonymous"}) {
+        durable (tab, boot_line (dir, "ecryptfs", "defaults", escaped_mount (dir + "/.Private")));
+        durable (info, mount_line ("/", "ext4", device, 1) +
+            mount_line (dir, "ecryptfs", escaped_mount (dir + "/.Private")));
+        var home = document (uri, "config");
+        disk = new Disk (home, {}, new TestMounts (folder));
+        disk.establish (home, "base");
+        assert (disk.status == "available" && flag (home, "identity_unverifiable") == (device == "/dev/anonymous"));
+        assert (str (home, "backing_uuid") == (device == "/dev/disk" ? "volume-a" : ""));
+        assert (disk.compare (home, "base", "edits") == "modified");
+        durable (path, "external");
+        disk = new Disk (home, {}, new TestMounts (folder));
+        assert (disk.compare (home, "base", "edits") == "conflict");
+        FileUtils.unlink (path);
+        var recreate = new Disk (home, {}, new TestMounts (folder));
+        assert (recreate.can_recreate);
+        recreate.write_original (home, {}, "base".data, true, new TestMounts (folder));
+        var fresh = new Disk (home, {}, new TestMounts (folder));
+        fresh.write_original (home, {}, "saved".data, false, new TestMounts (folder));
+        assert (read_text (path) == "saved");
+        durable (path, "base");
+        if (device == "/dev/disk") {
+            durable (info, mount_line ("/", "ext4", "/dev/other", 1) +
+                mount_line (dir, "ecryptfs", escaped_mount (dir + "/.Private")));
+            assert (new Disk (home, {}, new TestMounts (folder)).status == "unavailable");
+        }
+    }
+}

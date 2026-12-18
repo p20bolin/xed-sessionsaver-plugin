@@ -1,4 +1,5 @@
 """Run the installed Xed with isolated data, settings, D-Bus and X server."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ def launch():
         path = folder / field
         path.mkdir(mode=0o700)
         env['XDG_' + field] = str(path)
-    env.update(GTK_USE_PORTAL="0", GSETTINGS_BACKEND='keyfile', NO_AT_BRIDGE='1', LANG='C.UTF-8',
+    env.update(HOME=str(folder), GTK_USE_PORTAL="0", GSETTINGS_BACKEND='keyfile', NO_AT_BRIDGE='1', LANG='C.UTF-8',
                GIO_USE_VFS='local', XDG_CURRENT_DESKTOP='X-Cinnamon')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
@@ -333,7 +334,81 @@ def save_as():
     doc = latest()['documents'][0]
     assert doc['source_status'] == 'available' and not doc['modified']
     assert doc['source_uri'].endswith('/saved') and not path.exists()
+    # An approved overwrite of another, accessible file should need just
+    # Xed's usual overwrite confirmation, even with the mount guard active.
+    other = Path('second')
+    other.write_text('replace me')
+    app = start()
+    keys('Control_L+End', 'z', 'Control_L+Shift_L+s')
+    time.sleep(.55)
+    keys('Control_L+a', 's', 'e', 'c', 'o', 'n', 'd', 'Return')
+    time.sleep(.45)
+    shot('overwrite-prompt')
+    keys('Return')
+    time.sleep(.7)
+    shot('overwrite-done')
+    assert other.read_text().rstrip() == 'sourcexz'
+    quit_app(app)
     print('save_as passed', flush=True)
+
+
+def mount_loss():
+    # Simulate a saved mount that is now absent, without touching system mounts.
+    path = Path('ghost')
+    path.write_text('base')
+    app = start(str(path))
+    keys('Control_L+End', 'x')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['source_mount'] and doc['source_relative_path'].endswith('ghost')
+    original = {k: doc[k] for k in ('source_mount', 'source_relative_path')}
+    session_id = latest()['session_id']
+
+    def change_source(values):
+        data = catalog()
+        data.pop('checksum')
+        data['sessions'][session_id]['documents'][0].update(values)
+        def packed():
+            return json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+        data['checksum'] = hashlib.sha256(packed().encode()).hexdigest()
+        (store / 'catalog.json').write_text(packed())
+
+    change_source(dict(source_mount=str(Path.cwd()), source_relative_path='ghost'))
+    path.unlink()
+    app = start()
+    keys('Control_L+End', 'y', 'Control_L+s')
+    time.sleep(.3)
+    shot('unavailable-save')
+    keys('Escape', 'Control_L+Shift_L+s')
+    time.sleep(.65)
+    keys('Control_L+a', 'g', 'h', 'o', 's', 't', 'Return')
+    time.sleep(.6)
+    shot('unavailable-save-as')
+    assert not path.exists()
+    keys('Return', 'Escape')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['source_status'] == 'unavailable' and doc['detached']
+    assert payload(doc, 'base') == 'base' and payload(doc) == 'basexy'
+    assert doc['source_mount'] == str(Path.cwd()) and not path.exists()
+
+    path.write_text('unrelated')
+    app = start()
+    keys('Control_L+End', 'z')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['source_status'] == 'unavailable' and payload(doc) == 'basexyz'
+    assert path.read_text() == 'unrelated'
+
+    # Returning to the correct mount must still compare against the first base.
+    change_source(original)
+    app = start()
+    keys('Return')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['source_status'] == 'conflict' and payload(doc, 'base') == 'base'
+    assert path.read_text() == 'unrelated'
+    print('mount_loss passed', flush=True)
 
 
 def toggle():
@@ -508,8 +583,8 @@ if __name__ == '__main__':
     time.sleep(.5)
     try:
         settings(['sessionsaver'])
-        for test in sys.argv[2:] or ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'toggle', 'changed_source', 'exclude']:
-            assert test in ('smoke', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'toggle', 'exclude', 'manager', 'encoding', 'changed_source', 'benchmark')
+        for test in sys.argv[2:] or ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude']:
+            assert test in ('smoke', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'mount_loss', 'toggle', 'exclude', 'manager', 'encoding', 'changed_source', 'benchmark')
             globals()[test]()
         warnings = Path('events.log').read_text()
         assert 'CRITICAL' not in warnings and 'Pango-WARNING' not in warnings
