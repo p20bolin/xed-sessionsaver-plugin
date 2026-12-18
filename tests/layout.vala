@@ -40,6 +40,14 @@ private void reference_tests (string folder) throws Error {
     var tab = new LayoutTab (d, "notes", true, false, false);
     tab.classify (fixture, {});
     assert (tab.kind == Coverage.REFERENCE && tab.reference ().get_size () == 3);
+    var layout = session (uuid (), "Files");
+    var reference = tab.reference ();
+    docs (layout).add_object_element (reference);
+    var listing = new Listing (c, uuid ());
+    listing.issues_only = true;
+    assert (count (layout, true) == 0 && !listing.includes (layout) && listing.group (layout) == 2);
+    reference.set_string_member ("source_status", "unavailable");
+    assert (count (layout, true) == 1 && listing.includes (layout) && listing.group (layout) == 0);
     bool blocked = false;
     try { tab.verify (fixture, {usb}); } catch (IOError.BUSY e) { blocked = true; }
     assert (blocked);

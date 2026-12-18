@@ -402,10 +402,7 @@ namespace SessionSaverPlugin {
                         for (uint i = 0; i < docs (s).get_length (); i++) {
                             var d = docs (s).get_object_element (i);
                             try {
-                                if (flag (d, "reference_only")) {
-                                    d.set_string_member ("source_status", "unverified reference");
-                                    continue;
-                                }
+                                if (flag (d, "reference_only")) continue;
                                 var disk = new Disk (d, excluded);
                                 string state = disk.compare (d, store.payload (d, "base"), store.payload (d, "draft"));
                                 if (state == "modified" || state == "clean") state = "available";

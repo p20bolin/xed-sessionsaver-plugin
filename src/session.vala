@@ -53,6 +53,8 @@ namespace SessionSaverPlugin {
     internal unowned Json.Array docs (Json.Object s) { return s.get_array_member ("documents"); }
     internal bool unresolved (Json.Object d) {
         string status = str (d, "source_status");
+        // A minimal reference has no status until an open attempt.
+        if (status == "" && flag (d, "reference_only")) return flag (d, "detached");
         return flag (d, "detached") || (status != "available" && status != "none");
     }
     internal int count (Json.Object s, bool issues = false) {

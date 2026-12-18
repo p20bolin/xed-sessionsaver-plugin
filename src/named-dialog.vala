@@ -54,8 +54,10 @@ namespace SessionSaverPlugin {
             label.max_width_chars = 68;
             return label;
         }
-        public LayoutChoice prompt (Gtk.Window parent, bool update, ref string name) {
-            var d = new Gtk.Dialog.with_buttons (update ? "Update Named Session" : "Save Session As",
+        public LayoutChoice prompt (Gtk.Window parent, bool update, ref string name, bool name_taken) {
+            string title = update ? "Update Named Session" : "Save Session As";
+            if (name_taken) title = "Choose Another Session Name";
+            var d = new Gtk.Dialog.with_buttons (title,
                 parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
                 "Cancel", (int) LayoutChoice.CANCEL,
                 "Save _Files and Session", (int) LayoutChoice.FILES,
@@ -67,6 +69,8 @@ namespace SessionSaverPlugin {
             entry.text = name;
             if (update) box.add (line ("Replace the saved layout “" + name + "”?"));
             else box.add (entry);
+            if (name_taken)
+                box.add (line ("“" + name + "” is already in use. Choose another name or use Update in Manage Sessions."));
             string counts = (files == 1 ? "1 modified file" : "%d modified files".printf (files)) +
                 "   ·   " + (drafts == 1 ? "1 untitled draft" : "%d untitled drafts".printf (drafts));
             box.add (line (counts + "\n" +

@@ -461,6 +461,53 @@ def layout_empty_checkpoint():
     print('layout_empty_checkpoint passed', flush=True)
 
 
+def layout_timers():
+    # Block an already confirmed save on the real catalog lock, long enough
+    # for each timer to fire. A scheduling retry must not invalidate the save.
+    for timer, name in [('idle-seconds', 'i'), ('max-seconds', 'm')]:
+        settings(1 if timer == 'idle-seconds' else 120, 'idle-seconds', SCHEMA)
+        settings(1 if timer == 'max-seconds' else 300, 'max-seconds', SCHEMA)
+        app = start('--new-document')
+        time.sleep(.6)  # Let the initial empty-window timer expire.
+        before = len(catalog()['named_save_history'])
+        keys('x', 'Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'name dialog')
+        writer = (store / 'locks/writer').resolve()
+        with writer.open('r') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            keys(name, 'Return')
+            wait_for(lambda: 'Save Session As' not in windows(), 'confirmed layout')
+            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                     'named save at writer lock')
+            time.sleep(1.2)
+        wait_for(lambda: len(catalog()['named_save_history']) == before + 1, timer + ' during save')
+        saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
+        assert saved['name'] == name and latest()['generation'] == saved['generation']
+        assert payload(saved['documents'][0]) == 'x'
+        quit_app(app)
+    subprocess.run(['gsettings', 'reset', SCHEMA, 'max-seconds'], check=True)
+    print('layout_timers passed', flush=True)
+
+
+def layout_duplicate_name():
+    app = start('--new-document')
+    before = len(catalog()['named_save_history'])
+    keys('x', 'Control_L+Alt_L+s', 'j', 'Return')
+    wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'first layout')
+    first = catalog()['named_save_history'][-1]['session_id']
+    keys('y', 'Control_L+Alt_L+s', 'j', 'Return')
+    wait_for(lambda: 'Choose Another Session Name' in windows(), 'duplicate name retry')
+    assert len(catalog()['named_save_history']) == before + 1
+    keys('End', 'k', 'Return')
+    wait_for(lambda: len(catalog()['named_save_history']) == before + 2, 'edited layout name')
+    second = catalog()['named_save_history'][-1]['session_id']
+    assert catalog()['sessions'][second]['name'] == 'jk'
+    assert payload(catalog()['sessions'][first]['documents'][0]) == 'x'
+    assert payload(catalog()['sessions'][second]['documents'][0]) == 'xy'
+    quit_app(app)
+    print('layout_duplicate_name passed', flush=True)
+
+
 def layout_update():
     settings(120, 'idle-seconds', SCHEMA)
     settings(300, 'max-seconds', SCHEMA)
@@ -986,7 +1033,7 @@ if __name__ == '__main__':
         requested = sys.argv[2:]
         if requested[:1] == ['--layouts']:
             scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_empty_checkpoint',
-                         'layout_update', 'layout_trial']
+                         'layout_timers', 'layout_duplicate_name', 'layout_update', 'layout_trial']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')

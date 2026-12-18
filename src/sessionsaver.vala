@@ -321,6 +321,11 @@ namespace SessionSaverPlugin {
         internal void changed () {
             publishing_layout?.cancel ();
             revision++;
+            schedule_checkpoint ();
+        }
+        // Preserve the revision and any in-flight named save while waiting
+        // for the writer or a document to be ready.
+        private void schedule_checkpoint () {
             if (!automatic () || closing || restoring) return;
             if (idle_timer != 0) Source.remove (idle_timer);
             idle_timer = Timeout.add (prefs.get_int ("idle-seconds") * 1000, () => {
@@ -434,12 +439,12 @@ namespace SessionSaverPlugin {
         private async void checkpoint () {
             cancel_timers ();
             if (!automatic () || closing) return;
-            if (busy ()) { changed (); return; }
+            if (busy ()) { schedule_checkpoint (); return; }
             try { yield persist ("", null); }
             catch (Error e) {
                 core.problem = e.message;
                 if (alive && !alerted) { alerted = true; notice (window, "Checkpoint failed. " + e.message); }
-                if (alive) changed ();
+                if (alive) schedule_checkpoint ();
             }
         }
         internal async void save_named (bool update, Json.Object? selected = null) {
@@ -611,10 +616,12 @@ namespace SessionSaverPlugin {
                     target = core.catalog.lookup (current_session_id);
                 }
                 string name = target == null ? "" : str (target, "name");
+                bool name_taken = false;
                 while (alive) {
                     named_pending = false;
                     var shown = yield review ();
-                    var choice = shown.prompt (window, target != null, ref name);
+                    var choice = shown.prompt (window, target != null, ref name, name_taken);
+                    name_taken = false;
                     if (!alive || choice == LayoutChoice.CANCEL) return;
                     if (choice == LayoutChoice.REVIEW) { preferences (this, true); continue; }
                     if (choice == LayoutChoice.ENABLE) { prefs.set_boolean ("automatic", true); continue; }
@@ -634,6 +641,9 @@ namespace SessionSaverPlugin {
                     try {
                         yield publish_layout (checked_plan, name, target);
                         return;
+                    } catch (IOError.EXISTS e) {
+                        if (target != null) throw e;
+                        name_taken = true;
                     } catch (IOError.BUSY e) {
                         yield core.refresh ();
                         if (!alive) return;

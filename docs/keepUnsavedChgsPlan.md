@@ -300,6 +300,8 @@ Keep named sessions until explicitly removed. Retain unresolved and unsaved work
 | Additional boot mount defined only in a systemd unit | Reference only | Outside Phase 1 mount detection |
 | File over the document size limit | Reference only, even on an otherwise eligible disk | None for the oversized text |
 
+**Clean oversized files in the trial.** Under §7.9, only a named layout saves a new reference for a file over the limit. A plain launch resumes the automatic set and therefore skips that clean tab. Group I will check this explicitly in P1 and revisit whether a clean file on an otherwise covered disk should retain a location for automatic resume. Preserve prior valid drafts when a buffer grows past the limit.
+
 **Paths and filenames can be sensitive.** Phase 1 stores named references in plaintext. Until Phase 2 encryption is available, add sensitive locations to **Recovery Preferences → Excluded directories** before saving a session if their paths or filenames should remain private. This includes locked vaults and network shares. The exclusion must also work for remote location prefixes and aliases. An exclusion blocks new records. For existing copies see §7.9.1.
 
 **Filesystem coverage.** Retain the baseline’s `ext2`, `ext3`, `ext4`, `btrfs`, `xfs`, `zfs`, `f2fs`, `ecryptfs` and `overlay` support. Extend it to local boot filesystems, including `ntfs3`, `vfat`, `exfat` and verified local NTFS reported as `fuseblk`. Match the live type when fstab says `auto`. An arbitrary FUSE mount such as `fuse.sshfs` does not qualify. These generic fixtures illustrate the rules.
@@ -1012,10 +1014,10 @@ Use one PR per group against `p20bolin/xed-sessionsaver-plugin`. Keep the baseli
 
 | Group | Findings | Scope | Requirements | Tests |
 |---|---|---|---|---|
-| A | 1 | Local boot disks, stacked and UUID-less filesystems, absent mount safeguards | R1, R3, R9, R10, R12, R16–R19, R26 | S1–S4 |
+| A | 1 | Local boot disks, stacked and UUID-less filesystems, absent mount safeguards | R1, R3, R9, R10, R12, R16–R19, R26 | S1, S2 classification, S3–S4 |
 | B | 4, 6 | Independent draft fallback, no-op suppression and locked cleanup regression. Finding 6 needs no lock reordering in the baseline code | R1, R2, R4, R7, R11, R14, R17 | I1–I5 |
-| C | 2 | Complete record format, named references, coverage prompts, atomic automatic checkpoint, update targeting and the version 2 writer | R3, R4, R12, R13, R14, R20, R22, R26 | N1–N5 |
-| D | 2, 8 | Live-owner routing, resume, set aside, quiet shared-file restore, summary bar and activation of the new named format | R2, R4–R6, R8–R11, R14, R15, R18–R20, R22–R24 | N6–N9, S5–S8, W1–W3 |
+| C | 2 | Complete record format, named references, coverage prompts, atomic automatic checkpoint, update targeting and the version 2 writer | R3, R4, R12, R13, R14, R20, R22, R26 | N1–N5, S2 storage and exclusions |
+| D | 2, 8 | Live-owner routing, resume, set aside, quiet shared-file restore, reopening reference-only tabs and unavailable placeholders, summary bar and activation of the new named format | R2–R6, R8–R12, R14–R20, R22–R24, R26 | N6–N9, S2 reopen, S5–S8, W1–W3 |
 | E | 3 | Mixed-window close, tracking stopped, Cinnamon lifecycle, SIGTERM and failure evidence | R2, R4–R7, R15, R17, R23 | L1–L5 |
 | F | 5 | One-time first-window notice using close state, leases and summary bar | R5, R6, R23, R24 | W4–W8 |
 | G | 2, 8 | Expandable manager rows, grouping, filtering, live ownership, selection and Append | R2, R4, R9, R15, R20, R21, R23 | M1–M5 |
@@ -1098,7 +1100,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
 | W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress sets that are live, clean, set aside or marked `tracking_stopped` | R4, R5, R23 |
 | W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs | R5, R24, R25 |
-| P1 | Open files below, at and above 10 MiB, then repeat with a custom limit. Grow an untitled buffer past it. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
+| P1 | Open files below, at and above 10 MiB, then repeat with a custom limit. Compare blank-launch resume and reopening a named layout for a clean oversized local file (D9). Grow an untitled buffer past the limit. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
 | P2 | Simulate effective UID zero with a disposable user home. Verify no recovery directory, files, migrations or ownership changes | R26, NFR4 |
 | P3 | Select private and non-private stores, symlinks, FAT and NTFS without owner-only protection. Check outside-home warning and cancellation, permissions and absence of recovery paths from Recent Files | R12, R26, NFR4 |
 | P4 | Move a store with current and previous drafts successfully, then interrupt another migration. Verify checksums, leases and continued access to the last complete store | R14, R26 |
