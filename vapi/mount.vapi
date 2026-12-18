@@ -3,10 +3,18 @@
 [CCode (cheader_filename = "libmount/libmount.h")]
 namespace Mount {
     [Compact]
+    [CCode (cname = "struct libmnt_iter", free_function = "mnt_free_iter")]
+    public class Iterator {
+        [CCode (cname = "mnt_new_iter")]
+        public Iterator (int direction = 0);
+    }
+    [Compact]
     [CCode (cname = "struct libmnt_table", free_function = "mnt_free_table")]
     public class Table {
         [CCode (cname = "mnt_new_table_from_file")]
         public static Table? read (string file);
+        [CCode (cname = "mnt_table_next_fs")]
+        public int next (Iterator iter, out unowned Entry entry);
         [CCode (cname = "mnt_table_find_target")]
         public unowned Entry? find (string target, int direction = 1);
     }
@@ -17,6 +25,8 @@ namespace Mount {
         public unowned string? source ();
         [CCode (cname = "mnt_fs_get_target")]
         public unowned string target ();
+        [CCode (cname = "mnt_fs_set_target")]
+        public int set_target (string target);
         [CCode (cname = "mnt_fs_get_fstype")]
         public unowned string? fs_type ();
         [CCode (cname = "mnt_fs_get_options")]

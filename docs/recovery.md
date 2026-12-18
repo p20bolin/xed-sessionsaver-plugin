@@ -54,7 +54,9 @@ When a source has changed independently, **Decide Later** is the default. **Use 
 Recovery includes ordinary local files on the root filesystem, home (including login-mounted eCryptfs), temporary storage on the root disk and local data volumes mounted at boot through `/etc/fstab`. A configured filesystem type of `auto` uses the live type. Supported types include ext2/3/4, XFS, Btrfs, ZFS, F2FS, overlay, NTFS, FAT and exFAT. A `fuseblk` volume qualifies only when device metadata identifies local NTFS.
 
 - **Check exclusions before opening sensitive files on a boot disk.** Add directories under **Tools → Recovery Preferences…**. Exclusions apply through symlinks as well. A nested mount has its own rules.
+- **Encrypted internal data disks unlocked at boot are covered like other local disks.** Recovery stores their drafts in plaintext. Until encrypted recovery is available, add each disk’s mount point to **Excluded directories**.
 - USB and removable media, network filesystems, remote URIs, vaults, other FUSE mounts, `noauto` and `_netdev` entries stay outside content recovery. Additional mounts defined only by systemd units are outside this stage. Explicitly save edits to uncovered tabs before quitting.
+- A mapped volume such as LVM or dm-crypt stays outside recovery if any backing disk is USB or removable, or if the plugin cannot inspect the backing devices. If `/etc/fstab` is missing or unreadable, only the usual system and home locations qualify. Xed can still save ordinary files on other mounted disks.
 - A writable folder left behind by a missing `nofail` mount cannot stand in for the volume. The plugin checks the mount root, relative path and filesystem UUID where available. On a stacked home it can use the backing volume’s UUID. Without a stable identifier, compare the source carefully when reconnecting. File contents still determine conflicts.
 - Group A adds optional fields to version 1 records without converting the store. Older records can lack identity information until the next verified capture. Keep a backup of the recovery folder before testing.
 
@@ -77,7 +79,7 @@ The current and previous manifests are `catalog.json` and `catalog.previous.json
 
 ## Testing mount handling
 
-`meson test -C build --print-errorlogs` uses private fstab and mountinfo fixtures and simulated block-device metadata. It covers missing and substituted volumes, unstable device and inode numbers, nested mounts, exclusions, removable media, NTFS and stacked filesystems with and without UUIDs. No administrator privileges or changes to real mounts are required.
+`meson test -C build --print-errorlogs` uses private fstab, mountinfo and sysfs fixtures and simulated block-device metadata. It covers missing tables, repeated path separators, missing and substituted volumes, unstable device and inode numbers, nested mounts, exclusions, mapped USB and internal disks, NTFS and stacked filesystems with and without UUIDs. No administrator privileges or changes to real mounts are required.
 
 `/usr/bin/python3 tests/gui.py mount_loss save_as` exercises Save, Save As, restart, conflict detection and normal overwriting of another file. The test changes only an isolated recovery catalog to simulate a missing mount. Physical hot-unplug and desktop logout still require separate testing.
 

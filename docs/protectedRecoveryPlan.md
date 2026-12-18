@@ -56,6 +56,8 @@ Protect the entire catalog because paths, session history and names can disclose
 
 Cryptomator can expose unlocked files through FUSE or WebDAV, so a local-looking pathname alone is insufficient to classify a document. [Cryptomator volume types](https://docs.cryptomator.org/desktop/volume-type/)
 
+Include internal encrypted data disks unlocked at boot, including dm-crypt volumes behind LVM, in the Phase 2 protected mount policy. Phase 1 treats these as ordinary local disks. Check the backing devices to distinguish encryption from removable storage and ordinary LVM from encryption.
+
 Associate protected sources with a configured source identity, mount root and relative document path.
 
 Maintain separate opt-in settings for protected mounts and remote connections.
@@ -126,6 +128,7 @@ A missing remote connection or locked volume remains an unavailable source. Do n
 | Locked store inspection, including recovery, fallback and staging artifacts | No recognizable content or identifying catalog fields | P2-R1, P2-R3 |
 | Incorrect password, unavailable keyring, password change or interrupted migration | No fallback to plaintext. Last verified store remains usable with the appropriate key | P2-R1, P2-R2 |
 | Corrupt or truncate an encrypted record | Authentication fails before use. Preserve other valid work | P2-R1, P2-R2 |
+| Boot with an unlocked internal encrypted data disk, with and without LVM | Require protected mount opt-in and encrypted recovery before tracking contents. Check that plain internal LVM alone does not trigger the encryption rule | P2-R3 |
 | Reboot with a locked disposable vault or unavailable network, including expired credentials | Unlock recovery independently. Retain clean and modified documents and permit offline editing | P2-R3, P2-R4 |
 | Change a file at either end and reconnect. Substitute a different mount at the same path | Apply the reconnection table. Prevent writes to an incorrect or missing volume | P2-R4, P2-R5 |
 | Decline, then approve protected merge export and run cleanup | No decrypted file before consent. Only private requested exports remain until cleanup | P2-R6 |

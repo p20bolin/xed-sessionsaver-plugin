@@ -77,17 +77,67 @@ namespace SessionSaverPlugin {
         private Gee.HashMap<string,VolumeInfo> volumes = new Gee.HashMap<string,VolumeInfo> ();
 
         public Mounts (string fstab = "/etc/fstab", string mountinfo = "/proc/self/mountinfo") {
-            boot = Mount.Table.read (fstab);
-            live = Mount.Table.read (mountinfo);
+            boot = read_table (fstab);
+            live = read_table (mountinfo);
         }
 
-        private unowned Mount.Entry? nearest (Mount.Table table, string path) {
+        // Normalize before lookup as well as comparison. libmount tolerates
+        // trailing slashes when searching, but not repeated internal slashes.
+        private static Mount.Table? read_table (string path) {
+            var table = Mount.Table.read (path);
+            if (table == null) return null;
+            var iter = new Mount.Iterator ();
+            unowned Mount.Entry entry;
+            while (table.next (iter, out entry) == 0) {
+                unowned string target = entry.target ();
+                if (target == null || !target.has_prefix ("/") || target == "/") continue;
+                if (target.has_suffix ("/") || target.contains ("//")) {
+                    string clean = Filename.canonicalize (target);
+                    // GLib preserves a leading double slash.
+                    entry.set_target (clean.has_prefix ("//") ? clean.substring (1) : clean);
+                }
+            }
+            return table;
+        }
+
+        private unowned Mount.Entry? nearest (Mount.Table? table, string path) {
+            if (table == null) return null;
             string dir = path;
             while (true) {
                 unowned var entry = table.find (dir);
                 if (entry != null || dir == "/") return entry;
                 dir = Path.get_dirname (dir);
             }
+        }
+        // Partitions inherit their disk's bus and removable flag. For a
+        // mapper node the disk itself is virtual, so also follow its slaves.
+        private static string? fixed_disk (GUdev.Device dev) {
+            var disk = dev.get_parent_with_subsystem ("block", "disk") ?? dev;
+            if (dev.get_property ("ID_BUS") == "usb" || disk.get_property ("ID_BUS") == "usb" ||
+                disk.get_parent_with_subsystem ("usb", null) != null ||
+                disk.get_sysfs_attr ("removable") == "1") return null;
+            return disk.get_sysfs_path ();
+        }
+        internal virtual string? backing_disk (string path) {
+            var dev = devices.query_by_sysfs_path (path);
+            return dev == null ? null : fixed_disk (dev);
+        }
+        internal bool fixed_backing (string? disk, Gee.Set<string> seen) {
+            if (disk == null) return false;
+            if (!seen.add (disk)) return true;
+            string slaves = disk + "/slaves";
+            try {
+                var dir = Dir.open (slaves);
+                string? name;
+                while ((name = dir.read_name ()) != null) {
+                    var path = Posix.realpath (slaves + "/" + name);
+                    if (path == null || !fixed_backing (backing_disk (path), seen)) return false;
+                }
+            } catch (FileError e) {
+                // An unreadable backing chain cannot establish local storage.
+                return false;
+            }
+            return true;
         }
         internal virtual VolumeInfo? device_info (Mount.Entry entry) {
             string key = ((uint64) entry.devno ()).to_string ();
@@ -99,13 +149,9 @@ namespace SessionSaverPlugin {
             if (dev == null && source.has_prefix ("/dev/"))
                 dev = devices.query_by_device_file (source);
             if (dev == null) return null;
-            var disk = dev.get_parent_with_subsystem ("block", "disk") ?? dev;
-            bool removable = dev.get_property ("ID_BUS") == "usb" ||
-                disk.get_property ("ID_BUS") == "usb" ||
-                disk.get_parent_with_subsystem ("usb", null) != null ||
-                disk.get_sysfs_attr ("removable") == "1";
+            bool fixed_storage = fixed_backing (fixed_disk (dev), new Gee.HashSet<string> ());
             var result = new VolumeInfo (dev.get_property ("ID_FS_UUID") ?? "",
-                dev.get_property ("ID_FS_TYPE") ?? "", removable);
+                dev.get_property ("ID_FS_TYPE") ?? "", !fixed_storage);
             volumes[key] = result;
             return result;
         }
@@ -123,6 +169,17 @@ namespace SessionSaverPlugin {
             if (source.has_prefix ("UUID=")) return source.substring (5);
             if (source.has_prefix ("/dev/disk/by-uuid/")) return Path.get_basename (source);
             return "";
+        }
+        // A manual mount can have an ordinary file in the underlying folder.
+        // Keep that file outside recovery, but allow an in-place save. Never
+        // create a file there or bypass a missing boot mount above it.
+        private bool bare_manual_file (Mount.Entry configured, string root, string path) {
+            unowned Mount.Entry? point = configured;
+            while (point != null && point.target () != root && below (point.target (), root)) {
+                if (!("noauto" in (point.options () ?? "").split (","))) return false;
+                point = nearest (boot, Path.get_dirname (point.target ()));
+            }
+            return FileUtils.test (path, FileTest.IS_REGULAR);
         }
         private VolumeInfo? backing_device (Mount.Entry layer) {
             string? path = null;
@@ -185,7 +242,9 @@ namespace SessionSaverPlugin {
             // or replaced. No read of the file itself is permitted in that case.
             result.covered = record != null && str (record, "source_mount") != "";
             result.blocked = true;
-            if (actual == null || live == null || boot == null) return result;
+            // A missing fstab contributes no extra eligible disks. Only the
+            // live table is required to verify the filesystem at this path.
+            if (actual == null || live == null) return result;
             // A symlink within a bare nofail directory must not bypass its
             // missing mount by pointing back onto the root filesystem.
             if (actual != path) {
@@ -198,7 +257,11 @@ namespace SessionSaverPlugin {
             result.root = root;
             unowned var configured = nearest (boot, actual);
             if (configured != null && configured.target () != root &&
-                below (configured.target (), root)) return result; // unmounted child, including nofail
+                below (configured.target (), root)) {
+                if (!result.covered && bare_manual_file (configured, root, actual))
+                    result.blocked = false;
+                return result;
+            }
             if (configured != null && configured.target () != root) configured = null;
             if (configured != null) {
                 var flags = (configured.options () ?? "").split (",");
