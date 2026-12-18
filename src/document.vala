@@ -113,16 +113,18 @@ namespace SessionSaverPlugin {
             if (saving != null && saving_revision != revision) doc.set_modified (true);
             saving = null;
         }
-        private void establish (string? loaded) {
+        private void establish (string? loaded, Json.Object? expected = null) {
             var file = doc.get_location ();
             if (file == null || owner == null) return;
             stop_watch ();
             remove_bar ();
             recovered = false;
             if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
-            string id = str (meta, "document_id");
+            var previous = expected ?? meta;
             meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
-            meta.set_string_member ("document_id", id);
+            meta.set_string_member ("document_id", str (previous, "document_id"));
+            if (str (previous, "source_uri") == file.get_uri ())
+                SourceMount.copy_identity (previous, meta);
             var enc = doc.get_file ().get_encoding ();
             meta.set_string_member ("encoding", enc == null ? "UTF-8" : enc.get_charset ());
             meta.set_boolean_member ("implicit_newline", doc.implicit_trailing_newline);
@@ -145,9 +147,10 @@ namespace SessionSaverPlugin {
                 yield owner.core.run (() => { disk = new Disk (info, filters); });
                 if (meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
-                if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256"))
-                    disk.establish (meta, loaded);
-                if (excluded || opted_out) show_bar ("Excluded from recovery", false);
+                if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
+                    disk.mount.available) disk.establish (meta, loaded);
+                if (disk.mount.blocked && disk.allowed) indicate ("unavailable");
+                else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (!detached) {
                     remove_bar ();
                     if (loaded != null && disk.text != loaded && doc.get_modified ()) retry.begin ();
@@ -213,8 +216,7 @@ namespace SessionSaverPlugin {
         public void native_loaded (Json.Object d, string? draft, string? base_text) {
             pending_load = false;
             string loaded = text ();
-            establish (loaded);
-            meta.set_string_member ("document_id", str (d, "document_id"));
+            establish (loaded, d);
             if (draft != null && draft != loaded) {
                 if (loaded == base_text) {
                     recovered = true;
@@ -304,27 +306,68 @@ namespace SessionSaverPlugin {
             if (chooser.run () == Gtk.ResponseType.ACCEPT) retry.begin (false, true, chooser.get_uri ());
             chooser.destroy ();
         }
-        public void focus () { if (detached && !checking) retry.begin (); }
+        public bool needs_mount_check () {
+            if (owner == null || checking || probing || pending_load || excluded || opted_out) return false;
+            if (detached) {
+                retry.begin ();
+                return false;
+            }
+            return str (meta, "source_mount") != "";
+        }
+        public void mount_lost (Json.Object expected) {
+            if (owner == null || doc == null || meta != expected || detached || pending_load) return;
+            indicate ("unavailable");
+        }
         public async void retry (bool save = false, bool prompt = false, string? locate_uri = null) {
             if (owner == null || checking) return;
             if (str (meta, "source_uri") == "" || excluded || opted_out) {
-                if (save) Xed.commands_save_document (owner.window, doc);
+                if (save) {
+                    // Exclusion stops recovery. It does not make a missing
+                    // mount safe to write to via Xed's native save action.
+                    var source = duplicate (meta);
+                    var uri = str (source, "source_uri");
+                    if (uri.has_prefix ("file:///")) {
+                        bool blocked = true;
+                        try {
+                            yield owner.core.run (() => { blocked = new Mounts ().inspect (uri, {}, source).blocked; });
+                        } catch (Error e) { /* Keep the tab open. */ }
+                        if (owner == null || doc == null || str (meta, "source_uri") != uri) return;
+                        if (blocked) {
+                            notice (owner.window, "Source unavailable. Check the mount or use Save As.");
+                            return;
+                        }
+                    }
+                    Xed.commands_save_document (owner.window, doc);
+                }
                 return;
             }
             checking = true;
             var initial = meta;
             var d = duplicate (meta);
-            if (locate_uri != null) d.set_string_member ("source_uri", locate_uri);
+            Json.Object? previous_location = null;
+            if (locate_uri != null && locate_uri != str (d, "source_uri")) {
+                previous_location = duplicate (d);
+                d.set_string_member ("source_uri", locate_uri);
+                // A user-selected replacement gets a new mount identity only
+                // after comparison and confirmation. Leave the live record intact.
+                SourceMount.copy_identity (null, d);
+            }
             var filters = owner.core.exclusions ();
             var before = revision;
             string? draft = dirty_placeholder ? null : text ();
             Disk disk = null;
             try {
-                yield owner.core.run (() => { disk = new Disk (d, filters); });
+                yield owner.core.run (() => {
+                    var mounts = new Mounts ();
+                    if (previous_location != null && mounts.save_as_blocked (locate_uri, previous_location))
+                        throw new IOError.FAILED ("Cannot use that location. Check the original mount or choose another file.");
+                    disk = new Disk (d, filters, mounts);
+                });
                 if (owner == null || doc == null || initial != meta || before != revision) return;
+                if (locate_uri != null) disk.mount.remember (d);
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
-                    !disk.identity_changed) {
+                    disk.mount.available) {
                     if (save) Xed.commands_save_document (owner.window, doc);
                     return;
                 }
@@ -371,14 +414,8 @@ namespace SessionSaverPlugin {
         }
         private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {
             var filters = owner.core.exclusions ();
-            var file = File.new_for_uri (str (d, "source_uri"));
             var before = revision;
             yield owner.core.run (() => {
-                var current = new Disk (d, filters);
-                if (create ? !current.can_recreate : (current.status != "available" ||
-                    current.raw_hash != seen.raw_hash || current.inode != seen.inode ||
-                    current.device != seen.device || current.etag == null))
-                    throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
                 string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
                 if (flag (d, "implicit_newline")) output += "\n";
                 if (str (d, "newline") == "CRLF") output = output.replace ("\n", "\r\n");
@@ -389,11 +426,7 @@ namespace SessionSaverPlugin {
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
-                if (create) {
-                    var stream = file.create (FileCreateFlags.PRIVATE);
-                    stream.write_all (bytes, null);
-                    stream.close ();
-                } else file.replace_contents (bytes, current.etag, true, FileCreateFlags.NONE, null);
+                seen.write_original (d, filters, bytes, create);
             });
             if (owner != null && before == revision) owner.reattach (this, d, null, draft);
         }

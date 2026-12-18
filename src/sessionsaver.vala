@@ -15,10 +15,18 @@ namespace SessionSaverPlugin {
     public class SessionSaverApp : Peas.ExtensionBase, Xed.AppActivatable {
         public Xed.App app { owned get; construct; }
         internal static Coordinator core;
+        private ulong chooser_hook;
         public void activate () {
             if (core == null) core = new Coordinator (app);
+            chooser_hook = Signal.add_emission_hook (Signal.lookup ("parent-set", typeof (Gtk.Widget)), 0,
+                                                      guard_save_dialog);
         }
-        public void deactivate () { core = null; }
+        public void deactivate () {
+            if (chooser_hook != 0)
+                Signal.remove_emission_hook (Signal.lookup ("parent-set", typeof (Gtk.Widget)), chooser_hook);
+            chooser_hook = 0;
+            core = null;
+        }
     }
 
     internal class Hook : Object {
@@ -76,6 +84,7 @@ namespace SessionSaverPlugin {
         private Settings plugins;
         private Settings prefs;
         private uint loads;
+        private UnixMountMonitor mount_monitor;
         private string? custom_title;
 
         internal Gtk.Action? action (string id) {
@@ -139,6 +148,9 @@ namespace SessionSaverPlugin {
             window.tabs_reordered.connect (changed);
             window.active_tab_changed.connect (active_changed);
             window.focus_in_event.connect (focus);
+            mount_monitor = UnixMountMonitor.get ();
+            mount_monitor.mounts_changed.connect (check_mounts);
+            mount_monitor.mountpoints_changed.connect (check_mounts);
             prefs.changed.connect (preference_changed);
             plugins.changed.connect (plugin_changed);
             foreach (var d in window.get_documents ()) added (Xed.Tab.get_from_document (d));
@@ -186,9 +198,39 @@ namespace SessionSaverPlugin {
         private bool automatic () { return alive && ready && !suspended && prefs.get_boolean ("automatic"); }
         private void active_changed (Xed.Tab t) { changed (); }
         private bool focus (Gdk.EventFocus e) {
-            if (!restoring && !closing)
-                foreach (var d in window.get_documents ()) tracked (d).focus ();
+            check_mounts ();
             return false;
+        }
+        private void check_mounts () {
+            if (alive && !restoring && !closing) verify_mounts.begin ();
+        }
+        // Share one table and device lookup per volume across the window.
+        // The worker only sees copies. A Save As can supersede any result.
+        private async void verify_mounts () {
+            var tabs = new Gee.ArrayList<Tracked> ();
+            var records = new Gee.ArrayList<Json.Object> ();
+            var checks = new Gee.ArrayList<Json.Object> ();
+            foreach (var d in window.get_documents ()) {
+                var t = tracked (d);
+                if (!t.needs_mount_check ()) continue;
+                tabs.add (t);
+                records.add (t.meta);
+                checks.add (duplicate (t.meta));
+            }
+            if (checks.is_empty) return;
+            var blocked = new Gee.ArrayList<int> ();
+            try {
+                yield core.run (() => {
+                    var mounts = new Mounts ();
+                    for (int i = 0; i < checks.size; i++) {
+                        var d = checks[i];
+                        if (mounts.inspect (str (d, "source_uri"), {}, d).blocked) blocked.add (i);
+                    }
+                });
+                if (alive && !closing)
+                    foreach (int i in blocked)
+                        if (tabs[i].owner == this) tabs[i].mount_lost (records[i]);
+            } catch (Error e) { /* Save always repeats the check. */ }
         }
         internal Tracked tracked (Xed.Document doc) {
             var t = doc.get_data<Tracked> ("recovery-document");
@@ -244,6 +286,8 @@ namespace SessionSaverPlugin {
             window.tabs_reordered.disconnect (changed);
             window.active_tab_changed.disconnect (active_changed);
             window.focus_in_event.disconnect (focus);
+            mount_monitor.mounts_changed.disconnect (check_mounts);
+            mount_monitor.mountpoints_changed.disconnect (check_mounts);
             prefs.changed.disconnect (preference_changed);
             plugins.changed.disconnect (plugin_changed);
             foreach (var d in window.get_documents ()) {
@@ -328,9 +372,19 @@ namespace SessionSaverPlugin {
                         active = store.claim (id);
                     }
                     var a = docs (snap.record);
-                    for (uint i = 0; i < a.get_length (); i++)
-                        if (!permitted (str (a.get_object_element (i), "source_uri"), filters))
+                    var mounts = new Mounts ();
+                    for (uint i = 0; i < a.get_length (); i++) {
+                        var d = a.get_object_element (i);
+                        string uri = str (d, "source_uri");
+                        if (uri == "") continue;
+                        var location = mounts.inspect (uri, filters, d);
+                        if (!location.covered)
                             throw new IOError.PERMISSION_DENIED ("Recovery policy changed. Review the excluded locations.");
+                        if (location.blocked) {
+                            d.set_string_member ("source_status", "unavailable");
+                            d.set_boolean_member ("detached", true);
+                        } else location.remember (d);
+                    }
                     updated = store.commit (snap, expected);
                 });
                 if (alive) lease = active;
@@ -543,8 +597,9 @@ namespace SessionSaverPlugin {
                             }
                         }
                         snap = store.restore (str (s, "session_id"), out damaged);
+                        var mounts = new Mounts ();
                         for (uint i = 0; i < docs (snap.record).get_length (); i++)
-                            disks.add (new Disk (docs (snap.record).get_object_element (i), filters));
+                            disks.add (new Disk (docs (snap.record).get_object_element (i), filters, mounts));
                         break;
                     }
                 });

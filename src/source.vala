@@ -3,40 +3,6 @@
 
 namespace SessionSaverPlugin {
 
-    internal bool below (string path, string root) {
-        return path == root || path.has_prefix (root == "/" ? "/" : root + "/");
-    }
-    // Only local system/home volumes. A native GFile can still be a vault or network mount.
-    internal bool permitted (string uri, string[] excluded) {
-        if (uri == "") return true;
-        var f = File.new_for_uri (uri);
-        var path = f.get_path ();
-        if (!f.is_native () || path == null || !uri.has_prefix ("file:///")) return false;
-        string? actual = Posix.realpath (path);
-        if (actual == null) {
-            if (FileUtils.test (path, FileTest.IS_SYMLINK)) return false;
-            actual = path;
-        }
-        foreach (var skip in excluded) {
-            if (skip == "") continue;
-            string dir = Filename.canonicalize (skip);
-            if (below (path, dir) || below (actual, Posix.realpath (dir) ?? dir)) return false;
-        }
-        var m = new UnixMountEntry.@for (actual);
-        if (m == null) return false;
-        string root = m.get_mount_path ();
-        if (root != "/" && root != "/home" && root != Environment.get_home_dir ()) {
-            Posix.Stat system, temp;
-            if (root != "/tmp") return false;
-            if (Posix.stat ("/", out system) != 0) return false;
-            if (Posix.stat (root, out temp) != 0 || temp.st_dev != system.st_dev) return false;
-        }
-        switch (m.get_fs_type ()) {
-            case "ext2": case "ext3": case "ext4": case "btrfs": case "xfs":
-            case "zfs": case "ecryptfs": case "overlay": case "f2fs": return true;
-            default: return false;
-        }
-    }
     internal class Disk : Object {
         public string status = "unknown";
         public string? text;
@@ -51,11 +17,13 @@ namespace SessionSaverPlugin {
         public bool identity_changed;
         public bool allowed;
         public string newline = "LF";
-        public Disk (Json.Object d, string[] excluded) {
+        public SourceMount mount;
+        public Disk (Json.Object d, string[] excluded, Mounts? mounts = null) {
             string uri = str (d, "source_uri");
-            allowed = permitted (uri, excluded);
+            mount = (mounts ?? new Mounts ()).inspect (uri, excluded, d);
+            allowed = mount.covered;
             if (uri == "") { status = "none"; return; }
-            if (!allowed) { status = "unavailable"; return; }
+            if (!mount.available) { status = "unavailable"; return; }
             var file = File.new_for_uri (uri);
             string path = file.get_path ();
             Posix.Stat st;
@@ -63,10 +31,12 @@ namespace SessionSaverPlugin {
                 int err = Posix.errno;
                 if (err == Posix.ENOENT) {
                     status = "missing";
-                    if (Posix.stat (Path.get_dirname (path), out st) == 0) {
+                    if (Posix.stat (Path.get_dirname (path), out st) == 0 && Posix.S_ISDIR (st.st_mode)) {
                         device = ((uint64) st.st_dev).to_string ();
-                        can_recreate = device == str (d, "source_device");
-                        if (!can_recreate && str (d, "source_device") != "") status = "unavailable";
+                        // A newly discovered path alone is not proof a
+                        // previously associated source lived on this mount.
+                        can_recreate = str (d, "source_mount") != "" ||
+                            (str (d, "source_device") != "" && str (d, "source_device") == device);
                     }
                 } else status = err == Posix.EACCES ? "unreadable" : "unavailable";
                 return;
@@ -74,8 +44,7 @@ namespace SessionSaverPlugin {
             if (!Posix.S_ISREG (st.st_mode)) { status = "unreadable"; return; }
             device = ((uint64) st.st_dev).to_string ();
             inode = ((uint64) st.st_ino).to_string ();
-            identity_changed = str (d, "source_device") != "" &&
-                (device != str (d, "source_device") || inode != str (d, "source_inode"));
+            identity_changed = str (d, "source_inode") != "" && inode != str (d, "source_inode");
             mtime = (int64) st.st_mtim.tv_sec * 1000000 + st.st_mtim.tv_nsec / 1000;
             try {
                 uint8[] data;
@@ -102,7 +71,39 @@ namespace SessionSaverPlugin {
                 status = "available";
             } catch (Error e) { status = "unreadable"; }
         }
+        // Pin the parent before the final check. A disappearing mount cannot
+        // redirect exclusive creation into its newly exposed mount directory.
+        public void write_original (Json.Object d, string[] filters, uint8[] bytes,
+                                    bool create, Mounts? mounts = null) throws Error {
+            string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
+            if (path == null || !mount.available)
+                throw new IOError.FAILED ("Source unavailable.");
+            string parent = Path.get_dirname (path);
+            int fd = Posix.open (parent, Posix.O_DIRECTORY | Posix.O_RDONLY | Posix.O_CLOEXEC);
+            if (fd < 0) throw new IOError.FAILED ("Cannot open the original directory.");
+            try {
+                var current = new Disk (d, filters, mounts);
+                Posix.Stat pinned, live;
+                if (Posix.fstat (fd, out pinned) != 0)
+                    throw new IOError.FAILED ("Cannot inspect the original directory.");
+                if (Posix.stat (parent, out live) != 0 || pinned.st_dev != live.st_dev ||
+                    pinned.st_ino != live.st_ino ||
+                    !current.mount.available || current.device != device ||
+                    (create ? !current.can_recreate : (current.status != "available" ||
+                    current.raw_hash != raw_hash || current.inode != inode || current.etag == null)))
+                    throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
+                var target = File.new_for_path ("/proc/self/fd/%d/%s".printf (fd, Path.get_basename (path)));
+                if (create) {
+                    var stream = target.create (FileCreateFlags.PRIVATE);
+                    stream.write_all (bytes, null);
+                    stream.close ();
+                } else {
+                    target.replace_contents (bytes, current.etag, true, FileCreateFlags.NONE, null);
+                }
+            } finally { Posix.close (fd); }
+        }
         public void establish (Json.Object d, string? loaded) {
+            mount.remember (d);
             d.set_string_member ("source_status", status);
             d.set_string_member ("source_device", device);
             d.set_string_member ("source_inode", inode);
@@ -143,10 +144,14 @@ namespace SessionSaverPlugin {
     }
     private void import_list (Catalog c, string name, string[] uris, string[] excluded) throws Error {
         var s = session (name == "" ? uuid () : "", name);
+        var mounts = new Mounts ();
         foreach (var uri in uris) {
-            if (uri == "" || !permitted (uri, excluded)) continue;
+            if (uri == "") continue;
+            var location = mounts.inspect (uri, excluded);
+            if (!location.available) continue;
             var f = File.new_for_uri (uri);
             var d = document (uri, f.get_basename () ?? uri);
+            location.remember (d);
             if (!f.query_exists ()) d.set_string_member ("source_status", "missing");
             docs (s).add_object_element (d);
         }

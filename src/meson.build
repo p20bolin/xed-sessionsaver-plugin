@@ -14,6 +14,7 @@ sources = files(
     'storage.vala',
     'document.vala',
     'source.vala',
+    'mounts.vala',
     'coordinator.vala',
 )
 
