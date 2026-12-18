@@ -541,7 +541,7 @@ Keep the previous **distinct** draft reference in each session’s document reco
 
 If the newest object fails verification, try that document’s prior valid version, report the damage and identify which version was recovered. Keep other documents at their newest valid revisions. A damaged manifest still uses `catalog.previous.json`. If neither copy is usable, retain the evidence and report the failure. Never silently substitute an empty document. Once a draft is explicitly discarded, reverted or resolved by saving, retire its fallback from active recovery so an old edit cannot reappear.
 
-**Group B trial format.** The optional `previous_draft` contains one document record and its `saved_generation`, with no nested history. A successful file save changes `draft_epoch` so an immediate edit cannot revive the pre-save draft even if a clean checkpoint never ran. A source URI or document ID change also breaks the sequence. During the version 1 trial, named files retain the baseline snapshot behavior without additional sourced-file history. The named format changes with Groups C and D.
+**Group B trial format.** The optional `previous_draft` contains one document record, its `saved_generation` and the snapshot’s `saved_at` timestamp when available, with no nested history. A successful save, Revert or reload from disk changes `draft_epoch` so an immediate edit cannot revive the discarded draft even if a clean checkpoint never ran. Restoring a pending draft continues its existing history. A source URI or document ID change also breaks the sequence. During the version 1 trial, named files retain the baseline snapshot behavior without additional sourced-file history. The named format changes with Groups C and D.
 
 ### 7.4 Document identity and tracking
 
@@ -1036,7 +1036,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 |---|---|---|
 | I1 | Recover two distinct Unicode untitled buffers and a modified file. Check exact text, IDs, tab order, active tab, cursor, selection and unchanged original. Repeat with unusual names, BOM, CRLF, implicit newline and non-UTF-8 text | R1, R2, R11 |
 | I2 | Checkpoint draft v1 then v2. Let another window commit, run cleanup and damage v2. Restore v1 with its matching base. Other documents retain their newest good versions. Repeat after moving the store and verify all fallback objects survive | R14 |
-| I3 | Repeat I2 with unchanged text, a different dirty tab, cursor movements, selection and tab switches. No cursor-only timer write or draft rotation. Next real commit and normal exit preserve view state | R7, R11, R14 |
+| I3 | Repeat I2 with unchanged text, a different dirty tab, cursor movements, selection and tab switches. No cursor-only timer write or draft rotation. Next real commit and normal exit preserve view state. Revert a checkpointed edit and type before the next checkpoint. Verify that only post-revert drafts can become fallbacks, including after restart | R7, R11, R14 |
 | I4 | Interrupt object and catalog publication, damage the manifest, then race a writer against cleanup in another process. At least one valid catalog survives. Neither catalog nor any fallback loses a referenced object | R4, R14 |
 | I5 | Deny writes and separately exhaust a disposable store. Check the last good set, visible error, retry and cancel. Measure checkpoint time and UI responsiveness for small and larger workloads on an eCryptfs test home. Count writes during cursor-only activity | R7, R14, R17, NFR1–NFR3 |
 
@@ -1069,13 +1069,15 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 
 ### 10.4 Session manager and selective revert
 
+**Group G follow-up for M5.** In the Group B trial, holding the catalog writer lock until the destination’s checkpoint was waiting caused **Append** to close the manager without adding the selected tab or displaying a message. The same steps with the lock free added the tab. Test **Open** separately when it targets an existing window. Opening in a new window uses a different destination.
+
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
 | M1 | Open a current named project with multiple pending sets. Show one independent row per dirty set and none for clean sets. Collapsing the name leaves pending rows visible. Automatic and All still expose clean records | R21, R23 |
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
 | M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
-| M5 | Disable Open for This window. Resume a pending row directly. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
+| M5 | Disable Open for This window. Resume a pending row directly. While a checkpoint is writing in the destination window, try Open and Append. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
 

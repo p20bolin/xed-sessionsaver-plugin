@@ -134,9 +134,14 @@ private void decisions (string path) throws Error {
 }
 int main (string[] args) {
     try {
-        if (args.length == 3 && args[1] == "--check-mount") {
+        if (args.length == 3 && (args[1] == "--check-mount" || args[1] == "--check-gui")) {
             var uri = File.new_for_path (args[2]).get_uri ();
-            return new Mounts ().inspect (uri, {}).available ? 0 : 1;
+            if (!new Mounts ().inspect (uri, {}).available)
+                throw new IOError.NOT_SUPPORTED ("Outside recovery coverage. Check %s", args[2]);
+            // The GUI harness creates this private folder before installing
+            // the plugin. Check its ancestors using the real store policy.
+            if (args[1] == "--check-gui") private_dir (args[2]);
+            return 0;
         }
         if (args.length == 4 && args[1] == "--publication-test")
             return publication_child (args[2], args[3]);

@@ -21,7 +21,9 @@ meson test -C build --print-errorlogs
 
 The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
 
-The suite checks the test folder with the plugin's mount policy before launching Xed. It can run from a checkout in a login-mounted home even with the isolated `HOME`. For focused checks run `/usr/bin/python3 tests/gui.py view_state named_busy multi fallback`. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
+Before launching Xed the suite checks both mount coverage and the recovery folder's privacy rules. A login-mounted home works even with the isolated `HOME`. For a checkout under `/tmp`, put it inside a private directory you own (mode `0700`). A group-writable directory above the test folder can otherwise block recovery. The check names the failing directory.
+
+For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
 
 ## Per-user installation
 

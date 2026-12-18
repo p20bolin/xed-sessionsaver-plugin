@@ -49,9 +49,11 @@ If an automatic checkpoint starts while you enter or confirm a session name, Xed
 
 ### Recovering an earlier draft
 
-Each automatic session keeps the preceding distinct draft for each modified tab, together with its own editing base, encoding and source identity. Named sessions keep this fallback for untitled tabs. The trial's existing named snapshots of sourced files retain their current behavior until Groups C and D change the format. Saving a file, returning it to clean state or discarding a tab retires that tab’s automatic draft history at the next successful checkpoint.
+Each automatic session keeps the preceding distinct draft for each modified tab, together with its own editing base, encoding and source identity. Named sessions keep this fallback for untitled tabs. The trial's existing named snapshots of sourced files retain their current behavior until Groups C and D change the format.
 
-If the newest draft or base fails verification, Xed names the affected tab and the generation it could recover. It opens a copy, preserving the newest verified contents of the other tabs. Check the older text before saving. If neither version verifies, Xed reports the affected tab and leaves it out of the copy. The original recovery set stays in the manager. If no tab can be recovered, the operation stops with an error.
+A successful save, **File → Revert** or reload from disk starts a new draft history. Even if you type immediately, the next successful checkpoint retires the old edits from active recovery. A checkpoint that records a clean file or a discarded tab also retires its automatic history.
+
+If the newest draft or base fails verification, Xed names the affected tab and shows the recovered snapshot’s local date, time and generation. Older records may have only a generation number. Xed opens a copy, preserving the newest verified contents of the other tabs. Check the older text before saving. If neither version verifies, Xed reports the affected tab and leaves it out of the copy. The original recovery set stays in the manager. If no tab can be recovered, the operation stops with an error.
 
 ## Missing files and independent edits
 

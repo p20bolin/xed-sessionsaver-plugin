@@ -228,8 +228,8 @@ namespace SessionSaverPlugin {
             if (id == "") return null;
             return fetch (id, str (d, kind + "_sha256"));
         }
-        // Document IDs survive reordering. A successful file save starts a
-        // new series even if another edit precedes the next checkpoint.
+        // Document IDs survive reordering. Saves and explicit reloads start
+        // a new series even if another edit precedes the next checkpoint.
         private static bool same_series (Json.Object d, Json.Object old) {
             return flag (d, "modified") && flag (old, "modified") &&
                 str (old, "draft_object") != "" &&
@@ -247,7 +247,14 @@ namespace SessionSaverPlugin {
             }
             return index;
         }
-        private void remember_draft (Json.Object d, Json.Object? old, int64 generation) {
+        private static Json.Object previous_version (Json.Object old, Json.Object session_record) {
+            var prior = duplicate (old);
+            prior.remove_member ("previous_draft");
+            prior.set_int_member ("saved_generation", num (session_record, "generation"));
+            prior.set_int_member ("saved_at", num (session_record, "saved_at"));
+            return prior;
+        }
+        private void remember_draft (Json.Object d, Json.Object? old, Json.Object session_record) {
             if (old == null || !same_series (d, old)) return;
             Json.Object? prior = old.has_member ("previous_draft") ? old.get_object_member ("previous_draft") : null;
             if (str (d, "draft_sha256") != str (old, "draft_sha256")) {
@@ -255,9 +262,7 @@ namespace SessionSaverPlugin {
                 try {
                     payload (old, "base");
                     payload (old, "draft");
-                    prior = duplicate (old);
-                    prior.remove_member ("previous_draft");
-                    prior.set_int_member ("saved_generation", generation);
+                    prior = previous_version (old, session_record);
                 } catch (Error e) { /* Retain the older distinct pair if present. */ }
             }
             if (prior != null && str (d, "draft_sha256") != str (prior, "draft_sha256"))
@@ -270,6 +275,7 @@ namespace SessionSaverPlugin {
             var copy = duplicate (d);
             copy.remove_member ("previous_draft");
             copy.remove_member ("saved_generation");
+            copy.remove_member ("saved_at");
             snap.add (copy, original, draft);
         }
         // An older v1 store may still have this document in the preceding
@@ -282,8 +288,7 @@ namespace SessionSaverPlugin {
                 if (prior == null || num (prior, "generation") >= num (s, "generation")) return null;
                 var saved = by_document (prior)[str (d, "document_id")];
                 if (saved == null || !same_series (d, saved)) return null;
-                saved.set_int_member ("saved_generation", num (prior, "generation"));
-                return saved;
+                return previous_version (saved, prior);
             } catch (Error e) { return null; }
         }
         public Snapshot restore (string id, out bool damaged) throws Error {
@@ -306,8 +311,13 @@ namespace SessionSaverPlugin {
                 if (prior != null) {
                     try {
                         load_pair (snap, prior);
-                        snap.recovery_notes.add ("%s — recovered the previous draft (generation %s).".printf (
-                            label, num (prior, "saved_generation").to_string ()));
+                        string version = "generation " + num (prior, "saved_generation").to_string ();
+                        int64 saved_at = num (prior, "saved_at");
+                        if (saved_at > 0) {
+                            var local = new DateTime.from_unix_local (saved_at / 1000000);
+                            if (local != null) version = local.format ("%Y-%m-%d %H:%M:%S %Z") + ", " + version;
+                        }
+                        snap.recovery_notes.add ("%s — recovered the previous draft (%s).".printf (label, version));
                         continue;
                     } catch (Error e) { /* Leave both versions in the original session. */ }
                 }
@@ -382,8 +392,8 @@ namespace SessionSaverPlugin {
                     d.remove_member ("previous_draft");
                     // Named sourced snapshots remain in the trial v1 format
                     // until the coordinated v2 switch. Never add history to them.
-                    if (!named (s) || str (d, "source_uri") == "")
-                        remember_draft (d, prior[str (d, "document_id")], expected);
+                    if (before != null && (!named (s) || str (d, "source_uri") == ""))
+                        remember_draft (d, prior[str (d, "document_id")], before);
                 }
                 if (!named (s) && !c.fallback && before != null &&
                     comparable (s, final_view).equal (comparable (before, final_view))) {

@@ -53,9 +53,12 @@ private void check_pair (Store store, DraftWindow w, string kind) throws Error {
     bool damaged;
     var snap = store.restore (w.id, out damaged);
     assert (damaged && snap.recovery_notes.size == 1 && snap.recovery_notes[0].contains ("config"));
+    var saved = new DateTime.from_unix_local (num (prior, "saved_at") / 1000000);
+    assert (snap.recovery_notes[0].contains (saved.format ("%Y-%m-%d %H:%M:%S %Z")));
     assert (snap.payloads[w.file_id + "draft"] == "first" && snap.payloads[w.file_id + "base"] == "original");
     assert (snap.payloads[w.note_id + "draft"] == "newest β");
     var restored = docs (snap.record).get_object_element (0);
+    assert (!restored.has_member ("saved_at") && !restored.has_member ("saved_generation"));
     assert (str (restored, "encoding") == "ISO-8859-1" && str (restored, "newline") == "CRLF");
     assert (str (restored, "source_inode") == "123");
     bool refused = false;
@@ -74,7 +77,7 @@ internal void draft_tests (string path) throws Error {
     var store = new Store (path);
     var w = new DraftWindow ();
     var other = new DraftWindow ();
-    w.save (store, "first", "note α");
+    int64 first_save = num (w.save (store, "first", "note α"), "saved_at");
     w.save (store, "second", "note α");
     int64 gen = w.generation;
     var manifest = read_text (path + "/catalog.json");
@@ -86,6 +89,8 @@ internal void draft_tests (string path) throws Error {
     var next = w.save (store, "second", "newest β", 2);
     assert (num (docs (next).get_object_element (0), "cursor_offset") == 2);
     var final_view = w.save (store, "second", "newest β", 3, true);
+    assert (num (docs (final_view).get_object_element (0).get_object_member ("previous_draft"),
+                 "saved_at") == first_save);
     assert (num (docs (final_view).get_object_element (0), "cursor_offset") == 3);
     assert (str (final_view, "active_document_id") == w.note_id);
     int64 saved = w.generation;
@@ -124,10 +129,16 @@ internal void draft_tests (string path) throws Error {
     assert (!docs (again).get_object_element (0).has_member ("previous_draft"));
     var untitled = docs (again).get_object_element (1);
     assert (clean.payload (untitled.get_object_member ("previous_draft"), "draft") == "one");
+    // Older trial records only identified the recovered generation.
+    clean.change ((c) => {
+        var tab = docs (c.lookup (n.id)).get_object_element (1);
+        tab.get_object_member ("previous_draft").remove_member ("saved_at");
+    });
     durable (clean.path + "/objects/" + str (untitled, "draft_object"), "bad");
     bool damaged;
     var restored = clean.restore (n.id, out damaged);
     assert (damaged && restored.payloads[n.note_id + "draft"] == "one");
+    assert (restored.recovery_notes[0].contains ("(generation "));
 
     // A v1 named file has no per-document history. Use a still-available
     // matching tab in the old catalog without rolling back its neighbor.

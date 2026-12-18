@@ -99,7 +99,13 @@ namespace SessionSaverPlugin {
             }
             return cached;
         }
-        private void loaded () { if (!pending_load) establish (text ()); }
+        private void loaded () {
+            // A successful Revert or external reload discards the old edits.
+            // A recovery load instead continues the series in native_loaded().
+            if (pending_load) return;
+            establish (text ());
+            meta.set_string_member ("draft_epoch", uuid ());
+        }
         private void before_save () { saving = text (); saving_revision = revision; }
         private void saved () {
             if (detached) doc.set_short_name_for_display (null);

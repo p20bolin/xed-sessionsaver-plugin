@@ -35,9 +35,8 @@ def launch():
     probe = ROOT / 'build' / 'store-tests'
     if not probe.is_file():
         raise SystemExit('Build the plugin and store-tests before running the GUI suite.')
-    if subprocess.run([str(probe), '--check-mount', str(folder)], env=env).returncode:
-        raise SystemExit(f'GUI test folder {folder} is outside recovery coverage. '
-                         'Run the suite from a checkout on an eligible local disk.')
+    if subprocess.run([str(probe), '--check-gui', str(folder)], env=env).returncode:
+        raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
     command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
@@ -189,6 +188,41 @@ def view_state():
     assert [payload(d) for d in tabs] == [base + 'x', 'ak', 'bβz']
     assert path.read_bytes() == original
     print('view_state passed', flush=True)
+
+
+def revert_history():
+    settings(3, 'idle-seconds', SCHEMA)
+    path = Path('revert.txt')
+    path.write_text('base')
+    app = start(str(path))
+    keys('Control_L+End', 'a')
+    wait_for(lambda: any(d.get('source_uri') == path.resolve().as_uri() and d.get('modified')
+                         for s in catalog()['sessions'].values() for d in s['documents']),
+             'checkpoint before Revert')
+    before = latest()
+    old = before['documents'][0]
+    assert payload(old) == 'basea'
+    # Xed 3.4.3 has no shortcut for File → Revert.
+    keys('Alt_L+f', 'Home', 'Down', 'Down', 'Down', 'Down', 'Return')
+    wait_for(lambda: len(windows()) == 2, 'Revert confirmation')
+    keys('Alt_L+r')
+    wait_for(lambda: len(windows()) == 1 and not windows()[0].startswith('*'), 'successful revert')
+    keys('Control_L+End', 'c')
+    assert latest()['generation'] == before['generation']
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['document_id'] == old['document_id']
+    assert payload(doc) == 'basec' and payload(doc, 'base') == 'base'
+    assert 'previous_draft' not in doc
+    assert doc.get('draft_epoch') != old.get('draft_epoch')
+    # A normal recovery load must continue the new series.
+    app = start()
+    keys('Control_L+End', 'd')
+    quit_app(app)
+    resumed = latest()['documents'][0]
+    assert payload(resumed) == 'basecd' and payload(resumed['previous_draft']) == 'basec'
+    assert path.read_text() == 'base'
+    print('revert_history passed', flush=True)
 
 
 def fallback():
@@ -733,7 +767,7 @@ if __name__ == '__main__':
     time.sleep(.5)
     try:
         settings(['sessionsaver'])
-        scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'named', 'recovery', 'crash', 'failure', 'explicit',
+        scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'revert_history', 'named', 'recovery', 'crash', 'failure', 'explicit',
                      'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
         for test in sys.argv[2:] or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
