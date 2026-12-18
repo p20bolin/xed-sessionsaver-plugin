@@ -78,9 +78,9 @@ namespace SessionSaverPlugin {
         public Json.Object sessions;
         public Json.Array events;
         public bool fallback;
-        public Catalog () {
+        public Catalog (int version = 1) {
             root = new Json.Object ();
-            root.set_int_member ("version", 1);
+            root.set_int_member ("version", version);
             sessions = new Json.Object ();
             events = new Json.Array ();
             root.set_object_member ("sessions", sessions);
@@ -102,6 +102,15 @@ namespace SessionSaverPlugin {
         }
         public void drop (string id) {
             sessions.remove_member (id);
+            if (num (root, "version") == 2) {
+                // A deletion is not a new checkpoint. A live writer with the
+                // old association also checks it under the publication lock.
+                foreach (var key in sessions.get_members ()) {
+                    var s = lookup (key);
+                    if (!named (s) && str (s, "current_session_id") == id)
+                        s.set_null_member ("current_session_id");
+                }
+            }
             for (uint i = events.get_length (); i > 0; i--)
                 if (str (events.get_object_element (i - 1), "session_id") == id)
                     events.remove_element (i - 1);
@@ -112,9 +121,17 @@ namespace SessionSaverPlugin {
             if ((before == null ? 0 : num (before, "generation")) != expected)
                 throw new IOError.BUSY ("Session changed in another window. Refresh and confirm again or save under another name.");
             if (named (s)) {
+                if (num (root, "version") == 2) validate_layout (s);
                 foreach (var other in sessions.get_members ())
                     if (other != id && named (lookup (other)) && str (lookup (other), "name") == str (s, "name"))
                         throw new IOError.EXISTS ("That name is in use. Choose another name or update the existing session.");
+            } else if (num (root, "version") == 2) {
+                var current = lookup (str (s, "current_session_id"));
+                if (current == null || !named (current)) s.set_null_member ("current_session_id");
+                if (!s.has_member ("opened_from")) s.set_null_member ("opened_from");
+                if (!s.has_member ("closed_at")) s.set_null_member ("closed_at");
+                foreach (var key in new string[] {"set_aside", "announced", "tracking_stopped"})
+                    if (!s.has_member (key)) s.set_boolean_member (key, false);
             }
             int64 next = num (root, "generation") + 1;
             s.set_int_member ("generation", next);
@@ -175,6 +192,14 @@ namespace SessionSaverPlugin {
     // Snapshot payloads live only until the worker publishes immutable objects.
     internal class Snapshot : Object {
         public Json.Object record;
+        // A draft which has grown past the limit cannot replace its last
+        // usable checkpoint. Do not retain closed or explicitly excluded tabs.
+        public Gee.List<Json.Object> over_limit = new Gee.ArrayList<Json.Object> ();
+        public void keep_previous (Json.Object meta) {
+            var key = duplicate (meta);
+            key.set_boolean_member ("modified", true);
+            over_limit.add (key);
+        }
         public Gee.Map<string,string> payloads = new Gee.HashMap<string,string> ();
         public Gee.List<string> recovery_notes = new Gee.ArrayList<string> ();
         public Snapshot (Json.Object s) { record = s; }

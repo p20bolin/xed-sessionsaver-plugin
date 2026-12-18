@@ -150,6 +150,7 @@ int main (string[] args) {
         damage (folder + "/damage");
         draft_tests (folder + "/drafts");
         publication_tests (folder + "/publication");
+        layout_tests (folder + "/layouts");
         decisions (folder);
         mounts (folder);
         stdout.printf ("Recovery tests passed\n");

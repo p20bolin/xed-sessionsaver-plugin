@@ -5,12 +5,13 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-from Xlib import X, XK, display
+from Xlib import X, XK, display, error
 from Xlib.ext import xtest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +40,11 @@ def launch():
         raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
+    if sys.argv[1:2] == ['--layouts']:
+        # The staged Group C writer has no install target. Only substitute
+        # it in this newly created, disposable XDG profile.
+        shutil.copyfile(ROOT / 'build/src/libsessionsaver-layout-tests.so',
+                        folder / 'DATA_HOME/xed/plugins/libsessionsaver.so')
     command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
                'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                'inside', *sys.argv[1:]]
@@ -71,7 +77,13 @@ def windows():
                                                   X.AnyPropertyType)
     if prop is None:
         return []
-    return [screen.create_resource_object('window', wid).get_wm_name() or '' for wid in prop.value]
+    names = []
+    for wid in prop.value:
+        try:
+            names.append(screen.create_resource_object('window', wid).get_wm_name() or '')
+        except error.BadWindow:
+            pass  # A dialog closed after the window manager listed it.
+    return names
 
 
 def shot(name):
@@ -304,6 +316,173 @@ def named():
     assert latest()['window_id'] == history[-1]['window_id']
     assert payload(catalog()['sessions'][history[-2]['session_id']]['documents'][0]) == 'a'
     print('named passed', flush=True)
+
+
+def layouts():
+    settings(120, 'idle-seconds', SCHEMA)
+    settings(300, 'max-seconds', SCHEMA)
+    source = Path('project.txt').resolve()
+    source.write_text('base\n')
+    app = start(str(source))
+    keys('End', 'x', 'Control_L+n', 'n', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'layout prompt')
+    shot('layout')
+    before = catalog()
+    keys('Escape')
+    assert catalog() == before
+    keys('Control_L+Alt_L+s', 'a', 'Alt_L+y')
+    wait_for(lambda: len(catalog()['named_save_history']) == 1, 'save layout without files')
+    app.kill()
+    app.wait(timeout=5)
+    c = catalog()
+    assert c['version'] == 2 and len(c['sessions']) == 2
+    named = c['sessions'][c['named_save_history'][0]['session_id']]
+    working = latest()
+    assert named['generation'] == c['generation'] == working['generation']
+    assert working['current_session_id'] == named['session_id']
+    assert source.read_text() == 'base\n'
+    file, note = named['documents']
+    assert file['source_uri'] == source.as_uri() and 'draft_object' not in file
+    assert payload(note) == 'n'
+    assert payload(working['documents'][0]) == 'basex'
+    assert payload(working['documents'][0], 'base') == 'base'
+    assert payload(working['documents'][1]) == 'n'
+    app = start()
+    keys('End', 'w')
+    quit_app(app)
+    resumed = latest()
+    assert resumed['session_id'] == working['session_id']
+    assert resumed['current_session_id'] == named['session_id']
+    assert [payload(d) for d in resumed['documents']] == ['basex', 'nw']
+    assert source.read_text() == 'base\n'
+    assert catalog()['sessions'][named['session_id']] == named
+    print('layouts passed', flush=True)
+
+
+def layout_off():
+    settings('false', 'automatic', SCHEMA)
+    source = Path('offline.txt').resolve()
+    source.write_text('file\n')
+    app = start(str(source))
+    keys('End', 'z', 'Control_L+n', 'u', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'save with recovery disabled')
+    keys('b', 'Alt_L+y')
+    shot('off')
+    assert 'Save Session As' in windows()
+    before = catalog()
+    keys('Alt_L+f')
+    wait_for(lambda: len(catalog()['named_save_history']) > len(before['named_save_history']),
+             'native file save and named layout')
+    after = catalog()
+    assert source.read_text() == 'filez\n'
+    assert [s for s in before['sessions'].values() if s['type'] == 'automatic'] == [
+        s for s in after['sessions'].values() if s['type'] == 'automatic']
+    saved = after['sessions'][after['named_save_history'][-1]['session_id']]
+    assert payload(saved['documents'][1]) == 'u'
+    app.kill()
+    app.wait(timeout=5)
+    settings('true', 'automatic', SCHEMA)
+    print('layout_off passed', flush=True)
+
+
+def layout_references():
+    settings(120, 'idle-seconds', SCHEMA)
+    settings(300, 'max-seconds', SCHEMA)
+    with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
+        # A private file on tmpfs exercises reference-only coverage without
+        # plugging in a real removable disk or mounting a network share.
+        path = Path(tmp) / 'reference.txt'
+        path.write_text('reference-marker\n')
+        app = start(str(path))
+        keys('End', 'z', 'Control_L+n', 'u', 'Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'reference warning')
+        shot('references')
+        keys('c', 'Alt_L+y')
+        wait_for(lambda: any(s['name'] == 'c' for s in catalog()['sessions'].values()), 'named reference')
+        saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
+        ref, note = saved['documents']
+        assert ref['source_uri'] == path.as_uri() and ref['reference_only']
+        assert set(ref) == {'document_id', 'source_uri', 'reference_only'}
+        assert len(latest()['documents']) == 1 and payload(note) == 'u'
+        assert all(b'reference-marker' not in f.read_bytes() for f in (store / 'objects').iterdir())
+        assert path.read_text() == 'reference-marker\n'
+        time.sleep(.3)  # Allow the GTK continuation to finish publishing.
+        keys('Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'second reference prompt')
+        keys('d', 'Alt_L+x')
+        wait_for(lambda: 'Recovery Preferences' in windows(), 'link to exclusions')
+        keys('slash', 'd', 'e', 'v', 'slash', 's', 'h', 'm', 'Alt_L+a')
+        wait_for(lambda: 'Save Session As' in windows(), 'updated omission warning')
+        shot('omitted')
+        keys('Alt_L+y')
+        wait_for(lambda: any(s['name'] == 'd' for s in catalog()['sessions'].values()), 'save after exclusion')
+        saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
+        assert saved['name'] == 'd' and len(saved['documents']) == 1
+        assert 'reference.txt' not in json.dumps([saved, latest()])
+        assert path.read_text() == 'reference-marker\n'
+        app.kill()
+        app.wait(timeout=5)
+    settings([], 'exclude', SCHEMA)
+    print('layout_references passed', flush=True)
+
+
+def layout_update():
+    settings(120, 'idle-seconds', SCHEMA)
+    settings(300, 'max-seconds', SCHEMA)
+    app = start('--new-document')
+    before = len(catalog()['named_save_history'])
+    keys('x', 'Control_L+Alt_L+s', 'p', 'Return')
+    wait_for(lambda: len(catalog()['named_save_history']) > before, 'first save')
+    first = latest()
+    target = first['current_session_id']
+    time.sleep(.3)
+    keys('y', 'Control_L+Alt_L+m', 'Tab', 'space')
+    wait_for(lambda: 'Update Named Session' in windows(), 'confirm current name')
+    shot('update')
+    keys('Alt_L+y')
+    wait_for(lambda: len(catalog()['named_save_history']) == before + 2, 'confirmed update')
+    updated = catalog()['sessions'][target]
+    note = updated['documents'][0]
+    assert payload(note) == 'xy' and payload(note['previous_draft']) == 'x'
+    assert latest()['generation'] == updated['generation']
+    last_checkpoint = latest()['saved_at']
+    time.sleep(.3)
+    keys('Escape')
+    quit_app(app)
+    assert latest()['current_session_id'] == target and latest()['closed_at']
+    assert latest()['saved_at'] == last_checkpoint
+    print('layout_update passed', flush=True)
+
+
+def layout_trial():
+    trial = Path('trial').resolve()
+    trial.mkdir(mode=0o700)
+    for suffix in ['json', 'previous.json']:
+        p = trial / ('catalog.' + suffix)
+        p.write_text(json.dumps(dict(version=1, sessions={}, generation=1, named_save_history=[])))
+        p.chmod(0o600)
+    initial = {p: p.read_bytes() for p in trial.iterdir()}
+    settings(str(trial), 'directory', SCHEMA)
+    app = start('--new-document')
+    shot('trial-cancel')
+    keys('Escape')
+    quit_app(app)
+    assert all(p.read_bytes() == contents for p, contents in initial.items())
+    app = start('--new-document')
+    keys('Shift_L+Tab', 'Return')
+    wait_for(lambda: 'Recovery Preferences' in windows(), 'separate store preference')
+    keys('End', '2', 'Alt_L+a')
+    wait_for(lambda: len(windows()) == 3, 'confirm the fresh store')
+    time.sleep(.2)
+    keys('Shift_L+Tab', 'Return')
+    destination = Path(str(trial) + '2') / 'catalog.json'
+    wait_for(destination.exists, 'fresh version 2 trial')
+    assert json.loads(destination.read_text())['version'] == 2
+    assert all(p.read_bytes() == contents for p, contents in initial.items())
+    keys('Return')
+    quit_app(app)
+    settings("''", 'directory', SCHEMA)
+    print('layout_trial passed', flush=True)
 
 
 def crash():
@@ -769,7 +948,11 @@ if __name__ == '__main__':
         settings(['sessionsaver'])
         scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'revert_history', 'named', 'recovery', 'crash', 'failure', 'explicit',
                      'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
-        for test in sys.argv[2:] or scenarios:
+        requested = sys.argv[2:]
+        if requested[:1] == ['--layouts']:
+            scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_update', 'layout_trial']
+            requested = requested[1:]
+        for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
             subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()

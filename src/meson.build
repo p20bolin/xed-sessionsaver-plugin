@@ -10,6 +10,8 @@ pluginslibdir = join_paths(libdir, 'xed', 'plugins')
 sources = files(
     'sessionsaver.vala',
     'session.vala',
+    'layout.vala',
+    'named-dialog.vala',
     'dialogs.vala',
     'storage.vala',
     'document.vala',
@@ -35,3 +37,11 @@ libsessionsaver = library(
         vapidir,
     ]
 )
+
+# Group C exercises the new writer in the isolated GUI lab only. The normal
+# build and both installers still use libsessionsaver until resume lands.
+shared_module('sessionsaver-layout-tests', sources,
+    build_by_default: false, install: false,
+    dependencies: dependencies,
+    vala_args: ['--abi-stability', '--pkg=posix', '--define=TEST_LAYOUTS'],
+    include_directories: include_dirs)

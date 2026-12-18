@@ -13,6 +13,7 @@ namespace SessionSaverPlugin {
         public bool first;
         public bool ready;
         public bool moving;
+        public bool incompatible;
         public string? problem;
         public signal void refreshed ();
         public signal void initialized ();
@@ -44,7 +45,11 @@ namespace SessionSaverPlugin {
             if (failure != null) throw (owned) failure;
         }
         public Coordinator (Xed.App app) {
+#if TEST_LAYOUTS
+            store = new Store (settings.get_string ("directory"), 2);
+#else
             store = new Store (settings.get_string ("directory"));
+#endif
             store.retention = settings.get_int ("retain");
             uint8[] args;
             try {
@@ -70,6 +75,9 @@ namespace SessionSaverPlugin {
                         c = store.change ((data) => import_legacy (data, legacy, uris, excluded));
                 });
                 publish (c);
+            } catch (IOError.NOT_SUPPORTED e) {
+                incompatible = true;
+                problem = e.message;
             } catch (Error e) { problem = e.message; }
             ready = true;
             initialized ();
@@ -93,6 +101,39 @@ namespace SessionSaverPlugin {
             if (moving) throw new IOError.BUSY ("Recovery storage is moving.");
             moving = true;
             try {
+                if (incompatible && store.version == 2) {
+                    // A trial folder is read-only to this build. Only switch
+                    // after initializing and verifying a fresh destination.
+                    var fresh = new Store (path, 2);
+                    fresh.retention = store.retention;
+                    var old = store.path;
+                    Variant saved = settings.get_value ("sessions");
+                    string[] uris = {};
+                    if (SettingsSchemaSource.get_default ().lookup (RESTORE_SCHEMA, true) != null)
+                        uris = new Settings (RESTORE_SCHEMA).get_strv ("uris");
+                    var filters = exclusions ();
+                    filters += path;
+                    Catalog result = null;
+                    yield run (() => {
+                        if (below (path, old) || below (old, path))
+                            throw new IOError.INVALID_ARGUMENT ("Choose a separate empty directory.");
+                        private_dir (path);
+                        if (Dir.open (path).read_name () != null)
+                            throw new IOError.EXISTS ("Choose an empty directory.");
+                        fresh.change ((c) => {
+                            if (c.root.has_member ("generation")) throw new IOError.EXISTS ("Folder in use.");
+                            import_legacy (c, saved, uris, filters);
+                        });
+                        result = fresh.read ();
+                    });
+                    store = fresh;
+                    problem = null;
+                    incompatible = false;
+                    settings.set_string ("directory", path);
+                    Settings.sync ();
+                    publish (result);
+                    return;
+                }
                 var ids = new Gee.ArrayList<string> ();
                 var windows = new Gee.ArrayList<SessionSaverWindow> ();
                 foreach (var window in app.get_main_windows ()) {

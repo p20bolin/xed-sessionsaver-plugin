@@ -8,6 +8,14 @@ namespace SessionSaverPlugin {
         doc.get_bounds (out start, out end);
         return doc.get_text (start, end, true);
     }
+    // Xed 3.4.3's finish function takes the document AND the result.
+    // The generated static async binding omits the document.
+    [CCode (cname = "xed_commands_save_document_async", cheader_filename = "xed/xed-commands.h")]
+    private extern void start_save (Xed.Document d, Xed.Window window, Cancellable? cancel,
+                                    [CCode (scope = "async")] AsyncReadyCallback callback);
+    [CCode (cname = "xed_commands_save_document_finish", cheader_filename = "xed/xed-commands.h")]
+    private extern bool finish_save (Xed.Document d, AsyncResult result);
+
     internal class Tracked : Object {
         public weak SessionSaverWindow owner;
         public weak Xed.Document doc;
@@ -26,6 +34,7 @@ namespace SessionSaverPlugin {
         private uint retry_id;
         public int revision { get; private set; }
         private bool recovered;
+        public bool native_save_failed { get; private set; }
         private string? cached;
         private int cached_revision = -1;
         private string? saving;
@@ -98,6 +107,12 @@ namespace SessionSaverPlugin {
                 cached_revision = revision;
             }
             return cached;
+        }
+        public bool over_limit () {
+            if (owner.core.store.version != 2) return false;
+            int chars = doc.get_char_count ();
+            return num (meta, "source_size") > LAYOUT_LIMIT || chars > LAYOUT_LIMIT ||
+                (chars > LAYOUT_LIMIT / 4 && text ().length > LAYOUT_LIMIT);
         }
         private void loaded () {
             // A successful Revert or external reload discards the old edits.
@@ -324,8 +339,23 @@ namespace SessionSaverPlugin {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
             indicate ("unavailable");
         }
-        public async void retry (bool save = false, bool prompt = false, string? locate_uri = null) {
+        private async void save_native (bool wait) {
+            if (!wait) {
+                Xed.commands_save_document (owner.window, doc);
+                return;
+            }
+            var source = doc;
+            owner.window.set_active_tab (tab);
+            start_save (source, owner.window, null, (obj, result) => {
+                native_save_failed = !finish_save (source, result);
+                save_native.callback ();
+            });
+            yield;
+        }
+        public async void retry (bool save = false, bool prompt = false, string? locate_uri = null,
+                                 bool wait = false) {
             if (owner == null || checking) return;
+            if (wait) native_save_failed = false;
             if (str (meta, "source_uri") == "" || excluded || opted_out) {
                 if (save) {
                     // Exclusion stops recovery. It does not make a missing
@@ -343,7 +373,7 @@ namespace SessionSaverPlugin {
                             return;
                         }
                     }
-                    Xed.commands_save_document (owner.window, doc);
+                    yield save_native (wait);
                 }
                 return;
             }
@@ -374,7 +404,7 @@ namespace SessionSaverPlugin {
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
                     disk.mount.available) {
-                    if (save) Xed.commands_save_document (owner.window, doc);
+                    if (save) yield save_native (wait);
                     return;
                 }
                 string previous = str (meta, "source_status");
@@ -390,9 +420,15 @@ namespace SessionSaverPlugin {
                             {"Recreate Original…", "Save As…", "Cancel"});
                         if (answer == 0 && confirm (parent, "Create a new file at " + path + "?")) {
                             yield write_checked (d, disk, draft, true);
-                        } else if (answer == 1) owner.action ("FileSaveAs").activate ();
+                        } else if (answer == 1) {
+                            if (wait && doc.get_location () == null) yield save_native (true);
+                            else owner.action ("FileSaveAs").activate ();
+                        }
                     } else if (draft != null && ask (parent, "Source " + disk.status + "\n" + path,
-                        {"Save As…", "Cancel"}) == 0) owner.action ("FileSaveAs").activate ();
+                        {"Save As…", "Cancel"}) == 0) {
+                        if (wait && doc.get_location () == null) yield save_native (true);
+                        else owner.action ("FileSaveAs").activate ();
+                    }
                     return;
                 }
                 if (state == "conflict" && draft != null) {
