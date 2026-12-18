@@ -74,6 +74,22 @@ namespace SessionSaverPlugin {
         private Mount.Table? boot;
         private Mount.Table? live;
         private GUdev.Client? devices;
+        private static Once<string> login_home;
+
+        // HOME can point inside the login mount (e.g. an isolated test run).
+        // Only trust the exact account mount, never an arbitrary ancestor.
+        private static string account_home () {
+            for (int size = 4096; size <= 1024 * 1024; size *= 2) {
+                uint8[] buffer = new uint8[size];
+                Account.Entry entry;
+                Account.Entry* found;
+                int status = Account.lookup (Posix.getuid (), out entry, buffer, size, out found);
+                if (status == Posix.ERANGE) continue;
+                if (status == 0 && found != null && entry.pw_dir != null) return entry.pw_dir;
+                break;
+            }
+            return "";
+        }
         private Gee.HashMap<string,VolumeInfo> volumes = new Gee.HashMap<string,VolumeInfo> ();
 
         public Mounts (string fstab = "/etc/fstab", string mountinfo = "/proc/self/mountinfo") {
@@ -271,7 +287,8 @@ namespace SessionSaverPlugin {
                 }
             }
             string fs = entry.fs_type () ?? "";
-            bool system = root == "/" || root == "/home" || root == Environment.get_home_dir ();
+            bool system = root == "/" || root == "/home" || root == Environment.get_home_dir () ||
+                root == login_home.once (account_home);
             if (root == "/tmp") {
                 unowned var base_mount = live.find ("/");
                 system = base_mount != null && entry.devno () == base_mount.devno ();

@@ -57,7 +57,7 @@ namespace SessionSaverPlugin {
                 string decoded = convert ((string) data, data.length, "UTF-8", charset, null, out written);
                 if (decoded.length != written || !decoded.validate ()) { status = "unreadable"; return; }
                 bom = decoded.has_prefix ("\ufeff");
-                if (bom) decoded = decoded.substring (3);
+                if (bom && !flag (d, "bom_in_buffer")) decoded = decoded.substring (3);
                 if (decoded.contains ("\r\n")) newline = "CRLF";
                 else if (decoded.contains ("\r")) newline = "CR";
                 // GtkSourceView 4 keeps CRLF pairs in the buffer and hides only
@@ -104,6 +104,12 @@ namespace SessionSaverPlugin {
         }
         public void establish (Json.Object d, string? loaded) {
             mount.remember (d);
+            // GtkSourceView can expose the UTF-8 BOM as a buffer character.
+            // Retain the representation actually loaded for future comparisons.
+            if (bom && text != null && loaded != null && loaded == "\ufeff" + text) {
+                text = loaded;
+                d.set_boolean_member ("bom_in_buffer", true);
+            }
             d.set_string_member ("source_status", status);
             d.set_string_member ("source_device", device);
             d.set_string_member ("source_inode", inode);

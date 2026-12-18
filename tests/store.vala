@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using SessionSaverPlugin;
 
-private Snapshot make_snapshot (string wid, string name, string draft, string? id = null) {
+private Snapshot make_snapshot (string wid, string name, string draft, string? id = null, string? doc_id = null) {
     var s = session (wid, name);
     if (id != null) s.set_string_member ("session_id", id);
     var snap = new Snapshot (s);
     var d = document ("file:///tmp/test", "test");
+    if (doc_id != null) d.set_string_member ("document_id", doc_id);
     d.set_boolean_member ("modified", true);
     snap.add (d, "original", draft);
     return snap;
@@ -57,7 +58,7 @@ private void damage (string path) throws Error {
     var a = make_snapshot (wid, "", "good");
     string id = str (a.record, "session_id");
     store.commit (a, 0);
-    var b = make_snapshot (wid, "", "break", id);
+    var b = make_snapshot (wid, "", "break", id, str (docs (a.record).get_object_element (0), "document_id"));
     store.commit (b, num (a.record, "generation"));
     var d = docs (b.record).get_object_element (0);
     durable (path + "/objects/" + str (d, "draft_object"), "bad");
@@ -131,11 +132,24 @@ private void decisions (string path) throws Error {
     list.order = 3;
     assert (list.compare (a.record,b.record) == strcmp (str (a.record,"session_id"), str (b.record,"session_id")));
 }
-int main () {
+int main (string[] args) {
     try {
+        if (args.length == 3 && (args[1] == "--check-mount" || args[1] == "--check-gui")) {
+            var uri = File.new_for_path (args[2]).get_uri ();
+            if (!new Mounts ().inspect (uri, {}).available)
+                throw new IOError.NOT_SUPPORTED ("Outside recovery coverage. Check %s", args[2]);
+            // The GUI harness creates this private folder before installing
+            // the plugin. Check its ancestors using the real store policy.
+            if (args[1] == "--check-gui") private_dir (args[2]);
+            return 0;
+        }
+        if (args.length == 4 && args[1] == "--publication-test")
+            return publication_child (args[2], args[3]);
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
         transactions (folder + "/storage");
         damage (folder + "/damage");
+        draft_tests (folder + "/drafts");
+        publication_tests (folder + "/publication");
         decisions (folder);
         mounts (folder);
         stdout.printf ("Recovery tests passed\n");

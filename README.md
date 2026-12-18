@@ -8,6 +8,8 @@ Read the [user guide and test report](docs/recovery.md) and the [implementation 
 
 ## Build and test
 
+**Use an isolated recovery store for Group B.** Run the test commands below with the installed plugin left unchanged. This build adds optional draft history to the trial version 1 catalog. Older builds can remove those objects during cleanup or omit them from a move. Keep daily work on the existing installation until the coordinated version 2 rollout described in the [plan](docs/keepUnsavedChgsPlan.md#9-phases-and-tasks).
+
 Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. The bundled Xed bindings target the GTK 3 plugin API.
 
 ```sh
@@ -18,6 +20,10 @@ meson test -C build --print-errorlogs
 ```
 
 The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
+
+Before launching Xed the suite checks both mount coverage and the recovery folder's privacy rules. A login-mounted home works even with the isolated `HOME`. For a checkout under `/tmp`, put it inside a private directory you own (mode `0700`). A group-writable directory above the test folder can otherwise block recovery. The check names the failing directory.
+
+For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
 
 ## Per-user installation
 

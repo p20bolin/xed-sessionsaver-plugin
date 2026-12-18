@@ -72,6 +72,7 @@ namespace SessionSaverPlugin {
         return text;
     }
     internal delegate void Change (Catalog c) throws Error;
+    private delegate bool Transaction (Catalog c) throws Error;
     internal class Store : Object {
         public string path;
         public int retention = 20;
@@ -123,6 +124,13 @@ namespace SessionSaverPlugin {
                     if (d == null || !Uuid.string_is_valid (str (d, "document_id")) ||
                         (flag (d, "modified") && str (d, "draft_object") == ""))
                         throw new IOError.INVALID_DATA ("Invalid recovery document.");
+                    if (d.has_member ("previous_draft")) {
+                        var node_before = d.get_member ("previous_draft");
+                        if (node_before.get_node_type () != Json.NodeType.OBJECT ||
+                            !same_series (d, node_before.get_object ()) ||
+                            node_before.get_object ().has_member ("previous_draft"))
+                            throw new IOError.INVALID_DATA ("Invalid draft history.");
+                    }
                 }
             }
             int64 seq = 0;
@@ -154,9 +162,15 @@ namespace SessionSaverPlugin {
             var guard = writer ();
             return latest ();
         }
+        protected virtual void publish_file (string file, string data) throws Error {
+            durable (file, data);
+        }
         // Keep the lock through publication. GLib stages each file alongside its
         // destination and syncs both the replacement and its containing directory.
         public Catalog change (Change edit) throws Error {
+            return publish ((c) => { edit (c); return true; });
+        }
+        private Catalog publish (Transaction edit) throws Error {
             var guard = writer ();
             var c = latest ();
             bool rotate = !c.fallback && regular (current);
@@ -169,10 +183,10 @@ namespace SessionSaverPlugin {
                     foreach (var id in references (c).keys) expired.unset (id);
                 } catch (Error e) { expired = null; }
             }
-            edit (c);
+            if (!edit (c)) return c;
             c.root.set_int_member ("generation", num (c.root, "generation") + 1);
-            if (rotate) durable (previous, read_private (current));
-            durable (current, serialize (c));
+            if (rotate) publish_file (previous, read_private (current));
+            publish_file (current, serialize (c));
             if (expired != null && !expired.is_empty) {
                 var keep = references (c);
                 foreach (var id in expired.keys) {
@@ -184,16 +198,21 @@ namespace SessionSaverPlugin {
             }
             return c;
         }
+        private void include_objects (Gee.Map<string,string> refs, Json.Object d) {
+            foreach (var kind in new string[] {"base","draft"}) {
+                string ref_id = str (d, kind + "_object");
+                if (ref_id != "") refs[ref_id] = str (d, kind + "_sha256");
+            }
+        }
         private Gee.Map<string,string> references (Catalog c) {
             var refs = new Gee.HashMap<string,string> ();
             foreach (var id in c.sessions.get_members ()) {
                 var a = docs (c.lookup (id));
                 for (uint i = 0; i < a.get_length (); i++) {
                     var d = a.get_object_element (i);
-                    foreach (var kind in new string[] {"base","draft"}) {
-                        string ref_id = str (d, kind + "_object");
-                        if (ref_id != "") refs[ref_id] = str (d, kind + "_sha256");
-                    }
+                    include_objects (refs, d);
+                    if (d.has_member ("previous_draft"))
+                        include_objects (refs, d.get_object_member ("previous_draft"));
                 }
             }
             return refs;
@@ -209,30 +228,105 @@ namespace SessionSaverPlugin {
             if (id == "") return null;
             return fetch (id, str (d, kind + "_sha256"));
         }
+        // Document IDs survive reordering. Saves and explicit reloads start
+        // a new series even if another edit precedes the next checkpoint.
+        private static bool same_series (Json.Object d, Json.Object old) {
+            return flag (d, "modified") && flag (old, "modified") &&
+                str (old, "draft_object") != "" &&
+                str (old, "document_id") == str (d, "document_id") &&
+                str (old, "source_uri") == str (d, "source_uri") &&
+                str (old, "draft_epoch") == str (d, "draft_epoch");
+        }
+        private static Gee.Map<string,Json.Object> by_document (Json.Object? s) {
+            var index = new Gee.HashMap<string,Json.Object> ();
+            if (s != null) {
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = docs (s).get_object_element (i);
+                    index[str (d, "document_id")] = d;
+                }
+            }
+            return index;
+        }
+        private static Json.Object previous_version (Json.Object old, Json.Object session_record) {
+            var prior = duplicate (old);
+            prior.remove_member ("previous_draft");
+            prior.set_int_member ("saved_generation", num (session_record, "generation"));
+            prior.set_int_member ("saved_at", num (session_record, "saved_at"));
+            return prior;
+        }
+        private void remember_draft (Json.Object d, Json.Object? old, Json.Object session_record) {
+            if (old == null || !same_series (d, old)) return;
+            Json.Object? prior = old.has_member ("previous_draft") ? old.get_object_member ("previous_draft") : null;
+            if (str (d, "draft_sha256") != str (old, "draft_sha256")) {
+                // Never let an already damaged revision displace a good pair.
+                try {
+                    payload (old, "base");
+                    payload (old, "draft");
+                    prior = previous_version (old, session_record);
+                } catch (Error e) { /* Retain the older distinct pair if present. */ }
+            }
+            if (prior != null && str (d, "draft_sha256") != str (prior, "draft_sha256"))
+                d.set_object_member ("previous_draft", prior);
+        }
+        private void load_pair (Snapshot snap, Json.Object d) throws Error {
+            // Validate both objects before adding either to the working copy.
+            string? original = payload (d, "base");
+            string? draft = payload (d, "draft");
+            var copy = duplicate (d);
+            copy.remove_member ("previous_draft");
+            copy.remove_member ("saved_generation");
+            copy.remove_member ("saved_at");
+            snap.add (copy, original, draft);
+        }
+        // An older v1 store may still have this document in the preceding
+        // manifest. Never roll unrelated documents back to that manifest.
+        private Json.Object? previous_pair (Json.Object s, Json.Object d, bool using_previous) {
+            if (d.has_member ("previous_draft")) return d.get_object_member ("previous_draft");
+            if (using_previous) return null;
+            try {
+                var prior = parse (previous).lookup (str (s, "session_id"));
+                if (prior == null || num (prior, "generation") >= num (s, "generation")) return null;
+                var saved = by_document (prior)[str (d, "document_id")];
+                if (saved == null || !same_series (d, saved)) return null;
+                return previous_version (saved, prior);
+            } catch (Error e) { return null; }
+        }
         public Snapshot restore (string id, out bool damaged) throws Error {
             var guard = writer ();
             var c = latest ();
-            damaged = c.fallback;
-            for (int attempt = 0; attempt < 2; attempt++) {
-                var s = c.lookup (id);
-                if (s == null) throw new IOError.NOT_FOUND ("Session is missing or has no usable previous generation.");
-                var snap = new Snapshot (s);
+            var s = c.lookup (id);
+            if (s == null) throw new IOError.NOT_FOUND ("Session is missing.");
+            var record = duplicate (s);
+            record.set_array_member ("documents", new Json.Array ());
+            var snap = new Snapshot (record);
+            if (c.fallback) snap.recovery_notes.add ("Using the previous catalog.");
+            for (uint i = 0; i < docs (s).get_length (); i++) {
+                var d = docs (s).get_object_element (i);
                 try {
-                    for (uint i = 0; i < docs (s).get_length (); i++) {
-                        var d = docs (s).get_object_element (i);
-                        foreach (var kind in new string[] {"base","draft"}) {
-                            var text = payload (d, kind);
-                            if (text != null) snap.payloads[str (d, "document_id") + kind] = text;
+                    load_pair (snap, d);
+                    continue;
+                } catch (Error e) { /* Try this document's matching base and draft. */ }
+                string label = str (d, "display_name");
+                var prior = previous_pair (s, d, c.fallback);
+                if (prior != null) {
+                    try {
+                        load_pair (snap, prior);
+                        string version = "generation " + num (prior, "saved_generation").to_string ();
+                        int64 saved_at = num (prior, "saved_at");
+                        if (saved_at > 0) {
+                            var local = new DateTime.from_unix_local (saved_at / 1000000);
+                            if (local != null) version = local.format ("%Y-%m-%d %H:%M:%S %Z") + ", " + version;
                         }
-                    }
-                    return snap;
-                } catch (Error e) {
-                    if (damaged) throw e;
-                    damaged = true;
-                    c = parse (previous);
+                        snap.recovery_notes.add ("%s — recovered the previous draft (%s).".printf (label, version));
+                        continue;
+                    } catch (Error e) { /* Leave both versions in the original session. */ }
                 }
+                snap.recovery_notes.add (label + " — no verified draft available. Skipped this tab.");
             }
-            throw new IOError.INVALID_DATA ("No valid snapshot.");
+            damaged = !snap.recovery_notes.is_empty;
+            if (damaged && docs (record).get_length () == 0)
+                throw new IOError.INVALID_DATA ("Damaged recovery data. " + string.joinv ("\n", snap.recovery_notes.to_array ()));
+            return snap;
         }
         private void trim (Catalog c, string active) throws Error {
             var clean = new Gee.ArrayList<Json.Object> ();
@@ -247,9 +341,32 @@ namespace SessionSaverPlugin {
             clean.sort ((a,b) => by_time (num (b, "saved_at"), num (a, "saved_at")));
             for (int i = retention; i < clean.size; i++) c.drop (str (clean[i], "session_id"));
         }
-        public Catalog commit (Snapshot snap, int64 expected) throws Error {
-            return change ((c) => {
+        // Ignore publication bookkeeping. View state joins the next actual
+        // change, or can by itself justify the final write on orderly exit.
+        private static Json.Object comparable (Json.Object s, bool include_view) {
+            var copy = duplicate (s);
+            foreach (string key in new string[] {"created", "saved_at", "generation"})
+                copy.remove_member (key);
+            if (!include_view) {
+                copy.remove_member ("active_document_id");
+                var tabs = new Json.Array ();
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = duplicate (docs (s).get_object_element (i));
+                    d.remove_member ("cursor_offset");
+                    d.remove_member ("selection_bound");
+                    tabs.add_object_element (d);
+                }
+                copy.set_array_member ("documents", tabs);
+            }
+            return copy;
+        }
+        public Catalog commit (Snapshot snap, int64 expected, bool final_view = false) throws Error {
+            return publish ((c) => {
                 var s = snap.record;
+                var before = c.lookup (str (s, "session_id"));
+                if ((before == null ? 0 : num (before, "generation")) != expected)
+                    throw new IOError.BUSY ("Session changed. Refresh and confirm again.");
+                var prior = by_document (before);
                 var index = new Gee.HashMap<string,string> ();
                 var refs = references (c);
                 foreach (var key in refs.keys) index[refs[key]] = key;
@@ -265,13 +382,23 @@ namespace SessionSaverPlugin {
                         }
                         if (obj == null) {
                             obj = uuid ();
-                            durable (objects + "/" + obj, text);
+                            publish_file (objects + "/" + obj, text);
                             fetch (obj, hash);
                             index[hash] = obj;
                         }
                         d.set_string_member (kind + "_object", obj);
                         d.set_string_member (kind + "_sha256", hash);
                     }
+                    d.remove_member ("previous_draft");
+                    // Named sourced snapshots remain in the trial v1 format
+                    // until the coordinated v2 switch. Never add history to them.
+                    if (before != null && (!named (s) || str (d, "source_uri") == ""))
+                        remember_draft (d, prior[str (d, "document_id")], before);
+                }
+                if (!named (s) && !c.fallback && before != null &&
+                    comparable (s, final_view).equal (comparable (before, final_view))) {
+                    snap.record = before;
+                    return false;
                 }
                 c.put (s, expected);
                 if (!named (s)) {
@@ -279,6 +406,7 @@ namespace SessionSaverPlugin {
                     if (docs (s).get_length () == 0) c.drop (id);
                     trim (c, id);
                 }
+                return true;
             });
         }
         public Catalog manage (Json.Object entry, string? name, string? preserve_for = null) throws Error {
@@ -288,12 +416,17 @@ namespace SessionSaverPlugin {
                 if (s == null || num (s, "generation") != num (entry, "generation"))
                     throw new IOError.BUSY ("Session changed. Refresh the list.");
                 if (preserve_for != null) {
+                    var copy = duplicate (s);
+                    var tabs = new Json.Array ();
                     for (uint i = 0; i < docs (s).get_length (); i++) {
                         var d = docs (s).get_object_element (i);
                         payload (d, "base");
                         payload (d, "draft");
+                        var tab = duplicate (d);
+                        if (str (tab, "source_uri") != "") tab.remove_member ("previous_draft");
+                        tabs.add_object_element (tab);
                     }
-                    var copy = duplicate (s);
+                    copy.set_array_member ("documents", tabs);
                     copy.set_string_member ("type", "named");
                     copy.set_string_member ("window_id", preserve_for);
                     copy.set_string_member ("session_id", uuid ());
@@ -313,7 +446,10 @@ namespace SessionSaverPlugin {
         }
         public int64 usage (bool clean) throws Error {
             var guard = writer ();
-            var refs = references (latest ());
+            var c = latest ();
+            if (clean && c.fallback)
+                throw new IOError.INVALID_DATA ("Repair the damaged catalog before cleaning unused objects.");
+            var refs = references (c);
             if (regular (previous)) refs.set_all (references (parse (previous)));
             var dir = Dir.open (objects);
             string? id;

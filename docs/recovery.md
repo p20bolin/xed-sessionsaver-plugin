@@ -2,6 +2,8 @@
 
 This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
 
+**Group B trial builds are for isolated stores.** The GUI test harness provides one. Earlier version 1 builds can discard history during cleanup or omit it during a move. Keep this build away from the installed recovery folder and leave the installed plugin unchanged until the planned version 2 rollout.
+
 ## First run
 
 Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
@@ -31,6 +33,8 @@ Opening an explicit file, starting Xed with options, receiving standard input, c
 
 If saving recovery data fails, the window stays open. **Retry** attempts another checkpoint. **Save Normally** delegates closing to Xed. **Cancel** leaves the documents open. If Xed is busy loading, saving or displaying a file error, finish that operation before trying again.
 
+Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
+
 ## Named snapshots and automatic recovery
 
 **Save Session As…** (Ctrl+Alt+S) creates a named snapshot. **Update Named Session…** offers the latest surviving save from this window. The manager's **Update…** button targets the selected named session. Replacements require explicit confirmation. Each successful save appends a sequenced event. Opening or renaming a session and automatic checkpoints leave that order unchanged. Deleting a name removes its associations and reveals the previous surviving save.
@@ -40,6 +44,16 @@ If saving recovery data fails, the window stays open. **Retry** attempts another
 **Open** protects existing work by using a new window when needed. **Append** opens an independent copy in the current window. A live window holds a lease on its automatic session. Use **Preserve As…** to keep a named copy and **Delete** to remove a closed set or named session. The default limit of 20 closed clean windows excludes named snapshots and unresolved or modified recovery sets.
 
 Named snapshots keep full text for unsaved work. Clean file entries reopen the current disk version. A named session is therefore unsuitable as a backup of a whole project.
+
+If an automatic checkpoint starts while you enter or confirm a session name, Xed waits briefly for it to finish. If recovery remains busy, a message tells you the session was not saved. Retry when the window is ready.
+
+### Recovering an earlier draft
+
+Each automatic session keeps the preceding distinct draft for each modified tab, together with its own editing base, encoding and source identity. Named sessions keep this fallback for untitled tabs. The trial's existing named snapshots of sourced files retain their current behavior until Groups C and D change the format.
+
+A successful save, **File → Revert** or reload from disk starts a new draft history. Even if you type immediately, the next successful checkpoint retires the old edits from active recovery. A checkpoint that records a clean file or a discarded tab also retires its automatic history.
+
+If the newest draft or base fails verification, Xed names the affected tab and shows the recovered snapshot’s local date, time and generation. Older records may have only a generation number. Xed opens a copy, preserving the newest verified contents of the other tabs. Check the older text before saving. If neither version verifies, Xed reports the affected tab and leaves it out of the copy. The original recovery set stays in the manager. If no tab can be recovered, the operation stops with an error.
 
 ## Missing files and independent edits
 
@@ -73,7 +87,7 @@ The current and previous manifests are `catalog.json` and `catalog.previous.json
 - **No recovery menu** — Check that the descriptor, module and compiled schema were installed for the same user and restart Xed. Disable the original Restore Tabs plugin.
 - **No automatic restore** — Check the resume preference, launch without arguments and inspect the manager for active leases or saved sets. A window containing only untouched blank tabs creates no recovery set.
 - **Write failure** — Keep Xed open. Check free space, ownership, permissions and symlinks. Save important drafts separately before attempting repairs.
-- **Damaged data** — The plugin tries the previous generation and reports the fallback. Before further changes, copy the complete store with Xed closed or take a filesystem snapshot. Do not run cleanup while diagnosing corruption.
+- **Damaged data** — An unreadable catalog falls back to the previous valid catalog. Individual damaged objects use the affected tab’s earlier draft. Before further changes, copy the complete store with Xed closed or take a filesystem snapshot. Do not run cleanup while diagnosing corruption.
 - **Session changed** — Reopen the manager and review the latest snapshot before confirming an update, or save under another name.
 - **Rollback** — Save working drafts to ordinary files, disable the plugin and close Xed. Move `libsessionsaver.so` and `sessionsaver.plugin` out of `$XDG_DATA_HOME/xed/plugins/`. Move only `com.github.tudo75.xed-sessionsaver-plugin.gschema.xml` out of `$XDG_DATA_HOME/glib-2.0/schemas/` and recompile that directory with `glib-compile-schemas --strict`. The default data home is `~/.local/share`. Restore any earlier plugin and schema backups. Retain the private recovery directory until you have verified all needed drafts. Legacy plugins cannot read the new snapshots.
 
@@ -82,6 +96,21 @@ The current and previous manifests are `catalog.json` and `catalog.previous.json
 `meson test -C build --print-errorlogs` uses private fstab, mountinfo and sysfs fixtures and simulated block-device metadata. It covers missing tables, repeated path separators, missing and substituted volumes, unstable device and inode numbers, nested mounts, exclusions, mapped USB and internal disks, NTFS and stacked filesystems with and without UUIDs. No administrator privileges or changes to real mounts are required.
 
 `/usr/bin/python3 tests/gui.py mount_loss save_as` exercises Save, Save As, restart, conflict detection and normal overwriting of another file. The test changes only an isolated recovery catalog to simulate a missing mount. Physical hot-unplug and desktop logout still require separate testing.
+
+## Group B verification on 2026-12-18
+
+The Meson tests interrupt child processes after an object write and after the previous catalog is published. A separate process tries to clean unused objects during a commit. Tests check that saved drafts and their bases survive unrelated edits, automatic and manual cleanup, and a verified store move. They also inject a no-space error during catalog publication. The GUI test denies object writes and exercises Cancel and Retry. These tests do not fill a physical disk.
+
+The isolated GUI suite ran from an eCryptfs login mount with Xed 3.4.3. The `named_busy` regression holds the writer lock until the name dialog closes. The `view_state` case checks two Unicode scratchpads, a UTF-8 file with a byte order mark and CRLF, tab order, active selection, zero cursor-only writes and an unchanged original. The `fallback` case damages one draft and verifies that the other tab stays current.
+
+The optional `/usr/bin/python3 tests/gui.py checkpoint_benchmark` measured five edits per size with one second of idle time. Publication runs from the keystroke to observing a new catalog generation. The tab-switch measurement runs from the shortcut near the timer deadline to the new window title on the private display.
+
+| File size | Median publication including idle delay | Median tab switch |
+|---|---:|---:|
+| 4 KiB | 1,020.2 ms | 4.0 ms |
+| 1 MiB | 1,054.9 ms | 6.5 ms |
+
+Both runs recorded zero catalog changes during subsequent cursor-only activity. These are local observations and include GTK scheduling and test polling.
 
 ## Baseline verification on 2026-12-17
 
