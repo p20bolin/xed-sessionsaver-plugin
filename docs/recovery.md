@@ -24,6 +24,10 @@ The staged writer records reference-only tabs. Group D will reopen them from nam
 
 The Group C GUI cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 
+The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
+
+With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate intermittent GTK action-group assertion during shutdown still fails the suite. It occurred in both `view_state` and `fallback` and needs investigation in Group E.
+
 ## Version 1 trial first run
 
 Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
@@ -134,7 +138,7 @@ Both runs recorded zero catalog changes during subsequent cursor-only activity. 
 
 ## Baseline verification on 2026-12-17
 
-The local branch starts at SessionSaver `592fd8692d9068739d6af2fdce9b3502c2bf8dcf`. The reference Restore Tabs checkout was `b5c22e47e3b4213c80b8b7365eff7a04a389a264`. Tests ran against the installed Xed 3.4.3. The local 3.9.5 checkout at `ca4a07a918e5835706d7c13d63f602fb6a15e335` retained the relevant APIs and action IDs in a source comparison. Its runtime remains untested.
+The local branch starts at SessionSaver `592fd8692d9068739d6af2fdce9b3502c2bf8dcf`. The reference Restore Tabs checkout was `b5c22e47e3b4213c80b8b7365eff7a04a389a264`. Baseline tests ran against the installed Xed 3.4.3. The Xed 3.9.5 checkout at `ca4a07a918e5835706d7c13d63f602fb6a15e335` retained the relevant APIs and action IDs in a source comparison. Group C added runtime checks.
 
 The Meson test exercises catalog transactions, competing leases, stale updates, named history, classification, stable sorting, object reuse, corruption fallback, migration, symlink rejection, merge export, source decisions and legacy import. The isolated GUI tests drive the installed editor with XTest. They cover both quit paths, separate windows, named snapshot opening, Ctrl+N, Ctrl+W, crash recovery, failed writes, same-size conflicts, source reappearance, reassociation, recreation, Save As, encoding, exclusions and plugin reactivation.
 

@@ -30,6 +30,8 @@ The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib
 
 The Meson storage tests use simulated mount tables and can run with a tmpfs `/tmp`. The GUI suite checks real mount coverage and the recovery folder's privacy rules before launching Xed. Use a private checkout on a covered disk, such as a login-mounted home. A checkout under `/tmp` works when it shares the root filesystem and the checkout is inside a directory you own (mode `0700`). A separate tmpfs or a group-writable directory above the test folder can block GUI recovery. The check names the failing directory.
 
+The GUI harness waits for a new active Xed window before typing. Xed 3.9.5 can log a search bar assertion once per window, even with all plugins disabled. The suite accepts that exact diagnostic only after checking the counts per process and reproducing it in an isolated plugin-free run. Compare `events.log` and `xed-control.log` in the test folder. Extra assertions, other critical messages and Pango warnings still fail the run.
+
 For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
 
 ## Per-user installation after the combined rollout

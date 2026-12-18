@@ -236,7 +236,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Xed 3.9.5 was compared by source only. Runtime compatibility there remains unverified.
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#group-c-named-layout-trial).
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 

@@ -1,9 +1,11 @@
 """Run the installed Xed with isolated data, settings, D-Bus and X server."""
+from collections import Counter
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import subprocess
@@ -72,13 +74,15 @@ def send_key(spec):
     screen.sync()
 
 
-def windows():
+def client_ids():
     prop = screen.screen().root.get_full_property(screen.intern_atom('_NET_CLIENT_LIST'),
                                                   X.AnyPropertyType)
-    if prop is None:
-        return []
+    return [] if prop is None else prop.value
+
+
+def windows():
     names = []
-    for wid in prop.value:
+    for wid in client_ids():
         try:
             names.append(screen.create_resource_object('window', wid).get_wm_name() or '')
         except error.BadWindow:
@@ -93,10 +97,56 @@ def shot(name):
     Image.frombytes('RGB', (1100, 800), image.data, 'raw', 'BGRX').save(name + '.png')
 
 
-def start(*files):
-    proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+def xed_clients():
+    pid = screen.intern_atom('_NET_WM_PID')
+    for wid in client_ids():
+        window = screen.create_resource_object('window', wid)
+        try:
+            owner = window.get_full_property(pid, X.AnyPropertyType)
+            if (owner is not None and owner.value and 'xed' in (window.get_wm_class() or ()) and
+                    window.get_attributes().map_state == X.IsViewable):
+                yield wid, owner.value[0], window.get_wm_name()
+        except error.BadWindow:
+            pass
+
+
+def existing_xed():
+    # X11 can recycle the same window ID immediately after a crash.
+    return {(wid, pid) for wid, pid, _ in xed_clients()}
+
+
+def wait_for_xed(previous):
+    # A secondary CLI can hand the window to a running Xed and exit.
+    # Watch the actual focused client, including a startup recovery dialog.
+    root = screen.screen().root
+    active = screen.intern_atom('_NET_ACTIVE_WINDOW')
+    last = None
+    since = time.monotonic()
+
+    def ready():
+        nonlocal last, since
+        current = None
+        prop = root.get_full_property(active, X.AnyPropertyType)
+        if prop is not None and prop.value:
+            for wid, pid, title in xed_clients():
+                if wid == prop.value[0] and (wid, pid) not in previous:
+                    current = wid, pid, title
+                    break
+        if current != last:
+            last, since = current, time.monotonic()
+        # Let asynchronous file loads and focus changes settle after mapping.
+        return current is not None and time.monotonic() - since >= .45
+
+    wait_for(ready, 'a new active Xed window', timeout=10)
+    window_counts[last[1]] += 1
+
+
+def start(*files, output=None):
+    previous = existing_xed()
+    stream = log if output is None else output
+    proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
     running.append(proc)
-    time.sleep(1.7 if len(running) == 1 else .95)
+    wait_for_xed(previous)
     return proc
 
 
@@ -128,6 +178,38 @@ def quit_app(app, command='Control_L+q'):
     keys(command)
     assert app.wait(5) == 0
     time.sleep(.2)
+
+
+# Xed 3.9.5 clears search highlighting before assigning the search bar's
+# window. Check this exact diagnostic against a plugin-free control (#9).
+SEARCHBAR = re.compile(
+    r"\*\* \(xed:(\d+)\): CRITICAL \*\*: \d\d:\d\d:\d\d\.\d+: "
+    r"xed_window_get_documents: assertion 'XED_IS_WINDOW \(window\)' failed")
+
+
+def diagnostics(path):
+    found = Counter()
+    for line in path.read_text().splitlines():
+        if 'CRITICAL' in line or 'Pango-WARNING' in line:
+            match = SEARCHBAR.fullmatch(line)
+            assert match, f'Unexpected diagnostic in {path}: {line}'
+            found[int(match[1])] += 1
+    return found
+
+
+def check_events():
+    found = diagnostics(Path('events.log'))
+    if not found:
+        return
+    assert found == window_counts, f'Unexpected Xed assertions {found} for windows {window_counts}'
+    settings([])
+    control = Path('xed-control.log')
+    with control.open('w') as output:
+        app = start('--new-document', output=output)
+        quit_app(app)
+    assert diagnostics(control) == Counter({app.pid: 1}), 'Xed assertion absent or different without plugins'
+    print(f'Confirmed Xed search bar assertion without plugins, once per window ({sum(found.values())} in events.log)',
+          flush=True)
 
 
 def smoke():
@@ -330,7 +412,9 @@ def layouts():
     before = catalog()
     keys('Escape')
     assert catalog() == before
-    keys('Control_L+Alt_L+s', 'a', 'Alt_L+y')
+    keys('Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'reopened layout prompt')
+    keys('a', 'Alt_L+y')
     wait_for(lambda: len(catalog()['named_save_history']) == 1, 'save layout without files')
     app.kill()
     app.wait(timeout=5)
@@ -858,17 +942,21 @@ def exclude():
 
 def manager():
     app = start('--new-document')
-    keys('m','Control_L+Alt_L+s','a','Return')
-    time.sleep(.35)
+    keys('m','Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'manager test name dialog')
+    before = len(catalog()['named_save_history'])
+    keys('a', 'Return')
+    wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'manager test named save')
     keys('n','Control_L+Alt_L+m')
-    time.sleep(.4)
+    wait_for(lambda: 'Manage Sessions' in windows(), 'session manager')
     # Set the focus to the list, then open the first named session.
     for _ in range(6):
         keys('Tab')
     keys('Home','Down')
     shot('selected')
+    previous = existing_xed()
     keys('Return')
-    time.sleep(1)
+    wait_for_xed(previous)
     shot('opened')
     assert len(windows()) == 2
     keys('z','Control_L+q')
@@ -974,8 +1062,7 @@ def benchmark():
     import statistics
     def mapped():
         return any(screen.create_resource_object('window', wid).get_attributes().map_state == X.IsViewable
-                   for wid in screen.screen().root.get_full_property(
-                       screen.intern_atom('_NET_CLIENT_LIST'), X.AnyPropertyType).value)
+                   for wid in client_ids())
 
     baseline = ['modelines', 'filebrowser', 'sort', 'taglist', 'docinfo', 'joinlines',
                 'open-uri-context-menu','time', 'textsize', 'spell']
@@ -992,6 +1079,7 @@ def benchmark():
                 assert time.monotonic() - started < 4
                 time.sleep(.003)
             elapsed = (time.monotonic()-started)*1000
+            window_counts[app.pid] += 1
             time.sleep(.55)
             pss = next(int(line.split()[1]) for line in Path(f'/proc/{app.pid}/smaps_rollup').read_text().splitlines()
                        if line.startswith('Pss:'))
@@ -1023,6 +1111,7 @@ if __name__ == '__main__':
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     log = Path('events.log').open('w')
     running = []
+    window_counts = Counter()
     wm = subprocess.Popen(['metacity', '--no-composite'], stdout=log, stderr=log)
     screen = display.Display()
     time.sleep(.5)
@@ -1039,8 +1128,7 @@ if __name__ == '__main__':
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
             subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()
-        warnings = Path('events.log').read_text()
-        assert 'CRITICAL' not in warnings and 'Pango-WARNING' not in warnings
+        check_events()
         print('All requested GUI tests passed', flush=True)
     except Exception:
         shot('failure')
