@@ -2,9 +2,33 @@
 
 This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
 
-**Group B trial builds are for isolated stores.** The GUI test harness provides one. Earlier version 1 builds can discard history during cleanup or omit it during a move. Keep this build away from the installed recovery folder and leave the installed plugin unchanged until the planned version 2 rollout.
+**Test Group C only in the isolated GUI harness.** The normal build and the version 1 instructions below retain the trial behavior. Earlier version 1 builds can discard history during cleanup or omit it during a move. Leave the installed plugin and recovery folder unchanged until Groups C and D ship together.
 
-## First run
+## Group C named layout trial
+
+The [additional test build](../README.md#build-and-test) exercises the version 2 writer. Use a fresh folder. If Xed encounters a version 1 trial, cancel or select a different empty private directory. Both catalogs and all existing drafts stay in the original folder. There is no automatic conversion.
+
+**Save Session As…** keeps ordered file locations, the active tab, view positions for covered files and eligible untitled drafts. A file with a missing original still counts as a file. Its edits and editing base belong to the window’s automatic recovery set. Group D will add routing from a name to that pending work. During the Group C trial inspect the automatic set directly.
+
+| Choice | Effect |
+|---|---|
+| Save Session Only | Leave the originals untouched. With recovery on, publish the layout, covered edits, association and history together. With recovery off, save a layout and eligible scratchpads only after clearing all unsaved file edits. |
+| Save Files and Session | Save modified files through Xed, including uncovered files, then capture the layout. An unfinished save stops the layout update. Files already saved remain on disk even if the layout fails. |
+| Cancel | Leave the layout and save history alone. Ordinary timed checkpoints continue. |
+
+**Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** USB drives, network shares, vaults and files over the trial’s 10 MiB limit can leave a location in a name. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. Earlier snapshots can still contain it. Existing-record cleanup and configurable size limits are scheduled for Group I.
+
+The staged writer records reference-only tabs. Group D will reopen them from named layouts and show unavailable files inline. A reference alone does not put a layout in **Unresolved / Error**. During this trial a clean file over the size limit is absent from automatic resume, even on a covered disk.
+
+**Update Named Session…** asks before replacing the current layout. A window can open one name and save under another. The current name changes on open or successful save. The last named save is historical. Deleting the current name preserves its working drafts and makes the next update offer Save Session As. If a name is already taken, Save Session As lets you edit it and retry. To choose a replacement explicitly, select it in the manager and use **Update…**. To save a layout from an automatic set, open it first.
+
+The Group C GUI cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
+
+The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
+
+With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate intermittent GTK action-group assertion during shutdown still fails the suite. It occurred in both `view_state` and `fallback` and needs investigation in Group E.
+
+## Version 1 trial first run
 
 Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
 
@@ -114,7 +138,7 @@ Both runs recorded zero catalog changes during subsequent cursor-only activity. 
 
 ## Baseline verification on 2026-12-17
 
-The local branch starts at SessionSaver `592fd8692d9068739d6af2fdce9b3502c2bf8dcf`. The reference Restore Tabs checkout was `b5c22e47e3b4213c80b8b7365eff7a04a389a264`. Tests ran against the installed Xed 3.4.3. The local 3.9.5 checkout at `ca4a07a918e5835706d7c13d63f602fb6a15e335` retained the relevant APIs and action IDs in a source comparison. Its runtime remains untested.
+The local branch starts at SessionSaver `592fd8692d9068739d6af2fdce9b3502c2bf8dcf`. The reference Restore Tabs checkout was `b5c22e47e3b4213c80b8b7365eff7a04a389a264`. Baseline tests ran against the installed Xed 3.4.3. The Xed 3.9.5 checkout at `ca4a07a918e5835706d7c13d63f602fb6a15e335` retained the relevant APIs and action IDs in a source comparison. Group C added runtime checks.
 
 The Meson test exercises catalog transactions, competing leases, stale updates, named history, classification, stable sorting, object reuse, corruption fallback, migration, symlink rejection, merge export, source decisions and legacy import. The isolated GUI tests drive the installed editor with XTest. They cover both quit paths, separate windows, named snapshot opening, Ctrl+N, Ctrl+W, crash recovery, failed writes, same-size conflicts, source reappearance, reassociation, recreation, Save As, encoding, exclusions and plugin reactivation.
 

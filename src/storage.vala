@@ -8,7 +8,10 @@ namespace SessionSaverPlugin {
 
     internal class Lease : Object {
         private int fd = -1;
+        private string file;
+        public bool owns (string path) { return fd >= 0 && file == path; }
         public Lease (string path, bool wait = false) throws Error {
+            file = path;
             fd = Posix.open (path, Posix.O_RDWR | Posix.O_CREAT | Posix.O_NOFOLLOW | Posix.O_CLOEXEC, 0600);
             Posix.Stat st;
             if (fd < 0) throw new IOError.FAILED ("Cannot open recovery lock.");
@@ -72,14 +75,17 @@ namespace SessionSaverPlugin {
         return text;
     }
     internal delegate void Change (Catalog c) throws Error;
+    internal delegate void Verify () throws Error;
     private delegate bool Transaction (Catalog c) throws Error;
     internal class Store : Object {
         public string path;
+        public int version { get; private set; }
         public int retention = 20;
         private string current;
         private string previous;
         private string objects;
-        public Store (string dir = "") {
+        public Store (string dir = "", int version = 1) {
+            this.version = version;
             path = dir == "" ? default_path () : dir;
             current = path + "/catalog.json";
             previous = path + "/catalog.previous.json";
@@ -108,7 +114,9 @@ namespace SessionSaverPlugin {
                 if (digest (encode (c.root)) != checksum)
                     throw new IOError.INVALID_DATA ("Recovery catalog checksum mismatch.");
             }
-            if (num (c.root, "version") != 1) throw new IOError.NOT_SUPPORTED ("Unsupported recovery format.");
+            if (num (c.root, "version") != version)
+                throw new IOError.NOT_SUPPORTED ("Recovery folder uses version %lld. This build requires version %d. Choose a separate empty folder.".printf (
+                    num (c.root, "version"), version));
             if (!c.root.has_member ("sessions") || !c.root.has_member ("named_save_history") ||
                 !c.root.has_member ("generation")) throw new IOError.INVALID_DATA ("Incomplete catalog.");
             c.sessions = c.root.get_object_member ("sessions");
@@ -119,6 +127,7 @@ namespace SessionSaverPlugin {
                 if (!Uuid.string_is_valid (id) || s == null || str (s, "session_id") != id ||
                     !s.has_member ("documents") || docs (s) == null)
                     throw new IOError.INVALID_DATA ("Invalid session.");
+                if (version == 2 && named (s)) validate_layout (s);
                 for (uint i = 0; i < docs (s).get_length (); i++) {
                     var d = docs (s).get_object_element (i);
                     if (d == null || !Uuid.string_is_valid (str (d, "document_id")) ||
@@ -149,7 +158,7 @@ namespace SessionSaverPlugin {
             return encode (manifest);
         }
         private Catalog latest () throws Error {
-            if (!regular (current) && !regular (previous)) return new Catalog ();
+            if (!regular (current) && !regular (previous)) return new Catalog (version);
             try { return parse (current); }
             catch (IOError.NOT_SUPPORTED e) { throw e; }
             catch (Error e) {
@@ -170,7 +179,7 @@ namespace SessionSaverPlugin {
         public Catalog change (Change edit) throws Error {
             return publish ((c) => { edit (c); return true; });
         }
-        private Catalog publish (Transaction edit) throws Error {
+        private Catalog publish (Transaction edit, Verify? verify = null) throws Error {
             var guard = writer ();
             var c = latest ();
             bool rotate = !c.fallback && regular (current);
@@ -181,12 +190,16 @@ namespace SessionSaverPlugin {
                 try {
                     expired = references (parse (previous));
                     foreach (var id in references (c).keys) expired.unset (id);
-                } catch (Error e) { expired = null; }
+                } catch (IOError.NOT_SUPPORTED e) { throw e; }
+                catch (Error e) { expired = null; }
             }
             if (!edit (c)) return c;
             c.root.set_int_member ("generation", num (c.root, "generation") + 1);
+            var manifest = serialize (c);
+            if (verify != null) verify ();
             if (rotate) publish_file (previous, read_private (current));
-            publish_file (current, serialize (c));
+            if (verify != null) verify ();
+            publish_file (current, manifest);
             if (expired != null && !expired.is_empty) {
                 var keep = references (c);
                 foreach (var id in expired.keys) {
@@ -345,7 +358,7 @@ namespace SessionSaverPlugin {
         // change, or can by itself justify the final write on orderly exit.
         private static Json.Object comparable (Json.Object s, bool include_view) {
             var copy = duplicate (s);
-            foreach (string key in new string[] {"created", "saved_at", "generation"})
+            foreach (string key in new string[] {"created", "saved_at", "generation", "closed_at"})
                 copy.remove_member (key);
             if (!include_view) {
                 copy.remove_member ("active_document_id");
@@ -361,53 +374,102 @@ namespace SessionSaverPlugin {
             return copy;
         }
         public Catalog commit (Snapshot snap, int64 expected, bool final_view = false) throws Error {
+            if (version == 2 && named (snap.record))
+                throw new IOError.INVALID_ARGUMENT ("Use the named layout transaction.");
+            return publish ((c) => apply_snapshot (c, snap, expected, final_view));
+        }
+
+        // No dialog or native save runs while the catalog is locked. Both
+        // records get the same generation and only one event is appended.
+        public Catalog commit_layout (Snapshot layout, int64 expected, Snapshot? working,
+                                      int64 generation, Lease held, Verify verify) throws Error {
+            string wid = str (layout.record, "window_id");
+            if (version != 2 || !named (layout.record) || docs (layout.record).get_length () == 0 ||
+                !held.owns (path + "/locks/" + wid) || (working != null &&
+                (named (working.record) || str (working.record, "window_id") != wid)))
+                throw new IOError.INVALID_ARGUMENT ("Invalid layout or window lease.");
+            validate_layout (layout.record);
+            for (uint i = 0; i < docs (layout.record).get_length (); i++) {
+                var d = docs (layout.record).get_object_element (i);
+                string key = str (d, "document_id");
+                if (layout.payloads.has_key (key + "base") ||
+                    (str (d, "source_uri") != "" && layout.payloads.has_key (key + "draft")))
+                    throw new IOError.INVALID_ARGUMENT ("Named layouts cannot store file contents.");
+            }
             return publish ((c) => {
-                var s = snap.record;
-                var before = c.lookup (str (s, "session_id"));
-                if ((before == null ? 0 : num (before, "generation")) != expected)
-                    throw new IOError.BUSY ("Session changed. Refresh and confirm again.");
-                var prior = by_document (before);
-                var index = new Gee.HashMap<string,string> ();
-                var refs = references (c);
-                foreach (var key in refs.keys) index[refs[key]] = key;
-                for (uint i = 0; i < docs (s).get_length (); i++) {
-                    var d = docs (s).get_object_element (i);
-                    foreach (var kind in new string[] {"base","draft"}) {
-                        string? text = snap.payloads[str (d, "document_id") + kind];
-                        if (text == null) continue;
-                        string hash = digest (text);
-                        string? obj = index[hash];
-                        if (obj != null) {
-                            try { fetch (obj, hash); } catch (Error e) { obj = null; }
-                        }
-                        if (obj == null) {
-                            obj = uuid ();
-                            publish_file (objects + "/" + obj, text);
-                            fetch (obj, hash);
-                            index[hash] = obj;
-                        }
-                        d.set_string_member (kind + "_object", obj);
-                        d.set_string_member (kind + "_sha256", hash);
-                    }
-                    d.remove_member ("previous_draft");
-                    // Named sourced snapshots remain in the trial v1 format
-                    // until the coordinated v2 switch. Never add history to them.
-                    if (before != null && (!named (s) || str (d, "source_uri") == ""))
-                        remember_draft (d, prior[str (d, "document_id")], before);
-                }
-                if (!named (s) && !c.fallback && before != null &&
-                    comparable (s, final_view).equal (comparable (before, final_view))) {
-                    snap.record = before;
-                    return false;
-                }
-                c.put (s, expected);
-                if (!named (s)) {
-                    string id = str (s, "session_id");
-                    if (docs (s).get_length () == 0) c.drop (id);
-                    trim (c, id);
+                verify ();
+                apply_snapshot (c, layout, expected, true);
+                if (working != null) {
+                    working.record.set_string_member ("current_session_id", str (layout.record, "session_id"));
+                    apply_snapshot (c, working, generation, true, true);
                 }
                 return true;
-            });
+            }, verify);
+        }
+
+        private bool apply_snapshot (Catalog c, Snapshot snap, int64 expected,
+                                     bool final_view, bool paired = false) throws Error {
+            var s = snap.record;
+            var before = c.lookup (str (s, "session_id"));
+            if ((before == null ? 0 : num (before, "generation")) != expected)
+                throw new IOError.BUSY ("Session changed. Refresh and confirm again.");
+            var prior = by_document (before);
+            var index = new Gee.HashMap<string,string> ();
+            var refs = references (c);
+            foreach (var key in refs.keys) index[refs[key]] = key;
+            for (uint i = 0; i < docs (s).get_length (); i++) {
+                var d = docs (s).get_object_element (i);
+                foreach (var kind in new string[] {"base","draft"}) {
+                    string? text = snap.payloads[str (d, "document_id") + kind];
+                    if (text == null) continue;
+                    string hash = digest (text);
+                    string? obj = index[hash];
+                    if (obj != null) {
+                        try { fetch (obj, hash); } catch (Error e) { obj = null; }
+                    }
+                    if (obj == null) {
+                        obj = uuid ();
+                        publish_file (objects + "/" + obj, text);
+                        fetch (obj, hash);
+                        index[hash] = obj;
+                    }
+                    d.set_string_member (kind + "_object", obj);
+                    d.set_string_member (kind + "_sha256", hash);
+                }
+                d.remove_member ("previous_draft");
+                // Named sourced snapshots remain in the trial v1 format
+                // until the coordinated v2 switch. Never add history to them.
+                if (before != null && (!named (s) || str (d, "source_uri") == ""))
+                    remember_draft (d, prior[str (d, "document_id")], before);
+            }
+            if (version == 2 && !named (s)) {
+                foreach (var key in snap.over_limit) {
+                    var last = prior[str (key, "document_id")];
+                    if (last != null && same_series (key, last))
+                        docs (s).add_object_element (duplicate (last));
+                }
+                var target = c.lookup (str (s, "current_session_id"));
+                if (target == null || !named (target)) s.set_null_member ("current_session_id");
+                if (final_view && !paired) s.set_int_member ("closed_at", now ());
+                else s.set_null_member ("closed_at");
+            }
+            if (!named (s) && !c.fallback && before != null &&
+                comparable (s, final_view).equal (comparable (before, final_view))) {
+                if (paired || num (s, "closed_at") != num (before, "closed_at")) {
+                    s.set_int_member ("saved_at", num (before, "saved_at"));
+                    c.put (s, expected, false);
+                    return true;
+                }
+                snap.record = before;
+                return false;
+            }
+            c.put (s, expected);
+            if (!named (s)) {
+                string id = str (s, "session_id");
+                if (docs (s).get_length () == 0 && !paired) c.drop (id);
+                trim (c, id);
+            }
+            return true;
         }
         public Catalog manage (Json.Object entry, string? name, string? preserve_for = null) throws Error {
             return change ((c) => {
@@ -416,6 +478,7 @@ namespace SessionSaverPlugin {
                 if (s == null || num (s, "generation") != num (entry, "generation"))
                     throw new IOError.BUSY ("Session changed. Refresh the list.");
                 if (preserve_for != null) {
+                    if (version == 2) throw new IOError.NOT_SUPPORTED ("Open the set and save its layout.");
                     var copy = duplicate (s);
                     var tabs = new Json.Array ();
                     for (uint i = 0; i < docs (s).get_length (); i++) {
@@ -464,7 +527,7 @@ namespace SessionSaverPlugin {
             return total;
         }
         public Store migrate (string destination, Gee.Collection<string> owned_windows, Gee.List<Lease>? new_locks = null) throws Error {
-            var dest = new Store (destination);
+            var dest = new Store (destination, version);
             if (dest.path == path) return this;
             var guard = writer ();
             var source = latest ();

@@ -97,9 +97,9 @@ namespace SessionSaverPlugin {
         if (time == 0) return "None";
         return new DateTime.from_unix_local (time / 1000000).format ("%b %e, %Y  %H:%M");
     }
-    internal void preferences (SessionSaverWindow w) {
+    internal void preferences (SessionSaverWindow w, bool focus_exclusions = false) {
         var dialog = new Gtk.Dialog.with_buttons ("Recovery Preferences", w.window, Gtk.DialogFlags.MODAL,
-            "Cancel", Gtk.ResponseType.CANCEL, "Apply", Gtk.ResponseType.APPLY);
+            "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
         var grid = new Gtk.Grid ();
         grid.margin = 18;
         grid.row_spacing = 8;
@@ -143,7 +143,15 @@ namespace SessionSaverPlugin {
         grid.attach (new Gtk.Label ("Private recovery directory (plaintext)"), 0, row++, 2);
         grid.attach (dir, 0, row);
         grid.attach (browse, 1, row++);
-        grid.attach (new Gtk.Label ("Excluded directories, one absolute path per line"), 0, row++, 2);
+        bool layouts = w.core.store.version == 2;
+        if (layouts) {
+            var privacy = new Gtk.Label (PRIVACY_NOTICE);
+            privacy.wrap = true;
+            privacy.max_width_chars = 60;
+            grid.attach (privacy, 0, row++, 2);
+        }
+        grid.attach (new Gtk.Label (layouts ? "Excluded directories, one absolute path or remote URI per line" :
+            "Excluded directories, one absolute path per line"), 0, row++, 2);
         var exclude = new Gtk.TextView ();
         exclude.buffer.text = string.joinv ("\n", p.get_strv ("exclude"));
         var scroll = new Gtk.ScrolledWindow (null, null);
@@ -158,25 +166,34 @@ namespace SessionSaverPlugin {
         show_usage.begin (w, usage, false);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
+        if (focus_exclusions) exclude.grab_focus ();
+        else if (w.core.incompatible) dir.grab_focus ();
         while (dialog.run () == Gtk.ResponseType.APPLY) {
             var skips = new GenericArray<string> ();
             bool valid = true;
             foreach (var line in exclude.buffer.text.split ("\n")) {
                 if (line.strip () == "") continue;
-                if (!Path.is_absolute (line.strip ())) valid = false;
-                skips.add (line.strip ());
+                string value = line.strip ();
+                if (!Path.is_absolute (value)) {
+                    var safe = layouts ? safe_location (value) : null;
+                    if (safe == null || safe.has_prefix ("file:")) { valid = false; break; }
+                    value = safe;
+                }
+                skips.add (value);
             }
             if (!valid || !Path.is_absolute (dir.text.strip ())) {
-                notice (dialog, "Use absolute paths for storage and exclusions.");
+                notice (dialog, "Use absolute paths for storage and local exclusions. Check remote URI prefixes.");
                 continue;
             }
-            if (dir.text.strip () != w.core.store.path) {
-                if (!confirm (dialog, "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
-                move_store.begin (w, dir.text.strip ());
+            bool move = dir.text.strip () != w.core.store.path;
+            if (move) {
+                if (!confirm (dialog, w.core.incompatible ? "Start a new recovery store here? The old folder will remain untouched." :
+                    "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
             }
             for (int i = 0; i < flags.length; i++) p.set_boolean (flags[i], toggles[i].active);
             for (int i = 0; i < keys.length; i++) p.set_int (keys[i], spins[i].get_value_as_int ());
             p.set_strv ("exclude", skips.data);
+            if (move) move_store.begin (w, dir.text.strip ());
             break;
         }
         dialog.destroy ();
@@ -189,9 +206,11 @@ namespace SessionSaverPlugin {
         } catch (Error e) { label.label = e.message; }
     }
     private async void move_store (SessionSaverWindow w, string path) {
+        bool fresh = w.core.incompatible;
         try {
             yield w.core.move (path, (Xed.App) w.window.application);
-            if (w.alive) notice (w.window, "Recovery store verified and moved.");
+            if (w.alive) notice (w.window, fresh ? "New recovery store verified. The old folder is unchanged." :
+                "Recovery store verified and moved.");
         } catch (Error e) { if (w.alive) notice (w.window, "Recovery directory unchanged.\n" + e.message); }
     }
     internal void manage_sessions (SessionSaverWindow w) {
@@ -235,6 +254,7 @@ namespace SessionSaverPlugin {
             save.clicked.connect (() => w.save_named.begin (false));
             var update = new Gtk.Button.with_label ("Update Named Session…");
             update.clicked.connect (() => {
+                if (w.core.store.version == 2) { w.save_named.begin (true); return; }
                 var last = data.latest (w.wid);
                 var target = last == null ? data.lookup (selected_id ()) : data.lookup (str (last, "session_id"));
                 if (target == null || !named (target)) notice (dialog, "Select a named session to update.");
@@ -288,6 +308,7 @@ namespace SessionSaverPlugin {
             var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             string[] commands = {"Open", "Open in New Window", "Append", "Rename", "Preserve As…", "Update…", "Delete"};
             for (int i = 0; i < commands.length; i++) {
+                if (i == 4 && w.core.store.version == 2) continue;
                 int index = i;
                 var b = new Gtk.Button.with_label (commands[i]);
                 b.clicked.connect (() => dialog.response (index));
@@ -309,6 +330,10 @@ namespace SessionSaverPlugin {
                 w.window.get_documents ().length (),
                 w.window.get_unsaved_documents ().length (),
                 last_text, w.core.problem ?? recovery) + (from == null ? "" : "\nOpened from    " + title (from));
+            if (w.core.store.version == 2) {
+                var current = data.lookup (w.current_session_id);
+                summary.label += "\nCurrent session    " + (current == null ? "None" : title (current));
+            }
             if (auto_set != null && count (auto_set, true) > 0)
                 summary.label += "\n%d unresolved".printf (count (auto_set, true));
             var list = new Listing (data, w.wid);
@@ -346,7 +371,11 @@ namespace SessionSaverPlugin {
                 if (flag (s, "damaged")) label += "  [Damaged]";
                 for (uint i = 0; i < docs (s).get_length (); i++) {
                     var d = docs (s).get_object_element (i);
-                    if (unresolved (d)) label += "\n" + str (d, "display_name") + " · " + str (d, "source_status");
+                    if (unresolved (d)) {
+                        var display = flag (d, "reference_only") ?
+                            File.new_for_uri (str (d, "source_uri")).get_basename () : str (d, "display_name");
+                        label += "\n" + display + " · " + str (d, "source_status");
+                    }
                 }
                 rows.append (out iter);
                 rows.set (iter, 0, id, 1, kind, 2, stamp (num (s, "saved_at")), 3, label,
@@ -373,6 +402,7 @@ namespace SessionSaverPlugin {
                         for (uint i = 0; i < docs (s).get_length (); i++) {
                             var d = docs (s).get_object_element (i);
                             try {
+                                if (flag (d, "reference_only")) continue;
                                 var disk = new Disk (d, excluded);
                                 string state = disk.compare (d, store.payload (d, "base"), store.payload (d, "draft"));
                                 if (state == "modified" || state == "clean") state = "available";
@@ -426,7 +456,7 @@ namespace SessionSaverPlugin {
                     if (name != null) change.begin (s, name, answer == 4);
                 } else if (answer == 5) {
                     if (named (s)) w.save_named.begin (true, s);
-                    else notice (dialog, "Use Preserve As to save an automatic recovery set as a named snapshot.");
+                    else notice (dialog, "Open the recovery set and use Save Session As to save a layout.");
                 } else if (confirm (dialog, "Delete “" + title (s) + "” including any unsaved drafts?"))
                     change.begin (s, null, false);
             }

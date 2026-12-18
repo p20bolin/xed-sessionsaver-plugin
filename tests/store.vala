@@ -5,7 +5,8 @@ private Snapshot make_snapshot (string wid, string name, string draft, string? i
     var s = session (wid, name);
     if (id != null) s.set_string_member ("session_id", id);
     var snap = new Snapshot (s);
-    var d = document ("file:///tmp/test", "test");
+    var path = Path.build_filename (Environment.get_tmp_dir (), wid, "test");
+    var d = document (File.new_for_path (path).get_uri (), "test");
     if (doc_id != null) d.set_string_member ("document_id", doc_id);
     d.set_boolean_member ("modified", true);
     snap.add (d, "original", draft);
@@ -83,31 +84,31 @@ private string read_text (string path) throws Error {
     FileUtils.get_contents (path, out text);
     return text;
 }
-private void decisions (string path) throws Error {
+private void decisions (string path, Mounts table) throws Error {
     var file = File.new_for_path (path + "/Å notes");
     durable (file.get_path (), "aaa\r\n");
     var d = document (file.get_uri (), "Å notes");
     d.set_boolean_member ("implicit_newline", true);
-    var disk = new Disk (d, {});
+    var disk = new Disk (d, {}, table);
     disk.establish (d, "aaa");
     assert (disk.newline == "CRLF" && disk.compare (d, "aaa", "bbb") == "modified");
     assert (disk.compare (d, "abc", "aaa") == "clean");
     FileUtils.unlink (file.get_path ());
-    disk = new Disk (d, {});
+    disk = new Disk (d, {}, table);
     assert (disk.status == "missing" && disk.can_recreate);
     durable (file.get_path (), "ccc\r\n");
-    disk = new Disk (d, {});
+    disk = new Disk (d, {}, table);
     assert (disk.compare (d, "aaa", "bbb") == "conflict");
     var folder = disk.export_merge (new Store (path), d, "aaa", "bbb");
     assert (read_text (folder + "/Å notes.base") == "aaa");
     assert (read_text (folder + "/Å notes.recovered") == "bbb");
     assert (read_text (folder + "/Å notes.current") == "ccc");
-    var table = new Mounts ();
     assert (!table.inspect (file.get_uri (), {path}).covered && !table.inspect ("sftp://example/file", {}).covered);
     var c = new Catalog ();
-    Variant legacy = new Variant.parsed ("[['Legacy','', 'file:///tmp/unknown-file']]");
-    import_legacy (c, legacy, {"",file.get_uri ()}, {});
-    import_legacy (c, legacy, {"",file.get_uri ()}, {});
+    var missing = File.new_for_path (path + "/unknown-file").get_uri ();
+    Variant legacy = new Variant.parsed ("[['Legacy', '', %s]]", missing);
+    import_legacy (c, legacy, {"", file.get_uri ()}, {}, table);
+    import_legacy (c, legacy, {"", file.get_uri ()}, {}, table);
     assert (c.sessions.get_size () == 2 && c.events.get_length () == 0);
     string wid = uuid ();
     var a = make_snapshot (wid, "Alpha", "text");
@@ -150,7 +151,9 @@ int main (string[] args) {
         damage (folder + "/damage");
         draft_tests (folder + "/drafts");
         publication_tests (folder + "/publication");
-        decisions (folder);
+        var local = local_test_mounts (folder);
+        layout_tests (folder + "/layouts", local);
+        decisions (folder, local);
         mounts (folder);
         stdout.printf ("Recovery tests passed\n");
         return 0;

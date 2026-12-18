@@ -246,10 +246,10 @@ namespace SessionSaverPlugin {
             var path = File.new_for_uri (uri).get_path ();
             if (path == null) return result;
             foreach (var skip in excluded)
-                if (skip != "" && below (path, Filename.canonicalize (skip))) return result;
+                if (Path.is_absolute (skip) && below (path, Filename.canonicalize (skip))) return result;
             var actual = resolved_path (path);
             foreach (var skip in excluded) {
-                if (skip == "") continue;
+                if (!Path.is_absolute (skip)) continue;
                 string dir = Filename.canonicalize (skip);
                 if (actual != null && below (actual, resolved_path (dir) ?? dir)) return result;
             }

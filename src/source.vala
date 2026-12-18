@@ -139,20 +139,33 @@ namespace SessionSaverPlugin {
         }
     }
 
-    internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded) throws Error {
+    internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded,
+                                 Mounts? table = null) throws Error {
         if (flag (c.root, "imported")) return;
+        var mounts = table ?? new Mounts ();
         foreach (Variant list in saved) {
             string[] items = list.dup_strv ();
-            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded);
+            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded, mounts);
         }
-        import_list (c, "", uris, excluded);
+        import_list (c, "", uris, excluded, mounts);
         c.root.set_boolean_member ("imported", true);
     }
-    private void import_list (Catalog c, string name, string[] uris, string[] excluded) throws Error {
+    private void import_list (Catalog c, string name, string[] uris, string[] excluded, Mounts mounts) throws Error {
         var s = session (name == "" ? uuid () : "", name);
-        var mounts = new Mounts ();
         foreach (var uri in uris) {
             if (uri == "") continue;
+            if (num (c.root, "version") == 2) {
+                var tab = new LayoutTab (document (uri, ""), "", false, false, false);
+                tab.classify (mounts, excluded);
+                if (tab.kind == Coverage.OMITTED ||
+                    (!named (s) && tab.kind == Coverage.REFERENCE)) continue;
+                var ref_doc = tab.reference ();
+                if (tab.kind == Coverage.COVERED && str (ref_doc, "source_status") == "available" &&
+                    !File.new_for_uri (tab.location).query_exists ())
+                    ref_doc.set_string_member ("source_status", "missing");
+                docs (s).add_object_element (ref_doc);
+                continue;
+            }
             var location = mounts.inspect (uri, excluded);
             if (!location.available) continue;
             var f = File.new_for_uri (uri);

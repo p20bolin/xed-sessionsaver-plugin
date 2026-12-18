@@ -7,13 +7,15 @@ private class PublicationStore : Store {
     public string mode;
     public Subprocess? cleaner;
     public int writes;
-    public PublicationStore (string folder, string action) {
-        base (folder);
+    public PublicationStore (string folder, string action, int version = 1) {
+        base (folder, version);
         mode = action;
     }
     protected override void publish_file (string file, string data) throws Error {
         writes++;
         bool object_file = file.has_prefix (path + "/objects/");
+        if (mode == "draft-full" && object_file)
+            throw new FileError.NOSPC ("No space left for a draft.");
         if (mode == "full" && file == path + "/catalog.json")
             throw new FileError.NOSPC ("No space left in test store.");
         base.publish_file (file, data);
