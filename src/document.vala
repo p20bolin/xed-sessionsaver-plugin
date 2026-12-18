@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
+
+namespace SessionSaverPlugin {
+
+    internal string contents (Xed.Document doc) {
+        Gtk.TextIter start, end;
+        doc.get_bounds (out start, out end);
+        return doc.get_text (start, end, true);
+    }
+    internal class Tracked : Object {
+        public weak SessionSaverWindow owner;
+        public weak Xed.Document doc;
+        public Json.Object meta;
+        public string? original;
+        public bool excluded;
+        public bool opted_out;
+        public bool probing;
+        public bool pending_load;
+        public bool paused;
+        public bool checking;
+        public bool dirty_placeholder;
+        private bool stopped_autosave;
+        private Gtk.InfoBar? bar;
+        private FileMonitor? monitor;
+        private uint retry_id;
+        public int revision { get; private set; }
+        private bool recovered;
+        private string? cached;
+        private int cached_revision = -1;
+        private string? saving;
+        private int saving_revision;
+        private bool detached { get { return flag (meta, "detached"); } }
+        public Xed.Tab tab { get { return Xed.Tab.get_from_document (doc); } }
+        public Tracked (SessionSaverWindow w, Xed.Document d) {
+            owner = w;
+            doc = d;
+            meta = document ("", doc.get_short_name_for_display ());
+            connect_handlers ();
+            if (doc.get_location () != null && tab.get_state () == Xed.TabState.STATE_NORMAL)
+                establish (doc.get_modified () ? null : contents (doc));
+        }
+        public void resume (SessionSaverWindow w) {
+            owner = w;
+            paused = false;
+            revision++;
+            cached = null;
+            connect_handlers ();
+            var file = doc.get_location ();
+            if (file != null && (!doc.get_modified () || file.get_uri () != str (meta, "source_uri")))
+                establish (doc.get_modified () ? null : text ());
+            else if (detached) indicate (str (meta, "source_status"));
+            else if (file != null || opted_out) probe.begin ();
+            if (recovered) inhibit_autosave ();
+        }
+        private void connect_handlers () {
+            doc.loaded.connect (loaded);
+            doc.save.connect (before_save);
+            doc.saved.connect (saved);
+            doc.changed.connect (edited);
+            doc.modified_changed.connect (modified);
+            doc.mark_set.connect (mark);
+            tab.notify["autosave"].connect (autosave_changed);
+        }
+        public void detach_handlers () {
+            paused = true;
+            stop_watch ();
+            remove_bar ();
+            if (doc != null) {
+                doc.loaded.disconnect (loaded);
+                doc.save.disconnect (before_save);
+                doc.saved.disconnect (saved);
+                doc.changed.disconnect (edited);
+                doc.modified_changed.disconnect (modified);
+                doc.mark_set.disconnect (mark);
+                if (tab != null) tab.notify["autosave"].disconnect (autosave_changed);
+                if (stopped_autosave && tab != null) tab.set_auto_save_enabled (true);
+            }
+            owner = null;
+        }
+        private void autosave_changed () {
+            if (tab != null && (recovered || detached)) inhibit_autosave ();
+        }
+        private void inhibit_autosave () {
+            if (tab.get_auto_save_enabled ()) {
+                stopped_autosave = true;
+                tab.set_auto_save_enabled (false);
+            }
+        }
+        private void mark (Gtk.TextIter where, Gtk.TextMark m) {
+            if (owner != null && (m == doc.get_insert () || m == doc.get_selection_bound ()))
+                owner.changed ();
+        }
+        private void modified () { if (owner != null) owner.changed (); }
+        private void edited () {
+            revision++;
+            cached = null;
+            dirty_placeholder = false;
+            modified ();
+        }
+        public string text () {
+            if (cached == null || cached_revision != revision) {
+                cached = contents (doc);
+                cached_revision = revision;
+            }
+            return cached;
+        }
+        private void loaded () { if (!pending_load) establish (text ()); }
+        private void before_save () { saving = text (); saving_revision = revision; }
+        private void saved () {
+            if (detached) doc.set_short_name_for_display (null);
+            establish (saving ?? (doc.get_modified () ? null : text ()));
+            if (saving != null && saving_revision != revision) doc.set_modified (true);
+            saving = null;
+        }
+        private void establish (string? loaded) {
+            var file = doc.get_location ();
+            if (file == null || owner == null) return;
+            stop_watch ();
+            remove_bar ();
+            recovered = false;
+            if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
+            string id = str (meta, "document_id");
+            meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
+            meta.set_string_member ("document_id", id);
+            var enc = doc.get_file ().get_encoding ();
+            meta.set_string_member ("encoding", enc == null ? "UTF-8" : enc.get_charset ());
+            meta.set_boolean_member ("implicit_newline", doc.implicit_trailing_newline);
+            var nl = doc.get_file ().get_newline_type ();
+            meta.set_string_member ("newline", nl == Gtk.SourceNewlineType.CR_LF ? "CRLF" :
+                (nl == Gtk.SourceNewlineType.CR ? "CR" : "LF"));
+            original = loaded;
+            probe.begin ();
+            owner.changed ();
+        }
+        public async void probe () {
+            if (owner == null) return;
+            var initial = meta;
+            var info = duplicate (meta);
+            var filters = owner.core.exclusions ();
+            var loaded = original;
+            probing = true;
+            Disk disk = null;
+            try {
+                yield owner.core.run (() => { disk = new Disk (info, filters); });
+                if (meta != initial || owner == null || doc == null) return;
+                excluded = !disk.allowed;
+                if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256"))
+                    disk.establish (meta, loaded);
+                if (excluded || opted_out) show_bar ("Excluded from recovery", false);
+                else if (!detached) {
+                    remove_bar ();
+                    if (loaded != null && disk.text != loaded && doc.get_modified ()) retry.begin ();
+                }
+                owner.changed ();
+            } catch (Error e) { excluded = true; }
+            finally { if (meta == initial) probing = false; }
+        }
+        public void capture (Snapshot snap) {
+            var d = duplicate (meta);
+            bool dirty = doc.get_modified () && !dirty_placeholder;
+            if (detached && !dirty_placeholder) dirty = true;
+            if (dirty && original != null && !detached && original == text ()) dirty = false;
+            d.set_boolean_member ("modified", dirty);
+            if (str (d, "origin") == "untitled") d.set_string_member ("display_name", doc.get_short_name_for_display ());
+            Gtk.TextIter pos;
+            doc.get_iter_at_mark (out pos, doc.get_insert ());
+            d.set_int_member ("cursor_offset", pos.get_offset ());
+            doc.get_iter_at_mark (out pos, doc.get_selection_bound ());
+            d.set_int_member ("selection_bound", pos.get_offset ());
+            foreach (var k in new string[] {"base_object","base_sha256","draft_object","draft_sha256"})
+                d.remove_member (k);
+            snap.add (d, dirty ? original : null, dirty ? text () : null);
+            if (owner.window.get_active_document () == doc)
+                snap.record.set_string_member ("active_document_id", str (d, "document_id"));
+        }
+        public void position (Json.Object d) {
+            if (owner == null || !owner.core.settings.get_boolean ("positions")) return;
+            Gtk.TextIter cursor, bound;
+            doc.get_iter_at_offset (out cursor, (int) num (d, "cursor_offset"));
+            doc.get_iter_at_offset (out bound, (int) num (d, "selection_bound"));
+            doc.select_range (cursor, bound);
+            tab.get_view ().scroll_to_mark (doc.get_insert (), 0, false, 0, 0);
+        }
+        public void apply (Json.Object d, string? draft, string? base_text, string state) {
+            meta = duplicate (d);
+            recovered = draft != null;
+            if (recovered) inhibit_autosave ();
+            pending_load = false;
+            excluded = false;
+            original = base_text;
+            if (draft != null) {
+                doc.begin_not_undoable_action ();
+                doc.set_text (draft);
+                doc.end_not_undoable_action ();
+                doc.set_modified (true);
+            }
+            if (state != "none" && state != "available") {
+                dirty_placeholder = draft == null;
+                if (dirty_placeholder) {
+                    doc.set_modified (true);
+                    tab.get_view ().editable = false;
+                }
+                indicate (state);
+            } else {
+                meta.set_boolean_member ("detached", false);
+                meta.set_string_member ("source_status", state);
+                meta.remove_member ("source_missing_since");
+            }
+            position (d);
+            owner.changed ();
+        }
+        public void native_loaded (Json.Object d, string? draft, string? base_text) {
+            pending_load = false;
+            string loaded = text ();
+            establish (loaded);
+            meta.set_string_member ("document_id", str (d, "document_id"));
+            if (draft != null && draft != loaded) {
+                if (loaded == base_text) {
+                    recovered = true;
+                    inhibit_autosave ();
+                    doc.set_text (draft);
+                    doc.set_modified (true);
+                } else {
+                    // A second writer won the race between inspection and Xed's load.
+                    var other = owner.blank ();
+                    other.apply (d, draft, base_text, "conflict");
+                    other.retry.begin (false, true);
+                }
+            }
+            position (d);
+        }
+        public void stop_watch () {
+            if (retry_id != 0) { Source.remove (retry_id); retry_id = 0; }
+            if (monitor != null) { monitor.cancel (); monitor = null; }
+        }
+        private void watch () {
+            if (monitor != null || owner == null) return;
+            var f = File.new_for_uri (str (meta, "source_uri"));
+            try {
+                monitor = f.get_parent ().monitor_directory (FileMonitorFlags.WATCH_MOVES);
+                monitor.changed.connect ((file, other, event) => {
+                    if (!file.equal (f) && (other == null || !other.equal (f))) return;
+                    if (retry_id != 0) Source.remove (retry_id);
+                    retry_id = Timeout.add (250, () => { retry_id = 0; retry.begin (); return false; });
+                });
+            } catch (Error e) { /* Focus and save still recheck the source. */ }
+        }
+        private void remove_bar () {
+            if (bar != null) { bar.destroy (); bar = null; }
+        }
+        private void show_bar (string message, bool actions) {
+            remove_bar ();
+            bar = new Gtk.InfoBar ();
+            bar.message_type = Gtk.MessageType.WARNING;
+            var label = new Gtk.Label (message);
+            label.ellipsize = Pango.EllipsizeMode.MIDDLE;
+            label.tooltip_text = message;
+            var box = (Gtk.Box) bar.get_content_area ();
+            box.pack_start (new Gtk.Image.from_icon_name ("dialog-warning", Gtk.IconSize.BUTTON), false, false);
+            box.pack_start (label, true, true);
+            if (actions) {
+                var layout = box.get_parent () as Gtk.Box;
+                if (layout != null) layout.orientation = Gtk.Orientation.VERTICAL;
+                label.xalign = 0;
+                bar.add_button ("Retry", 1);
+                bar.add_button ("Locate Original…", 2);
+                bar.add_button ("Save As…", 3).sensitive = !dirty_placeholder;
+                bar.add_button ("Details", 4);
+                bar.response.connect ((id) => {
+                    if (owner == null) return;
+                    owner.window.set_active_tab (tab);
+                    if (id == 1) retry.begin (false, true);
+                    if (id == 2) locate ();
+                    if (id == 3 && !dirty_placeholder) owner.action ("FileSaveAs").activate ();
+                    if (id == 4) notice (owner.window, message + "\nOriginal location retained.\n" +
+                        (original == null ? "No base snapshot." : "The editing base is preserved."));
+                });
+            }
+            tab.pack_start (bar, false, false);
+            tab.reorder_child (bar, 0);
+            bar.show_all ();
+        }
+        private void indicate (string status) {
+            string label = "Source " + status;
+            if (status == "conflict") label = "Conflict";
+            if (status == "available") label = "Source returned";
+            if (status == "unknown") label = "Check source";
+            inhibit_autosave ();
+            // Even Xed paths outside FileSave (such as the native Ctrl+W
+            // confirmation) must not retain a writable conflicting location.
+            if (doc.get_location () != null) doc.get_file ().set_location (null);
+            meta.set_boolean_member ("detached", true);
+            meta.set_string_member ("source_status", status);
+            if (status == "missing" && !meta.has_member ("source_missing_since"))
+                meta.set_string_member ("source_missing_since", new DateTime.now_utc ().format_iso8601 ());
+            doc.set_short_name_for_display (str (meta, "display_name") + " [" + label + "]");
+            show_bar (label + "\n" + File.new_for_uri (str (meta, "source_uri")).get_parse_name (), true);
+            watch ();
+            owner.changed ();
+        }
+        private void locate () {
+            var chooser = new Gtk.FileChooserNative ("Locate Original", owner.window, Gtk.FileChooserAction.OPEN, "Locate", "Cancel");
+            if (chooser.run () == Gtk.ResponseType.ACCEPT) retry.begin (false, true, chooser.get_uri ());
+            chooser.destroy ();
+        }
+        public void focus () { if (detached && !checking) retry.begin (); }
+        public async void retry (bool save = false, bool prompt = false, string? locate_uri = null) {
+            if (owner == null || checking) return;
+            if (str (meta, "source_uri") == "" || excluded || opted_out) {
+                if (save) Xed.commands_save_document (owner.window, doc);
+                return;
+            }
+            checking = true;
+            var initial = meta;
+            var d = duplicate (meta);
+            if (locate_uri != null) d.set_string_member ("source_uri", locate_uri);
+            var filters = owner.core.exclusions ();
+            var before = revision;
+            string? draft = dirty_placeholder ? null : text ();
+            Disk disk = null;
+            try {
+                yield owner.core.run (() => { disk = new Disk (d, filters); });
+                if (owner == null || doc == null || initial != meta || before != revision) return;
+                string state = disk.compare (d, original, draft);
+                if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
+                    !disk.identity_changed) {
+                    if (save) Xed.commands_save_document (owner.window, doc);
+                    return;
+                }
+                string previous = str (meta, "source_status");
+                string status = state == "conflict" ? "conflict" : disk.status;
+                if (locate_uri == null && (status != previous || !detached)) indicate (status);
+                if (!prompt && !save && previous == status) return;
+                var parent = owner.window;
+                string path = File.new_for_uri (str (d, "source_uri")).get_parse_name ();
+                if (disk.status != "available") {
+                    if (!save && !prompt) return;
+                    if (save && disk.can_recreate && draft != null) {
+                        int answer = ask (parent, "The original is missing.\n" + path,
+                            {"Recreate Original…", "Save As…", "Cancel"});
+                        if (answer == 0 && confirm (parent, "Create a new file at " + path + "?")) {
+                            yield write_checked (d, disk, draft, true);
+                        } else if (answer == 1) owner.action ("FileSaveAs").activate ();
+                    } else if (draft != null && ask (parent, "Source " + disk.status + "\n" + path,
+                        {"Save As…", "Cancel"}) == 0) owner.action ("FileSaveAs").activate ();
+                    return;
+                }
+                if (state == "conflict" && draft != null) {
+                    int answer = ask (parent, path + " has changed since editing began.\n" +
+                        "Replacing it may lose independent changes." + (original == null ? "\nThe editing base is unavailable." : ""),
+                        {"Use Disk Version", "Recover My Changes", "Prepare Merge…", "Decide Later"});
+                    if (answer == 0 && confirm (parent, "Discard this working draft and load the disk version?"))
+                        owner.reattach (this, d, null, disk.text);
+                    else if (answer == 1) {
+                        owner.window.set_active_tab (tab);
+                        if (save && confirm (parent, "Replace the independently changed file with your draft?\n" + path))
+                            yield write_checked (d, disk, draft, false);
+                    } else if (answer == 2) {
+                        string folder = null;
+                        var store = owner.core.store;
+                        var loaded = original;
+                        yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
+                        AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
+                    }
+                } else if (confirm (parent, (disk.identity_changed ? "File identity has changed.\n" : "") +
+                    "Reattach " + path + (state == "modified" ? " with unsaved changes?" : " as a clean file?")))
+                    owner.reattach (this, d, state == "modified" ? draft : null, disk.text);
+            } catch (Error e) { if (owner != null) notice (owner.window, e.message); }
+            finally { checking = false; }
+        }
+        private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {
+            var filters = owner.core.exclusions ();
+            var file = File.new_for_uri (str (d, "source_uri"));
+            var before = revision;
+            yield owner.core.run (() => {
+                var current = new Disk (d, filters);
+                if (create ? !current.can_recreate : (current.status != "available" ||
+                    current.raw_hash != seen.raw_hash || current.inode != seen.inode ||
+                    current.device != seen.device || current.etag == null))
+                    throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
+                string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
+                if (flag (d, "implicit_newline")) output += "\n";
+                if (str (d, "newline") == "CRLF") output = output.replace ("\n", "\r\n");
+                if (str (d, "newline") == "CR") output = output.replace ("\n", "\r");
+                if (flag (d, "bom")) output = "\ufeff" + output;
+                string charset = str (d, "encoding");
+                size_t len;
+                string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
+                unowned uint8[] bytes = (uint8[]) converted;
+                bytes.length = (int) len;
+                if (create) {
+                    var stream = file.create (FileCreateFlags.PRIVATE);
+                    stream.write_all (bytes, null);
+                    stream.close ();
+                } else file.replace_contents (bytes, current.etag, true, FileCreateFlags.NONE, null);
+            });
+            if (owner != null && before == revision) owner.reattach (this, d, null, draft);
+        }
+    }
+}

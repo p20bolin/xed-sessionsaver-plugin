@@ -1,325 +1,390 @@
-/*
- * dialogs.vala
- *
- * Copyright 2021 Nicola Tudino
- *
- * This file is part of xed-sessionsaver-plugin.
- *
- * xed-sessionsaver-plugin is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3 of the License.
- *
- * xed-sessionsaver-plugin is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with xed-sessionsaver-plugin.  If not, see <http://www.gnu.org/licenses/>.
- *
- * SPDX-License-Identifier: GPL-3.0-only
- */
-
+// SPDX-License-Identifier: GPL-3.0-only
+// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
 
 namespace SessionSaverPlugin {
 
-    public class SessionModel : Gtk.ListStore {
-
-        private const int OBJECT_COLUMN = 0;
-        private const int NAME_COLUMN = 1;
-        private const int N_COLUMNS = 2;
-        private SchemaSessionStore _store; 
-
-        public SessionModel (SchemaSessionStore store) {
-            this._store = store;
-            GLib.Type[] types = {typeof (GLib.SList<GLib.File>), typeof (string)};
-            this.set_column_types (types);
-            Gtk.TreeIter iter;
-            foreach (var session in this._store) {
-                this.append (out iter);
-                this.set (iter, OBJECT_COLUMN, session.session_files);
-                this.set (iter, NAME_COLUMN, session.session_name);
-            }
-            store.session_added.connect_after (this.on_session_added);
-            store.session_removed.connect (this.on_session_removed);
-        }
-
-        public void on_session_added () {
-            Gtk.TreeIter iter;
-            foreach (var session in this._store) {
-                this.append (out iter);
-                this.set (iter, OBJECT_COLUMN, session.session_files);
-                this.set (iter, NAME_COLUMN, session.session_name);
-            }
-        }
-
-        public void on_session_removed (Session session) {
-            Gtk.TreeIter iter;
-            if (this.get_iter_first (out iter)) {
-                while (true) {
-                    Session stored_session = Session ();
-                    this.@get (iter, NAME_COLUMN, out stored_session.session_name, OBJECT_COLUMN, out stored_session.session_files);
-                    if (stored_session == session) {
-                        this.remove (ref iter);
-                        break;
-                    }
-                    if (! this.iter_next (ref iter))
-                        break;
+    internal int ask (Gtk.Window? parent, string message, string[] choices) {
+        var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+            choices.length == 1 ? Gtk.MessageType.INFO : Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, "%s", message);
+        for (int i = 0; i < choices.length; i++) dialog.add_button (choices[i], i);
+        dialog.set_default_response (choices.length - 1);
+        int answer = dialog.run ();
+        dialog.destroy ();
+        return answer;
+    }
+    internal void notice (Gtk.Window? parent, string text) { ask (parent, text, {"OK"}); }
+    internal bool confirm (Gtk.Window parent, string text) { return ask (parent, text, {"Continue","Cancel"}) == 0; }
+    internal string? request_name (Gtk.Window parent, string label, string value) {
+        var d = new Gtk.Dialog.with_buttons (label, parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+            "Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK);
+        var entry = new Gtk.Entry ();
+        entry.margin = 14;
+        entry.width_chars = 36;
+        entry.text = value;
+        entry.activates_default = true;
+        d.get_content_area ().add (entry);
+        d.set_default_response (Gtk.ResponseType.OK);
+        d.show_all ();
+        int answer = d.run ();
+        string name = entry.text.strip ();
+        d.destroy ();
+        return answer == Gtk.ResponseType.OK && name != "" ? name : null;
+    }
+    public class ConfigSessionSaver : Peas.ExtensionBase, PeasGtk.Configurable {
+        public Gtk.Widget create_configure_widget () {
+            var b = new Gtk.Button.with_label ("Recovery Preferences…");
+            b.clicked.connect (() => {
+                var app = (Xed.App) Application.get_default ();
+                var windows = app.get_main_windows ();
+                if (windows != null) {
+                    var w = windows.data.get_data<SessionSaverWindow> ("sessionsaver-owner");
+                    if (w != null) preferences (w);
+                    else notice (null, "Enable SessionSaver & Recovery first.");
                 }
-            }
+            });
+            return b;
         }
     }
 
-    public class SessionSaverDialog : Gtk.Dialog {
-
-        public signal void sessions_updated ();
-
-        private const int NAME_COLUMN = 1;
-        private SchemaSessionStore sessions;
-        private Gtk.ComboBox combobox;
-        private Gtk.Button save_btn;
-        private Xed.Window parent_xed_window;
-
-        public SessionSaverDialog (Xed.Window parent_window, SchemaSessionStore store, string current_session) {
-            this.parent_xed_window = parent_window;
-            this.set_title (_("Save Session"));
-            this.set_transient_for (parent_window);
-            this.set_border_width (10);
-            this.set_resizable (false);
-            this.set_type_hint (Gdk.WindowTypeHint.DIALOG);
-
-            Gtk.Box vbox = (Gtk.Box) this.get_content_area ();
-            vbox.set_orientation (Gtk.Orientation.VERTICAL);
-            vbox.set_spacing (6);
-            
-            this.sessions = store;
-            SessionModel model = new SessionModel (store);
-
-            Gtk.Label label = new Gtk.Label (_("Session Name") + ":");
-            label.set_xalign (0);
-            
-            this.combobox = new Gtk.ComboBox.with_model_and_entry (model);
-            this.combobox.set_entry_text_column (NAME_COLUMN);
-
-            Gtk.Button cancel_btn = (Gtk.Button) this.add_button (_("Cancel"), Gtk.ResponseType.CANCEL);
-            cancel_btn.set_image (new Gtk.Image.from_icon_name ("process-stop", Gtk.IconSize.BUTTON));
-            cancel_btn.set_valign (Gtk.Align.CENTER);
-            this.save_btn = (Gtk.Button) this.add_button (_("Save"), Gtk.ResponseType.OK);
-            this.save_btn.set_image (new Gtk.Image.from_icon_name ("document-save", Gtk.IconSize.BUTTON));
-            this.save_btn.set_valign (Gtk.Align.CENTER);
-            
-            if (current_session == null || current_session == "") {
-                this.on_name_combo_changed (combobox);
-            } else {
-                this.set_combobox_active_by_name (current_session);
+    internal string stamp (int64 time) {
+        if (time == 0) return "None";
+        return new DateTime.from_unix_local (time / 1000000).format ("%b %e, %Y  %H:%M");
+    }
+    internal void preferences (SessionSaverWindow w) {
+        var dialog = new Gtk.Dialog.with_buttons ("Recovery Preferences", w.window, Gtk.DialogFlags.MODAL,
+            "Cancel", Gtk.ResponseType.CANCEL, "Apply", Gtk.ResponseType.APPLY);
+        var grid = new Gtk.Grid ();
+        grid.margin = 18;
+        grid.row_spacing = 8;
+        grid.column_spacing = 12;
+        var p = w.core.settings;
+        var toggles = new Gee.ArrayList<Gtk.CheckButton> ();
+        string[] flags = {"automatic", "resume", "positions"};
+        string[] names = {"Checkpoint local documents and keep changes on quit",
+            "Resume the latest available window on blank launch", "Restore cursor and selection"};
+        int row = 0;
+        for (int i = 0; i < flags.length; i++) {
+            var b = new Gtk.CheckButton.with_label (names[i]);
+            b.active = p.get_boolean (flags[i]);
+            toggles.add (b);
+            grid.attach (b, 0, row++, 2);
+        }
+        var spins = new Gee.ArrayList<Gtk.SpinButton> ();
+        string[] keys = {"idle-seconds","max-seconds","retain"};
+        string[] labels = {"Idle delay (seconds)", "Maximum interval (seconds)", "Closed clean sessions to keep"};
+        int[] limits = {600,3600,1000};
+        for (int i = 0; i < keys.length; i++) {
+            var spin = new Gtk.SpinButton.with_range (1, limits[i], 1);
+            spin.value = p.get_int (keys[i]);
+            spins.add (spin);
+            var label = new Gtk.Label (labels[i]);
+            label.xalign = 0;
+            grid.attach (label, 0, row);
+            grid.attach (spin, 1, row++);
+        }
+        var dir = new Gtk.Entry ();
+        dir.text = w.core.store.path;
+        dir.width_chars = 48;
+        var browse = new Gtk.Button.with_label ("Choose Folder…");
+        browse.clicked.connect (() => {
+            var chooser = new Gtk.FileChooserNative ("Select an empty private folder", dialog,
+                Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel");
+            chooser.local_only = true;
+            if (chooser.run () == Gtk.ResponseType.ACCEPT) dir.text = chooser.get_filename ();
+            chooser.destroy ();
+        });
+        grid.attach (new Gtk.Label ("Private recovery directory (plaintext)"), 0, row++, 2);
+        grid.attach (dir, 0, row);
+        grid.attach (browse, 1, row++);
+        grid.attach (new Gtk.Label ("Excluded directories, one absolute path per line"), 0, row++, 2);
+        var exclude = new Gtk.TextView ();
+        exclude.buffer.text = string.joinv ("\n", p.get_strv ("exclude"));
+        var scroll = new Gtk.ScrolledWindow (null, null);
+        scroll.set_size_request (420, 85);
+        scroll.add (exclude);
+        grid.attach (scroll, 0, row++, 2);
+        var usage = new Gtk.Label ("Checking storage…");
+        var clean = new Gtk.Button.with_label ("Clean Unused Objects");
+        clean.clicked.connect (() => show_usage.begin (w, usage, true));
+        grid.attach (usage, 0, row);
+        grid.attach (clean, 1, row++);
+        show_usage.begin (w, usage, false);
+        dialog.get_content_area ().add (grid);
+        dialog.show_all ();
+        while (dialog.run () == Gtk.ResponseType.APPLY) {
+            var skips = new GenericArray<string> ();
+            bool valid = true;
+            foreach (var line in exclude.buffer.text.split ("\n")) {
+                if (line.strip () == "") continue;
+                if (!Path.is_absolute (line.strip ())) valid = false;
+                skips.add (line.strip ());
             }
-
-            vbox.add (label);
-            vbox.add (combobox);
-
-            combobox.changed.connect (this.on_name_combo_changed);
-            this.response.connect (this.on_response);
-            this.show_all ();
-            this.show ();
-        }
-
-        private bool set_combobox_active_by_name (string option_name) {
-            SessionModel model = (SessionModel) this.combobox.get_model ();
-            Gtk.TreeIter iter;
-            if (model.get_iter_first (out iter)) {
-                while (true) {
-                    string option;
-                    model.@get (iter, NAME_COLUMN, out option);
-                    if (option == option_name) {
-                        this.combobox.set_active_iter (iter);
-                        return true;
-                    }
-                    if (! model.iter_next (ref iter)) {
-                        break;
-                    }
-                }
+            if (!valid || !Path.is_absolute (dir.text.strip ())) {
+                notice (dialog, "Use absolute paths for storage and exclusions.");
+                continue;
             }
-            return false;
-        }
-
-        private void on_name_combo_changed (Gtk.ComboBox combo) {
-            Gtk.Entry entry_field = (Gtk.Entry) combo.get_child ();
-            var name = entry_field.get_text ();
-            this.save_btn.set_sensitive (name.length > 0);
-        }
-
-        private void on_response (Gtk.Dialog dialog, int response_id) {
-            if (response_id == Gtk.ResponseType.OK) {
-                Gtk.Entry entry_field = (Gtk.Entry) this.combobox.get_child ();
-                var name = entry_field.get_text ();
-                var new_session = Session () {session_name = name, session_files = new GLib.SList<GLib.File> ()};
-                foreach (var doc in this.parent_xed_window.get_documents ()) {
-                    if (doc.get_file ().get_location () != null) {
-                       new_session.add_file (doc.get_file ().get_location ().get_uri ());
-                    }
-                }
-                this.sessions.add_session (new_session);
-                this.sessions.save ();
-                this.sessions_updated ();
+            if (dir.text.strip () != w.core.store.path) {
+                if (!confirm (dialog, "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
+                move_store.begin (w, dir.text.strip ());
             }
-            this.destroy ();
+            for (int i = 0; i < flags.length; i++) p.set_boolean (flags[i], toggles[i].active);
+            for (int i = 0; i < keys.length; i++) p.set_int (keys[i], spins[i].get_value_as_int ());
+            p.set_strv ("exclude", skips.data);
+            break;
         }
+        dialog.destroy ();
+    }
+    private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
+        try {
+            int64 n = 0;
+            yield w.core.run (() => { n = w.core.store.usage (clean); });
+            label.label = "Snapshot objects   " + format_size (n);
+        } catch (Error e) { label.label = e.message; }
+    }
+    private async void move_store (SessionSaverWindow w, string path) {
+        try {
+            yield w.core.move (path, (Xed.App) w.window.application);
+            if (w.alive) notice (w.window, "Recovery store verified and moved.");
+        } catch (Error e) { if (w.alive) notice (w.window, "Recovery directory unchanged.\n" + e.message); }
+    }
+    internal void manage_sessions (SessionSaverWindow w) {
+        var manager = new Manager (w);
+        manager.display ();
     }
 
-    public class SessionManagerDialog : Gtk.Dialog {
-
-        public signal void session_selected (Session session);
-        public signal void sessions_updated ();
-        public signal void session_removed (Session session);
-
-        private const int OBJECT_COLUMN = 0;
-        private const int NAME_COLUMN = 1;
-        private SchemaSessionStore sessions;
-        private Xed.Window parent_xed_window;
-        private Gtk.TreeView tree_view;
-        private bool are_sessions_updated = false;
-        private SessionModel model;
-
-        public SessionManagerDialog (Xed.Window parent_window, SchemaSessionStore store) {
-            this.parent_xed_window = parent_window;
-            this.set_title (_("Saved Sessions"));
-            this.set_transient_for (parent_window);
-            this.set_border_width (10);
-            this.set_resizable (false);
-            this.set_type_hint (Gdk.WindowTypeHint.DIALOG);
-            this.sessions = store;
-            this.set_size_request (400, 200);
-
-            this.model = new SessionModel (this.sessions);
-
-            Gtk.Box vbox = (Gtk.Box) this.get_content_area ();
-            vbox.set_orientation (Gtk.Orientation.VERTICAL);
-            vbox.set_spacing (0);
-            Gtk.Box hbox = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-
-            Gtk.ScrolledWindow scrolled_window = new Gtk.ScrolledWindow (null, null);
-            scrolled_window.set_hexpand (true);
-            scrolled_window.set_vexpand (true);
-            scrolled_window.set_shadow_type (Gtk.ShadowType.IN);
-            scrolled_window.hscrollbar_policy = Gtk.PolicyType.NEVER;
-
-            this.tree_view = new Gtk.TreeView.with_model (this.model);
-            Gtk.CellRendererText renderer = new Gtk.CellRendererText ();
-            Gtk.TreeViewColumn column = new Gtk.TreeViewColumn ();
-            column.set_title (_("Session Name"));
-            column.pack_start (renderer, true);
-            column.add_attribute (renderer, "text", NAME_COLUMN);
-            tree_view.append_column (column);
-            scrolled_window.add (tree_view);
-
-            Gtk.Box button_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
-            button_box.set_homogeneous (false);
-            button_box.set_vexpand (true);
-            Gtk.Button open_btn = new Gtk.Button.from_icon_name ("document-open", Gtk.IconSize.BUTTON);
-            Gtk.Button remove_btn = new Gtk.Button.from_icon_name ("edit-delete", Gtk.IconSize.BUTTON);
-            Gtk.Button close_btn = new Gtk.Button.from_icon_name ("process-stop", Gtk.IconSize.BUTTON);
-            open_btn.set_label (_("Open"));
-            open_btn.set_valign (Gtk.Align.CENTER);
-            open_btn.clicked.connect (this.on_open_button_clicked);
-            remove_btn.set_label (_("Remove"));
-            remove_btn.set_valign (Gtk.Align.CENTER);
-            remove_btn.clicked.connect (this.on_delete_button_clicked);
-            close_btn.set_label (_("Close"));
-            close_btn.set_valign (Gtk.Align.CENTER);
-            close_btn.clicked.connect (this.on_close_button_clicked);
-
-            Gtk.Button export_btn = new Gtk.Button.from_icon_name ("document-save", Gtk.IconSize.BUTTON);
-            export_btn.set_label (_("Export"));
-            export_btn.set_valign (Gtk.Align.CENTER);
-            export_btn.clicked.connect (this.on_export_button_clicked);
-            Gtk.Button import_btn = new Gtk.Button.from_icon_name ("document-open", Gtk.IconSize.BUTTON);
-            import_btn.set_label (_("Import"));
-            import_btn.set_valign (Gtk.Align.CENTER);
-            import_btn.clicked.connect (this.on_import_button_clicked);
-
-            button_box.pack_start (open_btn, false, true, 0);
-            button_box.pack_start (remove_btn, false, true, 0);
-            button_box.pack_start (export_btn, false, true, 0);
-            button_box.pack_start (import_btn, false, true, 0);
-            button_box.pack_end (close_btn, false, true, 0);
-
-            this.delete_event.connect (on_delete_event);
-
-            hbox.add (scrolled_window);
-            hbox.add (button_box);
-            vbox.add (hbox);
-            this.show_all ();
-            this.show ();
-        }
-
-        private bool on_delete_event (Gtk.Widget dialog, Gdk.EventAny event) {
-            this.should_save_sessions ();
-            this.destroy ();
-            return true;
-        }
-
-        private Session get_current_session () {
-            Gtk.TreeModel tree_model;
+    internal class Manager : Object {
+        private SessionSaverWindow w;
+        private Settings p;
+        private Gtk.Dialog dialog;
+        private Gtk.Label summary;
+        private Gtk.ListStore rows;
+        private Gtk.TreeView view;
+        private bool open;
+        private bool refreshing;
+        private Catalog data;
+        private string selected_id () {
             Gtk.TreeIter iter;
-            this.tree_view.get_selection ().get_selected (out tree_model, out iter);
-            var session = Session ();
-            tree_model.get (iter, NAME_COLUMN, out session.session_name, OBJECT_COLUMN, out session.session_files);
-            return session;
+            string id = "";
+            if (view.get_selection ().get_selected (null, out iter)) rows.get (iter, 0, out id);
+            return id;
         }
-
-        private void on_open_button_clicked (Gtk.Button button) {
-            Session session = this.get_current_session ();
-            if (session.session_name != "" && session.session_name != null && session.session_files.length () > 0) {
-                this.session_selected (session);
+        public Manager (SessionSaverWindow owner) {
+            w = owner;
+            p = w.core.settings;
+            data = w.core.catalog;
+            dialog = new Gtk.Dialog.with_buttons ("Manage Sessions", w.window,
+                Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, "Close", Gtk.ResponseType.CLOSE);
+            dialog.set_default_size (915, 540);
+            var body = dialog.get_content_area ();
+            body.margin = 14;
+            body.spacing = 10;
+            summary = new Gtk.Label ("");
+            summary.xalign = 0;
+            summary.ellipsize = Pango.EllipsizeMode.END;
+            var top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            top.pack_start (summary, true, true);
+            var actions = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var save = new Gtk.Button.with_label ("Save Session As…");
+            save.clicked.connect (() => w.save_named.begin (false));
+            var update = new Gtk.Button.with_label ("Update Named Session…");
+            update.clicked.connect (() => {
+                var last = data.latest (w.wid);
+                var target = last == null ? data.lookup (selected_id ()) : data.lookup (str (last, "session_id"));
+                if (target == null || !named (target)) notice (dialog, "Select a named session to update.");
+                else w.save_named.begin (true, target);
+            });
+            actions.add (save);
+            actions.add (update);
+            top.pack_end (actions, false, false);
+            body.pack_start (top, false, false);
+            var filters = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+            string[] flags = {"group", "only-current", "only-issues"};
+            string[] names = {"Group by Type", "Current Window only", "Unresolved only"};
+            for (int i = 0; i < flags.length; i++) {
+                var button = new Gtk.CheckButton.with_label (names[i]);
+                p.bind (flags[i], button, "active", SettingsBindFlags.DEFAULT);
+                button.notify["active"].connect (() => { Idle.add (() => { if (open) refresh (); return false; }); });
+                filters.add (button);
             }
-            this.destroy ();
+            var filter = new Gtk.ComboBoxText ();
+            foreach (var name in new string[] {"All", "Named", "Automatic", "Unresolved / Error", "Current Window"})
+                filter.append_text (name);
+            filter.active = p.get_int ("filter");
+            filter.changed.connect (() => { p.set_int ("filter", filter.active); refresh (); });
+            filters.pack_end (filter, false, false);
+            body.pack_start (filters, false, false);
+            rows = new Gtk.ListStore (7, typeof (string), typeof (string), typeof (string), typeof (string),
+                typeof (string), typeof (string), typeof (int));
+            view = new Gtk.TreeView.with_model (rows);
+            view.set_search_column (3);
+            view.row_activated.connect (() => dialog.response (0));
+            string[] headers = {"Type", "Saved", "Session", "Tabs", "Unsaved"};
+            for (int i = 0; i < headers.length; i++) {
+                int index = i;
+                var cell = new Gtk.CellRendererText ();
+                if (i == 2) cell.ellipsize = Pango.EllipsizeMode.MIDDLE;
+                var col = new Gtk.TreeViewColumn.with_attributes (headers[i], cell, "text", i + 1, "weight", 6);
+                col.resizable = true;
+                col.expand = i == 2;
+                col.clickable = i < 4;
+                if (i < 4) col.clicked.connect (() => {
+                    bool desc = index == p.get_int ("order") ? !p.get_boolean ("descending") : index == 1 || index == 3;
+                    p.set_int ("order", index);
+                    p.set_boolean ("descending", desc);
+                    refresh ();
+                });
+                view.append_column (col);
+            }
+            var scroll = new Gtk.ScrolledWindow (null, null);
+            scroll.add (view);
+            body.pack_start (scroll, true, true);
+            var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+            string[] commands = {"Open", "Open in New Window", "Append", "Rename", "Preserve As…", "Update…", "Delete"};
+            for (int i = 0; i < commands.length; i++) {
+                int index = i;
+                var b = new Gtk.Button.with_label (commands[i]);
+                b.clicked.connect (() => dialog.response (index));
+                ops.add (b);
+            }
+            body.pack_end (ops, false, false);
         }
-
-        private void on_delete_button_clicked (Gtk.Button button) {
-            Session session = this.get_current_session ();
-            this.sessions.remove_session (session);
-            this.model.on_session_removed (session);
-            this.are_sessions_updated = true;
-            this.should_save_sessions ();
-        }
-
-        private void on_close_button_clicked (Gtk.Button button) {
-            this.should_save_sessions ();
-            this.destroy ();
-        }
-
-        private void should_save_sessions () {
-            if (are_sessions_updated) {
-                this.sessions.save ();
-                this.are_sessions_updated = false;
-                this.sessions_updated ();
+        private void refresh () {
+            if (!open) return;
+            string keep = selected_id ();
+            var last = data.latest (w.wid);
+            var auto_set = data.lookup (w.auto_id);
+            var from = data.lookup (w.opened);
+            string last_text = last == null ? "None" : title (data.lookup (str (last, "session_id"))) +
+                "   " + stamp (num (last, "saved_at"));
+            string recovery = auto_set == null ? "Pending" : stamp (num (auto_set, "saved_at"));
+            if (!p.get_boolean ("automatic")) recovery = "Disabled";
+            summary.label = "Current window   ·   %u tabs   ·   %u unsaved\nLast named save    %s\nAutomatic recovery    %s".printf (
+                w.window.get_documents ().length (),
+                w.window.get_unsaved_documents ().length (),
+                last_text, w.core.problem ?? recovery) + (from == null ? "" : "\nOpened from    " + title (from));
+            if (auto_set != null && count (auto_set, true) > 0)
+                summary.label += "\n%d unresolved".printf (count (auto_set, true));
+            var list = new Listing (data, w.wid);
+            list.filter = p.get_int ("filter");
+            list.grouped = p.get_boolean ("group");
+            list.current_only = p.get_boolean ("only-current");
+            list.issues_only = p.get_boolean ("only-issues");
+            list.order = p.get_int ("order");
+            list.descending = p.get_boolean ("descending");
+            for (int i = 0; i < 4; i++) {
+                var column = view.get_column (i);
+                column.sort_indicator = i == list.order;
+                column.sort_order = list.descending ? Gtk.SortType.DESCENDING : Gtk.SortType.ASCENDING;
+            }
+            var sessions = new Gee.ArrayList<Json.Object> ();
+            foreach (var key in data.sessions.get_members ()) {
+                var s = data.lookup (key);
+                if (list.includes (s)) sessions.add (s);
+            }
+            sessions.sort (list.compare);
+            rows.clear ();
+            int group = -1;
+            string[] groups = {"Unresolved / Error","Current Window","Named","Automatic"};
+            foreach (var s in sessions) {
+                Gtk.TreeIter iter;
+                if (list.grouped && group != list.group (s)) {
+                    group = list.group (s);
+                    rows.append (out iter);
+                    rows.set (iter, 0, "", 1, groups[group], 6, 700);
+                }
+                string id = str (s, "session_id");
+                string kind = named (s) ? "Named" : "Automatic";
+                if (list.catalog.associated (w.wid, s)) kind += " · Current";
+                string label = title (s);
+                if (flag (s, "damaged")) label += "  [Damaged]";
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = docs (s).get_object_element (i);
+                    if (unresolved (d)) label += "\n" + str (d, "display_name") + " · " + str (d, "source_status");
+                }
+                rows.append (out iter);
+                rows.set (iter, 0, id, 1, kind, 2, stamp (num (s, "saved_at")), 3, label,
+                          4, docs (s).get_length ().to_string (), 5, count (s).to_string (), 6, 400);
+                if (keep == id) view.get_selection ().select_iter (iter);
             }
         }
-
-        private void on_export_button_clicked (Gtk.Button button) {
-            sessions.export_sessions (this.parent_xed_window);
+        private void updated () {
+            data = w.core.catalog;
+            refresh ();
+            reload.begin ();
         }
-
-        private void on_import_button_clicked (Gtk.Button button) {
-            Gtk.MessageType message_type = Gtk.MessageType.ERROR;
-            string msg = "Import failed!";
-            if (sessions.import_sessions (this.parent_xed_window)) {
-                message_type = Gtk.MessageType.INFO;
-                msg = "Saved sessions succesfully imported.";
-                this.sessions_updated ();
+        private async void reload () {
+            if (refreshing) return;
+            refreshing = true;
+            try {
+                Catalog snapshot = null;
+                var excluded = w.core.exclusions ();
+                yield w.core.run (() => {
+                    var store = w.core.store;
+                    snapshot = store.read ();
+                    foreach (var key in snapshot.sessions.get_members ()) {
+                        var s = snapshot.lookup (key);
+                        for (uint i = 0; i < docs (s).get_length (); i++) {
+                            var d = docs (s).get_object_element (i);
+                            try {
+                                var disk = new Disk (d, excluded);
+                                string state = disk.compare (d, store.payload (d, "base"), store.payload (d, "draft"));
+                                if (state == "modified" || state == "clean") state = "available";
+                                d.set_string_member ("source_status", state);
+                            } catch (Error e) { s.set_boolean_member ("damaged", true); }
+                        }
+                    }
+                });
+                if (open && num (snapshot.root, "generation") >= num (data.root, "generation")) {
+                    data = snapshot;
+                    refresh ();
+                }
+            } catch (Error e) { if (open) summary.label = e.message; }
+            finally { refreshing = false; }
+        }
+        private async void change (Json.Object selected, string? name, bool preserve) {
+            try {
+                Catalog c = null;
+                var id = w.wid;
+                yield w.core.run (() => { c = w.core.store.manage (selected, name, preserve ? id : null); });
+                w.core.publish (c);
+            } catch (Error e) { if (open) { notice (dialog, e.message); reload.begin (); } }
+        }
+        public void display () {
+            open = true;
+            w.core.refreshed.connect (updated);
+            updated ();
+            dialog.show_all ();
+            while (w.alive) {
+                int answer = dialog.run ();
+                if (answer < 0) break;
+                var s = data.lookup (selected_id ());
+                if (s == null) { notice (dialog, "Select a session first."); continue; }
+                if (answer <= 2) {
+                    bool append = answer == 2;
+                    if (!append && !named (s) && str (s, "window_id") == w.wid) {
+                        notice (dialog, "This window already owns that recovery set. Use Append to open a copy.");
+                        continue;
+                    }
+                    var dest = w;
+                    if (answer == 1 || (!append && (w.window.get_documents ().length () > 1 ||
+                        (w.window.get_active_document () != null && !w.window.get_active_document ().is_untouched ())))) {
+                        var other = ((Xed.App) w.window.application).create_window (w.window.get_screen ());
+                        other.show ();
+                        dest = other.get_data<SessionSaverWindow> ("sessionsaver-owner");
+                    }
+                    if (dest != null) dest.open_session.begin (s, append);
+                    break;
+                } else if (answer == 3 || answer == 4) {
+                    var name = request_name (dialog, answer == 3 ? "Rename" : "Preserve As", title (s));
+                    if (name != null) change.begin (s, name, answer == 4);
+                } else if (answer == 5) {
+                    if (named (s)) w.save_named.begin (true, s);
+                    else notice (dialog, "Use Preserve As to save an automatic recovery set as a named snapshot.");
+                } else if (confirm (dialog, "Delete “" + title (s) + "” including any unsaved drafts?"))
+                    change.begin (s, null, false);
             }
-            Gtk.MessageDialog msg_dialog = new Gtk.MessageDialog (
-                this.parent_xed_window,
-                Gtk.DialogFlags.DESTROY_WITH_PARENT | Gtk.DialogFlags.MODAL,
-                message_type,
-                Gtk.ButtonsType.CLOSE,
-                msg
-            );
-            msg_dialog.response.connect (close_dialog);
-            msg_dialog.run ();
-        }
-
-        private void close_dialog (Gtk.Dialog dialog, int response_id) {
+            open = false;
+            w.core.refreshed.disconnect (updated);
             dialog.destroy ();
         }
     }

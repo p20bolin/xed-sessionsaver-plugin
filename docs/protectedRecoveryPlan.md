@@ -1,0 +1,138 @@
+# Protected and offline recovery for Xed
+
+**Status — Deferred design, 2026-12-17.** The December review moved Phase 2 here. Begin implementation only after the [local recovery plan](keepUnsavedChgsPlan.md) passes its data-integrity, shutdown and maintainer daily-use criteria. Nothing here enables protected or remote tracking in the trial build.
+
+## 1. Scope and goals
+
+**U8 — Disconnected storage.** Reboot with a Cryptomator vault locked or a network drive unavailable. Retain session entries and continue working from encrypted cached copies.
+
+**U9 — Reconnection.** Reconnect an unavailable source after editing its offline copy. Detect changes made independently at either end.
+
+This plan owns requirement R16. It reuses the source identity, conflict handling, window leases, atomic catalog updates and manager behavior of the local plan. Each implementation group needs its own review and tests.
+
+| Requirement | Acceptance condition |
+|---|---|
+| P2-R1 | The locked store protects managed contents and identifying metadata. Only a minimal format and key-derivation header and opaque storage structure remain visible |
+| P2-R2 | Encryption, password changes, optional keyring unlock and migration fail safely. No plaintext fallback when locked or corrupt |
+| P2-R3 | Protected mounts and remote sources require separate explicit opt-ins and encryption of the whole store |
+| P2-R4 | Cache clean content and pending edits of opted-in sources, preserving the editing base and document identities through offline use |
+| P2-R5 | Verify the returning source, block writes to an unmounted path and require explicit conflict resolution before replacement |
+| P2-R6 | Require informed consent for decrypted merge exports and offer cleanup |
+
+## 2. What protection means
+
+Design for someone obtaining a **locked** recovery folder, a copy of a backup or an offline disk. They should be unable to read drafts, cached originals, source paths, project names or associations without unlocking the store. Detect tampering, truncation and incorrect keys before using a record. Apply the same boundary to current and preceding catalogs, per-document fallback objects and temporary publication files. Avoid sensitive data in logs or lock names.
+
+Document what remains observable, including approximate storage size, object counts and update times. Authentication alone cannot establish that a complete older backup is the latest store. Treat rollback detection as an open design issue.
+
+An unlocked editor exposes text to the logged-in user. A compromised running account, privileged process, screen or clipboard capture, swap, external editor, intentionally decrypted export or earlier plaintext backup is outside this protection. Keyring availability changes who can unlock the store. Explain this before opting in. Do not promise secure erasure on filesystems that may retain prior blocks.
+
+## 3. Storage and unlock design
+
+Encrypt the entire plugin-managed recovery store when protected or remote tracking is enabled, including filenames, URIs, session names, window associations, save histories, document contents and base snapshots.
+
+Use established cryptographic library interfaces for the following operations.
+
+- libsodium Argon2id password derivation.
+- A randomly generated recovery master key wrapped by the password-derived key.
+- Authenticated encryption using libsodium's XChaCha20-Poly1305 secretstream interface.
+- Optional libsecret integration for the desktop keyring.
+
+Store the format version, derivation parameters, random salt and wrapped key in the minimal unencrypted store header.
+
+Use unique encryption state for each content object and authenticate catalog metadata. Reject incomplete, corrupted or incorrectly authenticated records.
+
+Password changes rewrap the master key. Keyring integration is an explicit preference.
+
+A locked recovery store must never silently fall back to plaintext storage. A forgotten password without an available keyring copy makes the encrypted recovery data inaccessible.
+
+Encryption migration must verify the encrypted destination before retiring earlier plaintext recovery records and explain the limits of secure deletion on the underlying filesystem.
+
+[libsodium password hashing](https://doc.libsodium.org/password_hashing/default_phf) · [Authenticated file encryption](https://doc.libsodium.org/secret-key_cryptography/secretstream) · [libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/)
+
+Protect the entire catalog because paths, session history and names can disclose the subject of a project even when file contents are encrypted. Keep keyring access optional so password-only unlock remains possible.
+
+## 4. Source identity, offline editing and reconnection
+
+Cryptomator can expose unlocked files through FUSE or WebDAV, so a local-looking pathname alone is insufficient to classify a document. [Cryptomator volume types](https://docs.cryptomator.org/desktop/volume-type/)
+
+Associate protected sources with a configured source identity, mount root and relative document path.
+
+Maintain separate opt-in settings for protected mounts and remote connections.
+
+Cache the complete last-known clean content of each opted-in document. When edited, retain that clean original as the merge base and checkpoint the draft independently.
+
+When a protected source disappears, follow these steps.
+
+1. Preserve its session record and source identity.
+2. Mark the source unavailable.
+3. Reopen the encrypted cached copy after recovery-store unlock.
+4. Allow continued offline editing.
+5. Keep the document detached from the unavailable destination.
+6. Offer Retry Connection, Locate Source or Save As.
+
+An unavailable mount must never cause Xed to create a replacement file in the underlying empty mount directory.
+
+When the source returns, verify its identity and compare the base, draft and current versions using the same conflict rules as local documents.
+
+| Offline state | Reconnected source | Result |
+|---|---|---|
+| Clean | Unchanged | Reattach |
+| Clean | Changed | Refresh from source |
+| Modified | Unchanged | Reattach as modified |
+| Modified | Matches draft | Reattach as clean |
+| Modified | Changed independently | Present conflict dialog |
+| Any | Identity uncertain | Require explicit confirmation |
+| Any | Still unavailable | Retain offline state |
+
+Avoid storing connection passwords or authentication tokens in document URIs.
+
+For protected documents, external merge preparation requires explicit consent to create decrypted temporary files. Offer a private destination, explain the exposure and provide cleanup.
+
+A missing remote connection or locked volume remains an unavailable source. Do not issue background connection loops. Use explicit Retry or a relevant connectivity event. The automatic set owns sourced edits and the last known clean comparison base. Named layouts retain references according to D2 of the local plan.
+
+## 5. Phases, tests and rollout
+
+### Phase 2A — Encrypted storage
+
+- [ ] Implement the encryption provider and password setup.
+- [ ] Implement authenticated store migration.
+- [ ] Implement optional keyring integration.
+- [ ] Implement password changes and locked-store handling.
+- [ ] Test interrupted migrations, incorrect passwords and corrupted encrypted objects.
+- [ ] Verify protected content and session metadata never enter plaintext recovery storage.
+
+### Phase 2B — Offline documents
+
+- [ ] Implement protected source registration and mount identification.
+- [ ] Implement remote source preferences.
+- [ ] Cache clean documents and modified drafts.
+- [ ] Implement offline editing and reconnection.
+- [ ] Implement protected-document conflict and merge workflows.
+- [ ] Validate using a disposable Cryptomator vault and controlled remote storage.
+
+### Phase 2C — Acceptance and rollout
+
+- [ ] Test reboot with a locked vault.
+- [ ] Test unavailable network sources.
+- [ ] Test changes made independently while disconnected.
+- [ ] Test mount-point reuse and incorrect source identity.
+- [ ] Test keyring availability and password fallback.
+- [ ] Repeat performance and failure-recovery testing.
+- [ ] Document security properties and recovery limitations.
+
+| Tests | Expected result | Requirements |
+|---|---|---|
+| Locked store inspection, including recovery, fallback and staging artifacts | No recognizable content or identifying catalog fields | P2-R1, P2-R3 |
+| Incorrect password, unavailable keyring, password change or interrupted migration | No fallback to plaintext. Last verified store remains usable with the appropriate key | P2-R1, P2-R2 |
+| Corrupt or truncate an encrypted record | Authentication fails before use. Preserve other valid work | P2-R1, P2-R2 |
+| Reboot with a locked disposable vault or unavailable network, including expired credentials | Unlock recovery independently. Retain clean and modified documents and permit offline editing | P2-R3, P2-R4 |
+| Change a file at either end and reconnect. Substitute a different mount at the same path | Apply the reconnection table. Prevent writes to an incorrect or missing volume | P2-R4, P2-R5 |
+| Decline, then approve protected merge export and run cleanup | No decrypted file before consent. Only private requested exports remain until cleanup | P2-R6 |
+
+## 6. Questions before implementation
+
+- Which metadata must remain outside the encrypted header for locking and safe recovery? Start with opaque local identifiers and test that source names cannot leak.
+- How should users distinguish an intentional restore from replay of a complete old store? Document the limits before offering rollback checks.
+- What are the default lock interval, offline cache limits and authentication retry behavior? Measure with disposable sources before selecting defaults.
+- How should automatic keyring unlock interact with desktop locking? Keep it off by default and require an explicit explanation of the tradeoff.

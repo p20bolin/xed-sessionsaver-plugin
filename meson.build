@@ -1,5 +1,5 @@
 # project name and programming language
-project('com.github.tudo75.xed-sessionsaver-plugin', ['vala', 'c'], version: '0.1.0')
+project('com.github.tudo75.xed-sessionsaver-plugin', ['vala', 'c'], version: '0.2.0')
 
 assert('com.github.tudo75.xed-sessionsaver-plugin.gschema.xml'==meson.project_name() + '.gschema.xml', 'proj name and gschema file not the same')
 
@@ -55,5 +55,11 @@ PKGCONFIG_DEPS = [
 subdir('po')
 subdir('src')
 subdir('data')
+
+store_tests = executable('store-tests',
+    ['tests/store.vala', 'src/session.vala', 'src/storage.vala', 'src/source.vala'],
+    dependencies: [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
+    vala_args: ['--pkg=posix'])
+test('recovery store and decisions', store_tests, env: ['G_DEBUG=fatal-warnings'])
 
 meson.add_install_script('build-aux/post_install.py')

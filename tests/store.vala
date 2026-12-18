@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using SessionSaverPlugin;
+
+private Snapshot make_snapshot (string wid, string name, string draft, string? id = null) {
+    var s = session (wid, name);
+    if (id != null) s.set_string_member ("session_id", id);
+    var snap = new Snapshot (s);
+    var d = document ("file:///tmp/test", "test");
+    d.set_boolean_member ("modified", true);
+    snap.add (d, "original", draft);
+    return snap;
+}
+private void transactions (string path) throws Error {
+    var store = new Store (path);
+    var w = uuid ();
+    var w2 = uuid ();
+    store.read ();
+    var lock1 = store.claim (w);
+    bool refused = false;
+    try { var lock2 = store.claim (w); } catch (IOError.BUSY e) { refused = true; }
+    assert (refused);
+    var a = make_snapshot (w, "A", "one");
+    var b = make_snapshot (w, "B", "two");
+    var other = make_snapshot (w2, "C", "three");
+    var id = str (a.record, "session_id");
+    store.commit (a, 0);
+    new Store (path).commit (other, 0);
+    store.commit (b, 0);
+    var update = make_snapshot (w, "A", "next", id);
+    var c = store.commit (update, num (a.record, "generation"));
+    assert (c.events.get_length () == 4 && c.sessions.get_size () == 3);
+    assert (str (c.latest (w), "session_id") == id);
+    var auto_set = make_snapshot (w, "", "next");
+    c = store.commit (auto_set, 0);
+    assert (c.events.get_length () == 4 && str (c.latest (w), "session_id") == id);
+    assert (str (docs (auto_set.record).get_object_element (0), "draft_object") ==
+            str (docs (update.record).get_object_element (0), "draft_object"));
+    bool stale = false;
+    try { store.commit (make_snapshot (w2, "A", "lost", id), num (a.record, "generation")); }
+    catch (IOError.BUSY e) { stale = true; }
+    assert (stale && store.read ().events.get_length () == 4);
+    c = store.manage (update.record, "Renamed");
+    assert (str (c.lookup (id), "name") == "Renamed" && str (c.latest (w), "session_id") == id);
+    c = store.manage (c.lookup (id), null);
+    assert (str (c.latest (w), "session_id") == str (b.record, "session_id"));
+    assert (c.events.get_length () == 2 && c.latest (w2) != null);
+    assert (store.usage (true) > 0);
+    var owners = new Gee.ArrayList<string> ();
+    owners.add (w);
+    var dest = store.migrate (path + "-moved", owners);
+    assert (encode (dest.read ().root) == encode (c.root));
+    assert (store.usage (false) == dest.usage (false));
+}
+private void damage (string path) throws Error {
+    var store = new Store (path);
+    var wid = uuid ();
+    var a = make_snapshot (wid, "", "good");
+    string id = str (a.record, "session_id");
+    store.commit (a, 0);
+    var b = make_snapshot (wid, "", "break", id);
+    store.commit (b, num (a.record, "generation"));
+    var d = docs (b.record).get_object_element (0);
+    durable (path + "/objects/" + str (d, "draft_object"), "bad");
+    bool fallback;
+    var recovered = store.restore (id, out fallback);
+    assert (fallback && recovered.payloads[str (docs (a.record).get_object_element (0), "document_id") + "draft"] == "good");
+    durable (path + "/catalog.json", "{");
+    assert (store.read ().fallback);
+    var untouched = read_text (path + "/catalog.previous.json");
+    var next = make_snapshot (wid, "", "fixed", id);
+    store.commit (next, num (a.record, "generation"));
+    assert (read_text (path + "/catalog.previous.json") == untouched);
+    assert (!store.read ().fallback);
+    string link = path + "/link";
+    assert (Posix.symlink (path + "/objects", link) == 0);
+    bool rejected = false;
+    try { new Store (link).read (); } catch (IOError.PERMISSION_DENIED e) { rejected = true; }
+    assert (rejected);
+}
+private string read_text (string path) throws Error {
+    string text;
+    FileUtils.get_contents (path, out text);
+    return text;
+}
+private void decisions (string path) throws Error {
+    var file = File.new_for_path (path + "/Å notes");
+    durable (file.get_path (), "aaa\r\n");
+    var d = document (file.get_uri (), "Å notes");
+    d.set_boolean_member ("implicit_newline", true);
+    var disk = new Disk (d, {});
+    disk.establish (d, "aaa");
+    assert (disk.newline == "CRLF" && disk.compare (d, "aaa", "bbb") == "modified");
+    assert (disk.compare (d, "abc", "aaa") == "clean");
+    FileUtils.unlink (file.get_path ());
+    disk = new Disk (d, {});
+    assert (disk.status == "missing" && disk.can_recreate);
+    durable (file.get_path (), "ccc\r\n");
+    disk = new Disk (d, {});
+    assert (disk.compare (d, "aaa", "bbb") == "conflict");
+    var folder = disk.export_merge (new Store (path), d, "aaa", "bbb");
+    assert (read_text (folder + "/Å notes.base") == "aaa");
+    assert (read_text (folder + "/Å notes.recovered") == "bbb");
+    assert (read_text (folder + "/Å notes.current") == "ccc");
+    assert (!permitted (file.get_uri (), {path}) && !permitted ("sftp://example/file", {}));
+    var c = new Catalog ();
+    Variant legacy = new Variant.parsed ("[['Legacy','', 'file:///tmp/unknown-file']]");
+    import_legacy (c, legacy, {"",file.get_uri ()}, {});
+    import_legacy (c, legacy, {"",file.get_uri ()}, {});
+    assert (c.sessions.get_size () == 2 && c.events.get_length () == 0);
+    string wid = uuid ();
+    var a = make_snapshot (wid, "Alpha", "text");
+    docs (a.record).get_object_element (0).set_string_member ("source_status","missing");
+    c.put (a.record, 0);
+    var list = new Listing (c, wid);
+    assert (list.group (a.record) == 0);
+    list.current_only = list.issues_only = true;
+    foreach (int i in new int[] {0,1,3,4}) {
+        list.filter = i;
+        assert (list.includes (a.record));
+    }
+    list.filter = 2;
+    assert (!list.includes (a.record));
+    var b = make_snapshot (wid, "Bravo", "draft");
+    list.grouped = false;
+    list.order = 2;
+    list.descending = false;
+    assert (list.compare (a.record,b.record) < 0);
+    list.descending = true;
+    assert (list.compare (a.record,b.record) > 0);
+    list.order = 3;
+    assert (list.compare (a.record,b.record) == strcmp (str (a.record,"session_id"), str (b.record,"session_id")));
+}
+int main () {
+    try {
+        string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
+        transactions (folder + "/storage");
+        damage (folder + "/damage");
+        decisions (folder);
+        stdout.printf ("Recovery tests passed\n");
+        return 0;
+    } catch (Error e) { stderr.printf ("%s\n", e.message); return 1; }
+}

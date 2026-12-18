@@ -1,0 +1,526 @@
+"""Run the installed Xed with isolated data, settings, D-Bus and X server."""
+import json
+import os
+from pathlib import Path
+import resource
+import subprocess
+import sys
+import tempfile
+import time
+
+from Xlib import X, XK, display
+from Xlib.ext import xtest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = 'com.github.tudo75.xed-sessionsaver-plugin'
+lab = ROOT / 'build' / 'gui'
+
+
+def launch():
+    lab.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=lab))
+    print(folder, flush=True)
+    env = os.environ.copy()
+    for key in ['SESSION_MANAGER', 'AT_SPI_BUS_ADDRESS', 'DBUS_SESSION_BUS_ADDRESS',
+                'GSETTINGS_SCHEMA_DIR', 'GTK_MODULES']:
+        env.pop(key, None)
+    for field in ['DATA_HOME', 'STATE_HOME', 'CONFIG_HOME', 'CACHE_HOME', 'RUNTIME_DIR']:
+        path = folder / field
+        path.mkdir(mode=0o700)
+        env['XDG_' + field] = str(path)
+    env.update(GTK_USE_PORTAL="0", GSETTINGS_BACKEND='keyfile', NO_AT_BRIDGE='1', LANG='C.UTF-8',
+               GIO_USE_VFS='local', XDG_CURRENT_DESKTOP='X-Cinnamon')
+    subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
+                   env=env, check=True, stdout=subprocess.DEVNULL)
+    command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
+               'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
+               'inside', *sys.argv[1:]]
+    with (folder / 'bus.log').open('w') as err:
+        return subprocess.call(command, env=env, cwd=folder, stderr=err)
+
+
+def settings(value, key='active-plugins', schema='org.x.editor.plugins'):
+    subprocess.run(['gsettings', 'set', schema, key, str(value)], check=True)
+
+
+def keys(*specs):
+    for spec in specs:
+        codes = [screen.keysym_to_keycode(XK.string_to_keysym(k)) for k in spec.split('+')]
+        assert all(codes), spec
+        for code in codes:
+            xtest.fake_input(screen, X.KeyPress, code)
+        for code in reversed(codes):
+            xtest.fake_input(screen, X.KeyRelease, code)
+        screen.sync()
+        time.sleep(.13)
+
+
+def windows():
+    prop = screen.screen().root.get_full_property(screen.intern_atom('_NET_CLIENT_LIST'),
+                                                  X.AnyPropertyType)
+    if prop is None:
+        return []
+    return [screen.create_resource_object('window', wid).get_wm_name() or '' for wid in prop.value]
+
+
+def shot(name):
+    from PIL import Image
+    root = screen.screen().root
+    image = root.get_image(0, 0, 1100, 800, X.ZPixmap, 0xffffffff)
+    Image.frombytes('RGB', (1100, 800), image.data, 'raw', 'BGRX').save(name + '.png')
+
+
+def start(*files):
+    proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    running.append(proc)
+    time.sleep(1.7 if len(running) == 1 else .95)
+    return proc
+
+
+store = Path('STATE_HOME/xed/session-recovery')
+
+
+def catalog():
+    return json.loads((store / 'catalog.json').read_text())
+
+
+def latest():
+    return max((s for s in catalog()['sessions'].values() if s['type'] == 'automatic'),
+               key=lambda s: s['saved_at'])
+
+
+def payload(doc, kind='draft'):
+    return (store / 'objects' / doc[kind + '_object']).read_text()
+
+
+def quit_app(app, command='Control_L+q'):
+    keys(command)
+    assert app.wait(5) == 0
+    time.sleep(.2)
+
+
+def smoke():
+    app = start()
+    keys('a', 'Control_L+n', 'b')
+    quit_app(app)
+    first = latest()
+    assert [payload(d) for d in first['documents']] == ['a', 'b']
+    app = start()
+    print(windows(), flush=True)
+    keys('c')
+    quit_app(app, 'Alt_L+F4')
+    second = latest()
+    assert [payload(d) for d in second['documents']] == ['a', 'bc']
+    assert first['window_id'] == second['window_id']
+    path = Path('example.conf')
+    path.write_text('base')
+    app = start(str(path))
+    keys('Control_L+End','z')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert payload(doc, 'base') == 'base' and payload(doc) == 'basez'
+    app = start()
+    keys('Control_L+End','y')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'basezy'
+    assert path.read_text() == 'base'
+    print('smoke passed', flush=True)
+
+
+
+def recovery():
+    path = Path('résumé file.conf')
+    path.write_text('abc')
+    before = path.stat()
+    app = start(str(path))
+    keys('Control_L+End', 'd')
+    path.write_text('xyz')
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert payload(doc, 'base') == 'abc' and payload(doc) == 'abcd'
+    app = start()
+    shot('conflict')
+    keys('Return')
+    quit_app(app)
+    assert path.read_text() == 'xyz'
+    assert latest()['documents'][0]['source_status'] == 'conflict'
+    path.rename('away')
+    app = start()
+    shot('missing')
+    keys('Control_L+End', 'e')
+    quit_app(app)
+    missing = latest()['documents'][0]
+    assert missing['source_status'] == 'missing' and missing['detached']
+    assert missing['origin'] == 'local' and missing['source_uri'] == path.resolve().as_uri()
+    assert payload(missing) == 'abcde' and payload(missing, 'base') == 'abc'
+    app = start()
+    keys('Control_L+End', 'f')
+    path.write_text('third')
+    keys('Control_L+s')
+    time.sleep(.55)
+    shot('returned')
+    keys('Return')
+    quit_app(app)
+    assert path.read_text() == 'third'
+    assert payload(latest()['documents'][0]) == 'abcdef'
+    print('recovery passed', flush=True)
+
+
+def named():
+    app = start('--new-document')
+    keys('a','Control_L+Alt_L+s','o','n','e','Return')
+    time.sleep(.25)
+    shot('named')
+    assert len(catalog()['named_save_history']) >= 1
+    keys('b','Control_L+Alt_L+s','t','w','o','Return')
+    time.sleep(.25)
+    keys('Control_L+Alt_L+m')
+    time.sleep(.5)
+    shot('manager')
+    keys('Escape')
+    quit_app(app)
+    history = catalog()['named_save_history']
+    assert [catalog()['sessions'][e['session_id']]['name'] for e in history[-2:]] == ['one','two']
+    assert latest()['window_id'] == history[-1]['window_id']
+    assert payload(catalog()['sessions'][history[-2]['session_id']]['documents'][0]) == 'a'
+    print('named passed', flush=True)
+
+
+def crash():
+    settings(1,'idle-seconds',SCHEMA)
+    app = start('--new-document')
+    keys('x','y')
+    time.sleep(1.5)
+    saved = latest()
+    app.kill()
+    app.wait()
+    time.sleep(.2)
+    app = start()
+    keys('z')
+    quit_app(app)
+    assert latest()['window_id'] == saved['window_id']
+    assert payload(latest()['documents'][0]) == 'xyz'
+    print('crash passed', flush=True)
+
+
+def failure():
+    settings(1,'idle-seconds',SCHEMA)
+    app = start('--new-document')
+    keys('a')
+    time.sleep(1.5)
+    before = catalog()
+    (store/'objects').chmod(0o500)
+    keys('r','Control_L+q')
+    time.sleep(.5)
+    shot('failed-write')
+    assert app.poll() is None
+    assert catalog() == before
+    keys('Escape')
+    (store/'objects').chmod(0o700)
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'ar'
+    print('failure passed', flush=True)
+
+
+def explicit():
+    settings(1,'idle-seconds',SCHEMA)
+    path = Path('first.txt')
+    path.write_bytes(b'one\r\ntwo\r\n')
+    app = start(str(path))
+    keys('Control_L+End', 'e')
+    time.sleep(1.3)
+    keys('Control_L+s')
+    time.sleep(.55)
+    assert b'twoe' in path.read_bytes()
+    saved = path.read_bytes()
+    keys('Control_L+n','z','Control_L+w','Escape')
+    time.sleep(1.3)
+    assert payload(latest()['documents'][1]) == 'z'
+    keys('Control_L+w')
+    shot('discard')
+    keys('Alt_L+w')
+    time.sleep(.35)
+    assert len(latest()['documents']) == 1
+    keys('Control_L+End', 'f')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['newline'] == 'CRLF'
+    assert payload(doc).endswith('twoef')
+    app = start()
+    keys('Control_L+s')
+    time.sleep(.6)
+    assert b'twoef' in path.read_bytes() and b'\r\n' in path.read_bytes()
+    assert path.read_bytes() != saved
+    quit_app(app)
+    assert not latest()['documents'][0]['modified']
+    print('explicit passed', flush=True)
+
+
+def multi():
+    app = start('--new-document')
+    keys('x','Control_L+Alt_L+s','f','i','r','s','t','Return')
+    time.sleep(.35)
+    new = start('--new-window')
+    keys('y','Control_L+Alt_L+s','l','a','s','t','Return')
+    time.sleep(.35)
+    assert len(windows()) == 2
+    keys('Control_L+q')
+    time.sleep(.4)
+    assert len(windows()) == 1
+    quit_app(app,'Alt_L+F4')
+    names = {s['name']:s for s in catalog()['sessions'].values() if s['type'] == 'named'}
+    assert names['first']['window_id'] != names['last']['window_id']
+    ids = {s['window_id']:payload(s['documents'][0]) for s in catalog()['sessions'].values()
+           if s['type'] == 'automatic' and s['documents'] and s['documents'][0]['modified']}
+    assert ids[names['first']['window_id']] == 'x' and ids[names['last']['window_id']] == 'y'
+    print('multi passed', flush=True)
+
+
+def reattach():
+    path = Path('detached.txt')
+    path.write_text('base')
+    app = start(str(path))
+    keys('Control_L+End','z')
+    quit_app(app)
+    path.rename('hidden')
+    app = start()
+    keys('Control_L+s','Escape')
+    assert not path.exists()
+    Path('hidden').rename(path)
+    time.sleep(.8)
+    shot('reattach')
+    keys('Left','Return')
+    time.sleep(.55)
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert not doc.get('detached') and doc['modified']
+    assert payload(doc) == 'basez' and path.read_text() == 'base'
+    path.unlink()
+    app = start()
+    keys('Control_L+s','Home','Left','Left','Return')
+    time.sleep(.25)
+    shot('recreate')
+    keys('Left','Return')
+    time.sleep(.7)
+    assert path.read_text().rstrip() == 'basez'
+    quit_app(app)
+    assert not latest()['documents'][0]['modified']
+    print('reattach passed', flush=True)
+
+
+def save_as():
+    path = Path('source.txt')
+    path.write_text('source')
+    app = start(str(path))
+    keys('Control_L+End', 'x')
+    quit_app(app)
+    path.unlink()
+    app = start()
+    keys('Control_L+Shift_L+s')
+    time.sleep(.55)
+    keys('Escape')
+    time.sleep(.2)
+    quit_app(app)
+    assert latest()['documents'][0]['source_status'] == 'missing'
+    app = start()
+    keys('Control_L+Shift_L+s')
+    time.sleep(.55)
+    keys('Control_L+a', 's', 'a', 'v', 'e', 'd', 'Return')
+    time.sleep(.9)
+    shot('save-as')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['source_status'] == 'available' and not doc['modified']
+    assert doc['source_uri'].endswith('/saved') and not path.exists()
+    print('save_as passed', flush=True)
+
+
+def toggle():
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('b')
+    time.sleep(1.4)
+    initial = latest()
+    settings(['sort'])
+    time.sleep(.65)
+    settings(['sessionsaver'])
+    time.sleep(.85)
+    keys('c')
+    quit_app(app,'Alt_L+F4')
+    assert payload(latest()['documents'][0]) == 'bc'
+    assert initial['window_id'] == latest()['window_id']
+    print('toggle passed', flush=True)
+
+
+def exclude():
+    private = Path('private')
+    private.mkdir()
+    path = private / 'plain.txt'
+    path.write_text('private text')
+    settings([str(private.resolve())], 'exclude', SCHEMA)
+    app = start(str(path))
+    keys('Control_L+End', 'z', 'Control_L+q')
+    time.sleep(.4)
+    shot('excluded')
+    assert app.poll() is None
+    keys('Escape','Control_L+n','x')
+    time.sleep(1.6)
+    assert all(b'private text' not in f.read_bytes() for f in (store/'objects').iterdir())
+    assert str(private.resolve()) not in (store/'catalog.json').read_text()
+    app.kill()
+    app.wait()
+    time.sleep(.25)
+    print('exclude passed', flush=True)
+
+
+def manager():
+    app = start('--new-document')
+    keys('m','Control_L+Alt_L+s','a','Return')
+    time.sleep(.35)
+    keys('n','Control_L+Alt_L+m')
+    time.sleep(.4)
+    # Set the focus to the list, then open the first named session.
+    for _ in range(6):
+        keys('Tab')
+    keys('Home','Down')
+    shot('selected')
+    keys('Return')
+    time.sleep(1)
+    shot('opened')
+    assert len(windows()) == 2
+    keys('z','Control_L+q')
+    time.sleep(.55)
+    opened = latest()
+    assert payload(opened['documents'][0]) == 'mz'
+    assert opened['opened_from'] == catalog()['named_save_history'][-1]['session_id']
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'mn'
+    assert latest()['window_id'] != opened['window_id']
+    print('manager passed', flush=True)
+
+
+def encoding():
+    path = Path('latin1.txt')
+    path.write_bytes(b'caf\xe9\n')
+    app = start('--encoding=ISO-8859-1',str(path))
+    keys('Control_L+End','x')
+    quit_app(app)
+    d = latest()['documents'][0]
+    assert d['encoding'] == 'ISO-8859-1' and payload(d) == 'caféx'
+    app = start()
+    keys('Control_L+s')
+    time.sleep(.6)
+    quit_app(app)
+    assert path.read_bytes() == b'caf\xe9x\n'
+    print('encoding passed', flush=True)
+
+
+def changed_source():
+    path = Path('conflict.txt')
+    path.write_text('same')
+    app = start(str(path))
+    keys('Control_L+End','d')
+    stat = path.stat()
+    path.write_text('else')
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    keys('Control_L+s')
+    time.sleep(.45)
+    shot('before-save')
+    assert path.read_text() == 'else'
+    keys('Return')
+    quit_app(app)
+    assert latest()['documents'][0]['source_status'] == 'conflict'
+    app = start()
+    keys('Return','Control_L+s')
+    time.sleep(.4)
+    keys('Left','Left','Return')
+    time.sleep(.3)
+    shot('replace')
+    # The version considered by the user has now changed yet again.
+    path.write_text('third')
+    keys('Left','Return')
+    time.sleep(.3)
+    shot('changed-again')
+    assert path.read_text() == 'third'
+    keys('Return')
+    time.sleep(.4)
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'samed'
+    print('changed_source passed', flush=True)
+
+
+def benchmark():
+    import statistics
+    def mapped():
+        return any(screen.create_resource_object('window', wid).get_attributes().map_state == X.IsViewable
+                   for wid in screen.screen().root.get_full_property(
+                       screen.intern_atom('_NET_CLIENT_LIST'), X.AnyPropertyType).value)
+
+    baseline = ['modelines', 'filebrowser', 'sort', 'taglist', 'docinfo', 'joinlines',
+                'open-uri-context-menu','time', 'textsize', 'spell']
+    results = {False: [], True: []}
+    path = Path('bench.txt')
+    path.write_text('a small local text file\n' * 30)
+    for i in range(6):
+        for enabled in (False, True) if i % 2 == 0 else (True, False):
+            settings(baseline + (['sessionsaver'] if enabled else []))
+            started = time.monotonic()
+            app = subprocess.Popen(['xed', str(path)], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            running.append(app)
+            while not mapped():
+                assert time.monotonic() - started < 4
+                time.sleep(.003)
+            elapsed = (time.monotonic()-started)*1000
+            time.sleep(.55)
+            pss = next(int(line.split()[1]) for line in Path(f'/proc/{app.pid}/smaps_rollup').read_text().splitlines()
+                       if line.startswith('Pss:'))
+            t = time.monotonic()
+            for _ in range(60):
+                code = screen.keysym_to_keycode(XK.string_to_keysym('a'))
+                xtest.fake_input(screen,X.KeyPress,code)
+                xtest.fake_input(screen,X.KeyRelease,code)
+            screen.sync()
+            keys('Control_L+n')
+            while not any('Unsaved' in title for title in windows()):
+                assert time.monotonic() - t < 4
+                time.sleep(.002)
+            edit_ms = (time.monotonic()-t-.13)*1000
+            if i: results[enabled].append([round(elapsed,2),pss,round(edit_ms,2)])
+            keys('Control_L+w','Control_L+z')
+            app.terminate()
+            app.wait(4)
+            time.sleep(.15)
+    report = {str(k):[statistics.median(c) for c in zip(*v)] for k,v in results.items()}
+    print(report, flush=True)
+    Path('benchmark.json').write_text(json.dumps([report,results]))
+
+if __name__ == '__main__':
+    if sys.argv[1:2] != ['inside']:
+        sys.exit(launch())
+    assert Path.cwd().parent == lab and int(os.environ['DISPLAY'][1:]) >= 99
+    assert Path(os.environ['XDG_DATA_HOME']).parent == Path.cwd()
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    log = Path('events.log').open('w')
+    running = []
+    wm = subprocess.Popen(['metacity', '--no-composite'], stdout=log, stderr=log)
+    screen = display.Display()
+    time.sleep(.5)
+    try:
+        settings(['sessionsaver'])
+        for test in sys.argv[2:] or ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'toggle', 'changed_source', 'exclude']:
+            assert test in ('smoke', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'toggle', 'exclude', 'manager', 'encoding', 'changed_source', 'benchmark')
+            globals()[test]()
+        warnings = Path('events.log').read_text()
+        assert 'CRITICAL' not in warnings and 'Pango-WARNING' not in warnings
+        print('All requested GUI tests passed', flush=True)
+    except Exception:
+        shot('failure')
+        print(windows(), flush=True)
+        raise
+    finally:
+        for proc in running:
+            if proc.poll() is None:
+                proc.terminate()
+        wm.terminate()
+        screen.close()
