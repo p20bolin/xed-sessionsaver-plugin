@@ -420,7 +420,12 @@ namespace SessionSaverPlugin {
                     updated = store.commit (snap, expected, final_view);
                 });
                 if (alive) lease = active;
-                if (name == "") generation = docs (snap.record).get_length () == 0 ? 0 : num (snap.record, "generation");
+                if (name == "") {
+                    // A reference-only layout can retain an empty automatic
+                    // record across a no-op checkpoint. Only absence resets it.
+                    var committed = updated.lookup (auto_id);
+                    generation = committed == null ? 0 : num (committed, "generation");
+                }
                 core.publish (updated);
                 core.problem = null;
                 alerted = false;

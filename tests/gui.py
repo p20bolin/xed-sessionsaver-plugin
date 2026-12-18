@@ -426,6 +426,41 @@ def layout_references():
     print('layout_references passed', flush=True)
 
 
+def layout_empty_checkpoint():
+    settings(1, 'idle-seconds', SCHEMA)
+    with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
+        path = Path(tmp) / 'only-reference.txt'
+        path.write_text('unchanged\n')
+        app = start(str(path))
+        before = len(catalog()['named_save_history'])
+        keys('Control_L+Alt_L+s', 'r', 'Alt_L+y')
+        wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'reference-only layout')
+        empty = latest()
+        assert not empty['documents'] and empty['current_session_id'] == catalog()['named_save_history'][-1]['session_id']
+        # An edit outside coverage triggers a timer, but the automatic record
+        # is unchanged. Observe that checkpoint even though it writes nothing.
+        writer = (store / 'locks/writer').resolve()
+        def checking():
+            return any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir())
+        with writer.open('r') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            keys('End', 'x')
+            wait_for(checking, 'empty checkpoint to reach the writer lock')
+        wait_for(lambda: not checking(), 'empty checkpoint to finish')
+        assert latest() == empty
+        keys('Control_L+n', 'z')
+        wait_for(lambda: latest()['documents'], 'first covered draft after empty checkpoint')
+        assert latest()['session_id'] == empty['session_id']
+        assert payload(latest()['documents'][0]) == 'z'
+        keys('Control_L+Alt_L+s', 's', 'Alt_L+y')
+        wait_for(lambda: len(catalog()['named_save_history']) == before + 2, 'second named save')
+        assert latest()['current_session_id'] == catalog()['named_save_history'][-1]['session_id']
+        assert path.read_text() == 'unchanged\n'
+        app.kill()
+        app.wait(timeout=5)
+    print('layout_empty_checkpoint passed', flush=True)
+
+
 def layout_update():
     settings(120, 'idle-seconds', SCHEMA)
     settings(300, 'max-seconds', SCHEMA)
@@ -950,7 +985,8 @@ if __name__ == '__main__':
                      'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
         requested = sys.argv[2:]
         if requested[:1] == ['--layouts']:
-            scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_update', 'layout_trial']
+            scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_empty_checkpoint',
+                         'layout_update', 'layout_trial']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
