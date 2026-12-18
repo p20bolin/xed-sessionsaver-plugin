@@ -23,6 +23,11 @@ namespace SessionSaverPlugin {
         if (window == null || window.get_active_document () == null) return;
         var w = window.get_data<SessionSaverWindow> ("sessionsaver-owner");
         if (w == null || !w.alive) return;
+        if (w.tracked (window.get_active_document ()).dirty_placeholder) {
+            Signal.stop_emission_by_name (dialog, "response");
+            notice (dialog, "This tab has no recovered text. Retry or locate the original before saving.");
+            return;
+        }
         var uri = dialog.get_uri ();
         if (uri == null || !uri.has_prefix ("file:///")) return;
         if (!dialog.sensitive) {
@@ -143,15 +148,11 @@ namespace SessionSaverPlugin {
         grid.attach (new Gtk.Label ("Private recovery directory (plaintext)"), 0, row++, 2);
         grid.attach (dir, 0, row);
         grid.attach (browse, 1, row++);
-        bool layouts = w.core.store.version == 2;
-        if (layouts) {
-            var privacy = new Gtk.Label (PRIVACY_NOTICE);
-            privacy.wrap = true;
-            privacy.max_width_chars = 60;
-            grid.attach (privacy, 0, row++, 2);
-        }
-        grid.attach (new Gtk.Label (layouts ? "Excluded directories, one absolute path or remote URI per line" :
-            "Excluded directories, one absolute path per line"), 0, row++, 2);
+        var privacy = new Gtk.Label (PRIVACY_NOTICE);
+        privacy.wrap = true;
+        privacy.max_width_chars = 60;
+        grid.attach (privacy, 0, row++, 2);
+        grid.attach (new Gtk.Label ("Excluded directories, one absolute path or remote URI per line"), 0, row++, 2);
         var exclude = new Gtk.TextView ();
         exclude.buffer.text = string.joinv ("\n", p.get_strv ("exclude"));
         var scroll = new Gtk.ScrolledWindow (null, null);
@@ -175,7 +176,7 @@ namespace SessionSaverPlugin {
                 if (line.strip () == "") continue;
                 string value = line.strip ();
                 if (!Path.is_absolute (value)) {
-                    var safe = layouts ? safe_location (value) : null;
+                    var safe = safe_location (value);
                     if (safe == null || safe.has_prefix ("file:")) { valid = false; break; }
                     value = safe;
                 }
@@ -227,6 +228,9 @@ namespace SessionSaverPlugin {
         private Gtk.TreeView view;
         private bool open;
         private bool refreshing;
+        private Gtk.Button open_here;
+        private Gtk.Button open_new;
+        private Gee.HashSet<string> owners = new Gee.HashSet<string> ();
         private Catalog data;
         private string selected_id () {
             Gtk.TreeIter iter;
@@ -253,13 +257,7 @@ namespace SessionSaverPlugin {
             var save = new Gtk.Button.with_label ("Save Session As…");
             save.clicked.connect (() => w.save_named.begin (false));
             var update = new Gtk.Button.with_label ("Update Named Session…");
-            update.clicked.connect (() => {
-                if (w.core.store.version == 2) { w.save_named.begin (true); return; }
-                var last = data.latest (w.wid);
-                var target = last == null ? data.lookup (selected_id ()) : data.lookup (str (last, "session_id"));
-                if (target == null || !named (target)) notice (dialog, "Select a named session to update.");
-                else w.save_named.begin (true, target);
-            });
+            update.clicked.connect (() => w.save_named.begin (true));
             actions.add (save);
             actions.add (update);
             top.pack_end (actions, false, false);
@@ -306,15 +304,21 @@ namespace SessionSaverPlugin {
             scroll.add (view);
             body.pack_start (scroll, true, true);
             var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            string[] commands = {"Open", "Open in New Window", "Append", "Rename", "Preserve As…", "Update…", "Delete"};
+            string[] commands = {"Open", "Open in New Window", "Append", "Rename", "Update…", "Delete"};
             for (int i = 0; i < commands.length; i++) {
-                if (i == 4 && w.core.store.version == 2) continue;
                 int index = i;
                 var b = new Gtk.Button.with_label (commands[i]);
+                if (i == 0) open_here = b;
+                if (i == 1) open_new = b;
                 b.clicked.connect (() => dialog.response (index));
                 ops.add (b);
             }
             body.pack_end (ops, false, false);
+            view.get_selection ().changed.connect (() => {
+                bool can_open = selected_id () != w.auto_id;
+                open_here.sensitive = can_open;
+                open_new.sensitive = can_open;
+            });
         }
         private void refresh () {
             if (!open) return;
@@ -330,10 +334,8 @@ namespace SessionSaverPlugin {
                 w.window.get_documents ().length (),
                 w.window.get_unsaved_documents ().length (),
                 last_text, w.core.problem ?? recovery) + (from == null ? "" : "\nOpened from    " + title (from));
-            if (w.core.store.version == 2) {
-                var current = data.lookup (w.current_session_id);
-                summary.label += "\nCurrent session    " + (current == null ? "None" : title (current));
-            }
+            var current = data.lookup (w.current_session_id);
+            summary.label += "\nCurrent session    " + (current == null ? "None" : title (current));
             if (auto_set != null && count (auto_set, true) > 0)
                 summary.label += "\n%d unresolved".printf (count (auto_set, true));
             var list = new Listing (data, w.wid);
@@ -366,7 +368,11 @@ namespace SessionSaverPlugin {
                 }
                 string id = str (s, "session_id");
                 string kind = named (s) ? "Named" : "Automatic";
-                if (list.catalog.associated (w.wid, s)) kind += " · Current";
+                if (id == w.auto_id) kind += " · This window";
+                else if (owners.contains (id)) kind += " · In use " + str (s, "window_id").substring (0, 8);
+                else if (list.catalog.associated (w.wid, s)) kind += " · Current";
+                if (flag (s, "set_aside")) kind += " · Set aside";
+                if (flag (s, "tracking_stopped")) kind += " · Tracking stopped";
                 string label = title (s);
                 if (flag (s, "damaged")) label += "  [Damaged]";
                 for (uint i = 0; i < docs (s).get_length (); i++) {
@@ -393,12 +399,14 @@ namespace SessionSaverPlugin {
             refreshing = true;
             try {
                 Catalog snapshot = null;
+                var live = new Gee.HashSet<string> ();
                 var excluded = w.core.exclusions ();
                 yield w.core.run (() => {
                     var store = w.core.store;
                     snapshot = store.read ();
                     foreach (var key in snapshot.sessions.get_members ()) {
                         var s = snapshot.lookup (key);
+                        if (!named (s) && store.in_use (s)) live.add (key);
                         for (uint i = 0; i < docs (s).get_length (); i++) {
                             var d = docs (s).get_object_element (i);
                             try {
@@ -412,17 +420,17 @@ namespace SessionSaverPlugin {
                     }
                 });
                 if (open && num (snapshot.root, "generation") >= num (data.root, "generation")) {
+                    owners = live;
                     data = snapshot;
                     refresh ();
                 }
             } catch (Error e) { if (open) summary.label = e.message; }
             finally { refreshing = false; }
         }
-        private async void change (Json.Object selected, string? name, bool preserve) {
+        private async void change (Json.Object selected, string? name) {
             try {
                 Catalog c = null;
-                var id = w.wid;
-                yield w.core.run (() => { c = w.core.store.manage (selected, name, preserve ? id : null); });
+                yield w.core.run (() => { c = w.core.store.manage (selected, name); });
                 w.core.publish (c);
             } catch (Error e) { if (open) { notice (dialog, e.message); reload.begin (); } }
         }
@@ -438,27 +446,17 @@ namespace SessionSaverPlugin {
                 if (s == null) { notice (dialog, "Select a session first."); continue; }
                 if (answer <= 2) {
                     bool append = answer == 2;
-                    if (!append && !named (s) && str (s, "window_id") == w.wid) {
-                        notice (dialog, "This window already owns that recovery set. Use Append to open a copy.");
-                        continue;
-                    }
-                    var dest = w;
-                    if (answer == 1 || (!append && (w.window.get_documents ().length () > 1 ||
-                        (w.window.get_active_document () != null && !w.window.get_active_document ().is_untouched ())))) {
-                        var other = ((Xed.App) w.window.application).create_window (w.window.get_screen ());
-                        other.show ();
-                        dest = other.get_data<SessionSaverWindow> ("sessionsaver-owner");
-                    }
-                    if (dest != null) dest.open_session.begin (s, append);
+                    if (!append && !named (s) && str (s, "window_id") == w.wid) continue;
+                    w.open_session.begin (s, append, answer == 1);
                     break;
-                } else if (answer == 3 || answer == 4) {
-                    var name = request_name (dialog, answer == 3 ? "Rename" : "Preserve As", title (s));
-                    if (name != null) change.begin (s, name, answer == 4);
-                } else if (answer == 5) {
+                } else if (answer == 3) {
+                    var name = request_name (dialog, "Rename", title (s));
+                    if (name != null) change.begin (s, name);
+                } else if (answer == 4) {
                     if (named (s)) w.save_named.begin (true, s);
                     else notice (dialog, "Open the recovery set and use Save Session As to save a layout.");
                 } else if (confirm (dialog, "Delete “" + title (s) + "” including any unsaved drafts?"))
-                    change.begin (s, null, false);
+                    change.begin (s, null);
             }
             open = false;
             w.core.refreshed.disconnect (updated);

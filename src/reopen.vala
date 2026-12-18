@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-only
+namespace SessionSaverPlugin {
+    // An excluded reference never enters the editor. Accessible references
+    // use Xed's loader directly, without copying their contents into Disk.
+    internal string reference_status (string uri, string[] filters, Mounts mounts) {
+        string? safe = safe_location (uri);
+        if (safe == null || explicitly_excluded (safe, filters)) return "omitted";
+        if (safe.has_prefix ("file:///") && mounts.inspect (safe, {}).blocked) return "unavailable";
+        return file_status (File.new_for_uri (safe));
+    }
+
+    // Let Xed detect the encoding of a clean file. A metadata query also
+    // avoids reading an entire oversized reference into the restore plan.
+    private string file_status (File file) {
+        var stop = new Cancellable ();
+        var timer = new TimeoutSource (3000);
+        timer.set_callback (() => { stop.cancel (); return false; });
+        timer.attach (null);
+        try {
+            var info = file.query_info ("standard::type,access::can-read", FileQueryInfoFlags.NONE, stop);
+            if (info.get_file_type () != FileType.REGULAR ||
+                (info.has_attribute ("access::can-read") && !info.get_attribute_boolean ("access::can-read")))
+                return "unreadable";
+            return "available";
+        } catch (IOError.NOT_FOUND e) { return "missing"; }
+          catch (IOError.PERMISSION_DENIED e) { return "unreadable"; }
+          catch (Error e) { return "unavailable"; }
+        finally { timer.destroy (); }
+    }
+
+    internal class RestoreEntry : Object {
+        public Json.Object info;
+        public string? draft;
+        public string? original;
+        public string state;
+        public RestoreEntry (Json.Object d, Snapshot snap, string[] filters, Mounts mounts) {
+            info = d;
+            string uri = str (d, "source_uri");
+            if (flag (d, "reference_only")) {
+                state = reference_status (uri, filters, mounts);
+                info.set_string_member ("display_name", File.new_for_uri (uri).get_basename () ?? uri);
+                info.set_string_member ("origin", "reference");
+                return;
+            }
+            string key = str (d, "document_id");
+            draft = snap.payloads[key + "draft"];
+            original = snap.payloads[key + "base"];
+            if (uri != "" && draft == null) {
+                var source = mounts.inspect (uri, filters, d);
+                if (!source.covered) state = "omitted";
+                else state = source.available ? file_status (File.new_for_uri (uri)) : "unavailable";
+                return;
+            }
+            var disk = new Disk (d, filters, mounts);
+            if (!disk.allowed) { state = "omitted"; return; }
+            state = disk.compare (d, original, draft);
+            if (state == "clean") draft = null;
+            // A returning base still needs the user's decision. Clean tabs
+            // and drafts already on disk can be reopened without a question.
+            if (state == "modified" && flag (d, "detached")) state = "returned";
+        }
+    }
+
+    internal class RestorePlan : Object {
+        public Snapshot snapshot;
+        public Gee.ArrayList<RestoreEntry> entries = new Gee.ArrayList<RestoreEntry> ();
+        public bool copy;
+        public int edits;
+        public int drafts;
+        public int unavailable;
+        public int skipped;
+        public RestorePlan (Store store, Json.Object target, string[] filters, bool append) throws Error {
+            bool damaged;
+            snapshot = store.restore (str (target, "session_id"), out damaged);
+            if (num (snapshot.record, "generation") != num (target, "generation"))
+                throw new IOError.BUSY ("The session changed. Open it again.");
+            copy = append || damaged || named (target);
+            skipped = (int) docs (target).get_length () - (int) docs (snapshot.record).get_length ();
+            var mounts = new Mounts ();
+            for (uint i = 0; i < docs (snapshot.record).get_length (); i++) {
+                var d = docs (snapshot.record).get_object_element (i);
+                var entry = new RestoreEntry (d, snapshot, filters, mounts);
+                if (entry.state == "omitted") {
+                    copy = true;
+                    skipped++;
+                    continue;
+                }
+                if (entry.state == "none") drafts++;
+                else if (entry.draft != null) edits++;
+                else if (entry.state != "available" && entry.state != "clean") unavailable++;
+                entries.add (entry);
+            }
+        }
+        public string summary () {
+            var parts = new Gee.ArrayList<string> ();
+            if (edits > 0) parts.add (edits == 1 ? "1 unsaved file" : "%d unsaved files".printf (edits));
+            if (drafts > 0) parts.add (drafts == 1 ? "1 draft" : "%d drafts".printf (drafts));
+            if (unavailable > 0) parts.add ("%d unavailable".printf (unavailable));
+            if (skipped > 0) parts.add ("%d skipped".printf (skipped));
+            return parts.is_empty ? "" : "Session restore   ·   " + string.joinv ("  ·  ", parts.to_array ());
+        }
+    }
+
+    internal int offer_work (Xed.Window parent, Route route) {
+        var set = route.pending;
+        var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+            Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, "Resume unsaved work for “%s”?", title (route.target));
+        dialog.title = "Unsaved Work";
+        dialog.secondary_text = "%s   ·   %u tabs   ·   %d unsaved\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.".printf (
+            stamp (num (set, "saved_at")), docs (set).get_length (), count (set));
+        dialog.add_button ("_Resume Unsaved Work", 0);
+        dialog.add_button ("Open _Saved Version", 1);
+        dialog.add_button ("Cancel", Gtk.ResponseType.CANCEL);
+        dialog.set_default_response (Gtk.ResponseType.CANCEL);
+        int answer = dialog.run ();
+        dialog.destroy ();
+        return answer;
+    }
+
+    internal const string OWNER_BUS = "org.x.editor.SessionSaver";
+    internal const string OWNER_PATH = "/org/x/editor/SessionSaver";
+    internal string owner_label (Json.Object s) {
+        return "Window %s · %s · %s".printf (str (s, "window_id").substring (0, 8), title (s), stamp (num (s, "saved_at")));
+    }
+    internal bool present_owner (Xed.App app, string id) {
+        foreach (var win in app.get_main_windows ()) {
+            var owner = win.get_data<SessionSaverWindow> ("sessionsaver-owner");
+            if (owner != null && owner.alive && owner.wid == id) {
+                win.present ();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // With automatic checkpoints disabled a live layout may have no
+    // persisted working set. Its local window still owns the open name.
+    internal void include_local_owners (SessionSaverWindow w, Route route) {
+        foreach (var win in ((Xed.App) w.window.application).get_main_windows ()) {
+            var owner = win.get_data<SessionSaverWindow> ("sessionsaver-owner");
+            if (owner == null || !owner.alive || owner.current_session_id != route.request) continue;
+            bool found = false;
+            foreach (var row in route.owners)
+                if (str (row, "window_id") == owner.wid) found = true;
+            if (found) continue;
+            var local = session (owner.wid);
+            local.set_string_member ("name", win.title);
+            route.owners.add (local);
+        }
+    }
+
+    internal void activate_owner (SessionSaverWindow w, Route route) {
+        var owners = route.owners;
+        var choices = new Gee.ArrayList<string> ();
+        foreach (var s in owners) {
+            if (str (s, "window_id") == w.wid) return;
+            choices.add (owner_label (s));
+        }
+        choices.add ("Cancel");
+        int index = owners.size == 1 ? 0 : ask (w.window, "Choose an open window", choices.to_array ());
+        if (index < 0 || index >= owners.size || !w.alive) return;
+        string id = str (owners[index], "window_id");
+        var app = (Xed.App) w.window.application;
+        if (present_owner (app, id)) return;
+        // Only an opaque window UUID crosses the session bus. The owner
+        // alone can present its window. A denied request never breaks a lease.
+        try {
+            app.get_dbus_connection ()?.emit_signal (null, OWNER_PATH, OWNER_BUS, "Present", new Variant ("(s)", id));
+        } catch (Error e) { /* A separate desktop may be unreachable. */ }
+        w.show_summary ("In use by " + choices[index], "If focus did not switch, check the owning desktop.");
+    }
+}

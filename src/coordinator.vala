@@ -9,7 +9,7 @@ namespace SessionSaverPlugin {
     internal class Coordinator : Object {
         public Settings settings = new Settings (SCHEMA);
         public Store store;
-        public Catalog catalog = new Catalog ();
+        public Catalog catalog = new Catalog (2);
         public bool first;
         public bool ready;
         public bool moving;
@@ -45,11 +45,7 @@ namespace SessionSaverPlugin {
             if (failure != null) throw (owned) failure;
         }
         public Coordinator (Xed.App app) {
-#if TEST_LAYOUTS
             store = new Store (settings.get_string ("directory"), 2);
-#else
-            store = new Store (settings.get_string ("directory"));
-#endif
             store.retention = settings.get_int ("retain");
             uint8[] args;
             try {
@@ -101,7 +97,7 @@ namespace SessionSaverPlugin {
             if (moving) throw new IOError.BUSY ("Recovery storage is moving.");
             moving = true;
             try {
-                if (incompatible && store.version == 2) {
+                if (incompatible) {
                     // A trial folder is read-only to this build. Only switch
                     // after initializing and verifying a fresh destination.
                     var fresh = new Store (path, 2);

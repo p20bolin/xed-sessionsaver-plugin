@@ -102,6 +102,53 @@ namespace SessionSaverPlugin {
             if (!Uuid.string_is_valid (wid)) throw new IOError.INVALID_DATA ("Invalid window ID.");
             return new Lease (path + "/locks/" + wid);
         }
+        public bool in_use (Json.Object s) throws Error {
+            try {
+                var test = claim (str (s, "window_id"));
+                return false;
+            } catch (IOError.BUSY e) { return true; }
+        }
+        public Route route (string id) throws Error {
+            var guard = writer ();
+            return new Route (this, latest (), id);
+        }
+
+        // Reserve a fresh layout's identity before showing any tabs. The empty
+        // row lets a second process find its live owner before the first edit.
+        public Catalog accept (Route preview, bool saved, Json.Object? fresh, out Lease? held,
+                               Cancellable? cancel = null) throws Error {
+            Lease? acquired = null;
+            var result = publish ((c) => {
+                cancel?.set_error_if_cancelled ();
+                var route = new Route (this, c, preview.request);
+                route.verify (preview);
+                var s = route.selected (saved);
+                if (!named (s)) {
+                    acquired = claim (str (s, "window_id"));
+                    if (!flag (s, "set_aside") && !flag (s, "tracking_stopped") &&
+                        !flag (s, "announced") && num (s, "closed_at") == 0) return false;
+                    s.set_null_member ("closed_at");
+                    foreach (var key in new string[] {"set_aside", "tracking_stopped", "announced"})
+                        s.set_boolean_member (key, false);
+                    c.put (s, num (s, "generation"), false);
+                    return true;
+                }
+                if (route.pending != null) {
+                    var pending = route.pending;
+                    pending.set_boolean_member ("set_aside", true);
+                    c.put (pending, num (pending, "generation"), false);
+                }
+                if (fresh != null) {
+                    acquired = claim (str (fresh, "window_id"));
+                    fresh.set_string_member ("current_session_id", route.request);
+                    fresh.set_string_member ("opened_from", route.request);
+                    c.put (fresh, 0);
+                }
+                return fresh != null || route.pending != null;
+            }, () => { cancel?.set_error_if_cancelled (); });
+            held = acquired;
+            return result;
+        }
         private Catalog parse (string file) throws Error {
             var node = Json.from_string (read_private (file));
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
@@ -437,8 +484,7 @@ namespace SessionSaverPlugin {
                     d.set_string_member (kind + "_sha256", hash);
                 }
                 d.remove_member ("previous_draft");
-                // Named sourced snapshots remain in the trial v1 format
-                // until the coordinated v2 switch. Never add history to them.
+                // Only automatic sets and named scratchpads own draft history.
                 if (before != null && (!named (s) || str (d, "source_uri") == ""))
                     remember_draft (d, prior[str (d, "document_id")], before);
             }
@@ -453,6 +499,12 @@ namespace SessionSaverPlugin {
                 if (final_view && !paired) s.set_int_member ("closed_at", now ());
                 else s.set_null_member ("closed_at");
             }
+            // Do not retain a live-only reservation as an empty closed set.
+            if (version == 2 && !named (s) && final_view && !paired && docs (s).get_length () == 0) {
+                if (before == null) return false;
+                c.drop (str (s, "session_id"));
+                return true;
+            }
             if (!named (s) && !c.fallback && before != null &&
                 comparable (s, final_view).equal (comparable (before, final_view))) {
                 if (paired || num (s, "closed_at") != num (before, "closed_at")) {
@@ -466,7 +518,7 @@ namespace SessionSaverPlugin {
             c.put (s, expected);
             if (!named (s)) {
                 string id = str (s, "session_id");
-                if (docs (s).get_length () == 0 && !paired) c.drop (id);
+                if (docs (s).get_length () == 0 && !paired && str (s, "current_session_id") == "") c.drop (id);
                 trim (c, id);
             }
             return true;

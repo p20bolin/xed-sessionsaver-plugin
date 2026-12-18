@@ -1,6 +1,6 @@
 # Keep Unsaved Changes — Session Management and Recovery for Xed
 
-**Status — Maintainer review complete, 2026-12-17.** The [trial baseline, f9bbd7b](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1) is installed and has had an initial multi-window trial. The design below describes the intended changes. The [guide and test report](recovery.md) describe the baseline. Use disposable files until the data-loss and shared-window cases in §9 pass review and testing.
+**Status — Maintainer review complete, 2026-12-17.** The [trial baseline, f9bbd7b](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1) is installed and has had an initial multi-window trial. The design below describes the intended changes. The [guide and test report](recovery.md) cover the current development build. Use disposable files until the data-loss and shared-window cases in §9 pass review and testing.
 
 **Target** — Linux Mint Cinnamon and Xed 3.4.3. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
 
@@ -8,6 +8,7 @@
 
 - The [PR #2 review](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/2) settled the [design decisions](#106-agreed-directions-from-the-december-17-review) and [trial defaults](#107-maintainer-decisions-and-trial-defaults). The maintainer approved [cleanup after a new exclusion](#791-adding-an-exclusion-after-saving) and deferred conversion of [trial stores](#7101-existing-trial-stores).
 - The [proposed PR sequence](#proposed-pull-request-sequence) maps all eight findings to separate follow-up pull requests and acceptance tests. No finding is fixed by the baseline PR. Finding 6 corrects the documented lock order to match the implementation.
+- [Group C](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/7) staged the version 2 writer. Group D activates it with [resume and owner routing](recovery.md#opening-a-layout). Start with a fresh recovery folder and preserve trial stores.
 - The [protected and offline recovery plan](protectedRecoveryPlan.md) carries the Phase 2 design. Its implementation waits for Phase 1 acceptance in daily use.
 
 ## Table of Contents
@@ -236,7 +237,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#group-c-named-layout-trial).
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#isolated-tests).
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 
