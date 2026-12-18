@@ -147,7 +147,6 @@ namespace SessionSaverPlugin {
             window.tab_added.connect (added);
             window.tab_removed.connect (removed);
             window.tabs_reordered.connect (changed);
-            window.active_tab_changed.connect (active_changed);
             window.focus_in_event.connect (focus);
             mount_monitor = UnixMountMonitor.get ();
             mount_monitor.mounts_changed.connect (check_mounts);
@@ -197,7 +196,6 @@ namespace SessionSaverPlugin {
                 Xed.Tab.get_from_document (all.data).get_state () == Xed.TabState.STATE_NORMAL;
         }
         private bool automatic () { return alive && ready && !suspended && prefs.get_boolean ("automatic"); }
-        private void active_changed (Xed.Tab t) { changed (); }
         private bool focus (Gdk.EventFocus e) {
             check_mounts ();
             return false;
@@ -285,7 +283,6 @@ namespace SessionSaverPlugin {
             window.tab_added.disconnect (added);
             window.tab_removed.disconnect (removed);
             window.tabs_reordered.disconnect (changed);
-            window.active_tab_changed.disconnect (active_changed);
             window.focus_in_event.disconnect (focus);
             mount_monitor.mounts_changed.disconnect (check_mounts);
             mount_monitor.mountpoints_changed.disconnect (check_mounts);
@@ -359,11 +356,15 @@ namespace SessionSaverPlugin {
         private async void persist (string name, Json.Object? replace) throws Error {
             var snap = capture (name, replace);
             if (name == "" && generation == 0 && docs (snap.record).get_length () == 0) return;
+            // GTK can collapse the active selection when disabling the window.
+            // Capture it first, then freeze edits before yielding to the worker.
+            if (closing) window.sensitive = false;
             writing = true;
             int64 expected = name == "" ? generation : (replace == null ? 0 : num (replace, "generation"));
             var filters = core.exclusions ();
             var active = lease;
             var id = wid;
+            bool final_view = closing;
             Catalog updated = null;
             try {
                 yield core.run (() => {
@@ -386,7 +387,7 @@ namespace SessionSaverPlugin {
                             d.set_boolean_member ("detached", true);
                         } else location.remember (d);
                     }
-                    updated = store.commit (snap, expected);
+                    updated = store.commit (snap, expected, final_view);
                 });
                 if (alive) lease = active;
                 if (name == "") generation = docs (snap.record).get_length () == 0 ? 0 : num (snap.record, "generation");
@@ -463,7 +464,6 @@ namespace SessionSaverPlugin {
             if (suspended || !prefs.get_boolean ("automatic")) { native_close (); return; }
             cancel_timers ();
             closing = true;
-            window.sensitive = false;
             for (int i = 0; i < 100 && alive && busy (); i++) {
                 Timeout.add (25, exit_window.callback);
                 yield;
@@ -618,7 +618,8 @@ namespace SessionSaverPlugin {
                     }
                 });
                 if (!alive || snap == null || (auto_launch && (!untouched () || starter != window.get_active_tab ()))) return;
-                if (damaged) notice (window, "Damaged recovery data. Opened the previous valid generation as a copy.");
+                if (damaged) notice (window, "Damaged recovery data. Opening a copy and keeping the saved session.\n" +
+                    string.joinv ("\n", snap.recovery_notes.to_array ()));
                 bool partial = false;
                 foreach (var disk in disks) if (!disk.allowed) partial = true;
                 if (partial) notice (window, "Excluded sources were skipped. The saved session has been retained.");

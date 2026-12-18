@@ -59,7 +59,6 @@ namespace SessionSaverPlugin {
             doc.saved.connect (saved);
             doc.changed.connect (edited);
             doc.modified_changed.connect (modified);
-            doc.mark_set.connect (mark);
             tab.notify["autosave"].connect (autosave_changed);
         }
         public void detach_handlers () {
@@ -72,7 +71,6 @@ namespace SessionSaverPlugin {
                 doc.saved.disconnect (saved);
                 doc.changed.disconnect (edited);
                 doc.modified_changed.disconnect (modified);
-                doc.mark_set.disconnect (mark);
                 if (tab != null) tab.notify["autosave"].disconnect (autosave_changed);
                 if (stopped_autosave && tab != null) tab.set_auto_save_enabled (true);
             }
@@ -86,10 +84,6 @@ namespace SessionSaverPlugin {
                 stopped_autosave = true;
                 tab.set_auto_save_enabled (false);
             }
-        }
-        private void mark (Gtk.TextIter where, Gtk.TextMark m) {
-            if (owner != null && (m == doc.get_insert () || m == doc.get_selection_bound ()))
-                owner.changed ();
         }
         private void modified () { if (owner != null) owner.changed (); }
         private void edited () {
@@ -110,6 +104,7 @@ namespace SessionSaverPlugin {
         private void saved () {
             if (detached) doc.set_short_name_for_display (null);
             establish (saving ?? (doc.get_modified () ? null : text ()));
+            meta.set_string_member ("draft_epoch", uuid ());
             if (saving != null && saving_revision != revision) doc.set_modified (true);
             saving = null;
         }
@@ -123,6 +118,8 @@ namespace SessionSaverPlugin {
             var previous = expected ?? meta;
             meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
             meta.set_string_member ("document_id", str (previous, "document_id"));
+            if (previous.has_member ("draft_epoch"))
+                meta.set_string_member ("draft_epoch", str (previous, "draft_epoch"));
             if (str (previous, "source_uri") == file.get_uri ())
                 SourceMount.copy_identity (previous, meta);
             var enc = doc.get_file ().get_encoding ();
@@ -165,6 +162,7 @@ namespace SessionSaverPlugin {
             if (detached && !dirty_placeholder) dirty = true;
             if (dirty && original != null && !detached && original == text ()) dirty = false;
             d.set_boolean_member ("modified", dirty);
+            if (!detached) d.remove_member ("detached");
             if (str (d, "origin") == "untitled") d.set_string_member ("display_name", doc.get_short_name_for_display ());
             Gtk.TextIter pos;
             doc.get_iter_at_mark (out pos, doc.get_insert ());
@@ -217,6 +215,8 @@ namespace SessionSaverPlugin {
             pending_load = false;
             string loaded = text ();
             establish (loaded, d);
+            if (flag (d, "modified") && (draft == null || draft == loaded))
+                meta.set_string_member ("draft_epoch", uuid ());
             if (draft != null && draft != loaded) {
                 if (loaded == base_text) {
                     recovered = true;
@@ -420,7 +420,7 @@ namespace SessionSaverPlugin {
                 if (flag (d, "implicit_newline")) output += "\n";
                 if (str (d, "newline") == "CRLF") output = output.replace ("\n", "\r\n");
                 if (str (d, "newline") == "CR") output = output.replace ("\n", "\r");
-                if (flag (d, "bom")) output = "\ufeff" + output;
+                if (flag (d, "bom") && !flag (d, "bom_in_buffer")) output = "\ufeff" + output;
                 string charset = str (d, "encoding");
                 size_t len;
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);

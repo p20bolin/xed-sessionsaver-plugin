@@ -176,6 +176,7 @@ namespace SessionSaverPlugin {
     internal class Snapshot : Object {
         public Json.Object record;
         public Gee.Map<string,string> payloads = new Gee.HashMap<string,string> ();
+        public Gee.List<string> recovery_notes = new Gee.ArrayList<string> ();
         public Snapshot (Json.Object s) { record = s; }
         public void add (Json.Object d, string? base_text, string? draft) {
             docs (record).add_object_element (d);

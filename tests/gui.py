@@ -53,14 +53,18 @@ def settings(value, key='active-plugins', schema='org.x.editor.plugins'):
 
 def keys(*specs):
     for spec in specs:
-        codes = [screen.keysym_to_keycode(XK.string_to_keysym(k)) for k in spec.split('+')]
-        assert all(codes), spec
-        for code in codes:
-            xtest.fake_input(screen, X.KeyPress, code)
-        for code in reversed(codes):
-            xtest.fake_input(screen, X.KeyRelease, code)
-        screen.sync()
+        send_key(spec)
         time.sleep(.13)
+
+
+def send_key(spec):
+    codes = [screen.keysym_to_keycode(XK.string_to_keysym(k)) for k in spec.split('+')]
+    assert all(codes), spec
+    for code in codes:
+        xtest.fake_input(screen, X.KeyPress, code)
+    for code in reversed(codes):
+        xtest.fake_input(screen, X.KeyRelease, code)
+    screen.sync()
 
 
 def windows():
@@ -142,6 +146,71 @@ def smoke():
     assert path.read_text() == 'base'
     print('smoke passed', flush=True)
 
+
+
+def view_state():
+    settings(1, 'idle-seconds', SCHEMA)
+    path = Path('Å notes #1.txt')
+    original = b'\xef\xbb\xbfbase\r\n'
+    path.write_bytes(original)
+    app = start(str(path))
+    keys('Control_L+End', 'x', 'Control_L+n', 'a', 'Control_L+Shift_L+u', 'e', '9', 'Return',
+         'Control_L+n', 'b', 'Control_L+Shift_L+u', '3', 'b', '2', 'Return')
+    wait_for(lambda: any(s['type'] == 'automatic' and len(s['documents']) == 3
+                         and payload(s['documents'][-1]) == 'bβ' for s in catalog()['sessions'].values()),
+             'two Unicode scratchpads and a local edit')
+    before = latest()
+    tabs = before['documents']
+    base = payload(tabs[0], 'base')
+    assert base in ('base', '\ufeffbase') and not tabs[0]['uncertain']
+    assert [payload(d) for d in tabs] == [base + 'x', 'aé', 'bβ']
+    assert tabs[0]['bom'] and tabs[0]['newline'] == 'CRLF' and tabs[0]['implicit_newline']
+    ids = [d['document_id'] for d in tabs]
+    generation = catalog()['generation']
+    keys('Control_L+Alt_L+Page_Up', 'Home', 'Shift_L+Right')
+    time.sleep(1.4)
+    assert catalog()['generation'] == generation
+    keys('Control_L+Alt_L+Page_Down', 'z')
+    wait_for(lambda: catalog()['generation'] > generation, 'content checkpoint')
+    middle = latest()['documents'][1]
+    assert (middle['cursor_offset'], middle['selection_bound']) == (1, 0)
+    keys('Control_L+Alt_L+Page_Up', 'End', 'Shift_L+Left')
+    quit_app(app)
+    after = latest()
+    assert after['active_document_id'] == ids[1]
+    mid = after['documents'][1]
+    assert (mid['cursor_offset'], mid['selection_bound']) == (1, 2)
+    assert after['documents'][2]['previous_draft']['draft_object'] == tabs[2]['draft_object']
+    app = start()
+    keys('k')
+    quit_app(app)
+    tabs = latest()['documents']
+    assert [d['document_id'] for d in tabs] == ids
+    assert [payload(d) for d in tabs] == [base + 'x', 'ak', 'bβz']
+    assert path.read_bytes() == original
+    print('view_state passed', flush=True)
+
+
+def fallback():
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('a', 'Control_L+n', 'b')
+    time.sleep(1.4)
+    keys('c', 'Control_L+Alt_L+Page_Up', 'd')
+    quit_app(app)
+    first = latest()
+    doc = first['documents'][0]
+    assert payload(doc) == 'ad' and payload(doc['previous_draft']) == 'a'
+    (store / 'objects' / doc['draft_object']).write_text('damaged')
+    app = start()
+    shot('fallback')
+    keys('Return')
+    time.sleep(.5)
+    quit_app(app)
+    assert latest()['session_id'] != first['session_id']
+    assert [payload(d) for d in latest()['documents']] == ['a', 'bc']
+    assert catalog()['sessions'][first['session_id']] == first
+    print('fallback passed', flush=True)
 
 
 def recovery():
@@ -233,8 +302,14 @@ def failure():
     assert app.poll() is None
     assert catalog() == before
     keys('Escape')
+    assert app.poll() is None
+    keys('Control_L+q')
+    wait_for(lambda: len(windows()) >= 2, 'second write failure')
+    assert catalog() == before
     (store/'objects').chmod(0o700)
-    quit_app(app)
+    keys('Left', 'Left', 'Return')  # Retry
+    assert app.wait(5) == 0
+    time.sleep(.2)
     assert payload(latest()['documents'][0]) == 'ar'
     print('failure passed', flush=True)
 
@@ -562,6 +637,44 @@ def changed_source():
     print('changed_source passed', flush=True)
 
 
+def checkpoint_benchmark():
+    """Measure end-to-end publication and tab switching near the idle timer."""
+    import statistics
+    settings(1, 'idle-seconds', SCHEMA)
+    for size in (4096, 1024 * 1024):
+        path = Path(f'sample-{size}.txt')
+        path.write_text(('a' * 63 + '\n') * (size // 64))
+        app = start(str(path))
+        keys('Control_L+n', 'Control_L+Alt_L+Page_Up')
+        time.sleep(1.4)
+        assert path.name in windows()[0]
+        samples = []
+        for _ in range(5):
+            generation = catalog()['generation']
+            started = time.monotonic()
+            send_key('b')
+            time.sleep(max(0, started + 1 - time.monotonic()))
+            switch = time.monotonic()
+            send_key('Control_L+Alt_L+Page_Down')
+            visible = published = None
+            while visible is None or published is None:
+                if visible is None and any('Unsaved' in title for title in windows()):
+                    visible = time.monotonic() - switch
+                if published is None and catalog()['generation'] > generation:
+                    published = time.monotonic() - started
+                assert time.monotonic() - started < 6
+                time.sleep(.002)
+            samples.append([round(published * 1000, 1), round(visible * 1000, 1)])
+            keys('Control_L+Alt_L+Page_Up')
+        generation = catalog()['generation']
+        keys('Right', 'Shift_L+Right', 'Left')
+        time.sleep(1.4)
+        assert catalog()['generation'] == generation
+        print(f'{size} bytes, median publication (including 1 s idle) and tab switch in ms',
+              [statistics.median(v) for v in zip(*samples)], samples, flush=True)
+        quit_app(app)
+
+
 def benchmark():
     import statistics
     def mapped():
@@ -620,10 +733,10 @@ if __name__ == '__main__':
     time.sleep(.5)
     try:
         settings(['sessionsaver'])
-        scenarios = ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit',
-                     'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude']
+        scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'named', 'recovery', 'crash', 'failure', 'explicit',
+                     'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
         for test in sys.argv[2:] or scenarios:
-            assert test in scenarios or test == 'benchmark'
+            assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
             subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()
         warnings = Path('events.log').read_text()

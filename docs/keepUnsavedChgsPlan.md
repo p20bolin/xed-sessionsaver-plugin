@@ -541,6 +541,8 @@ Keep the previous **distinct** draft reference in each session’s document reco
 
 If the newest object fails verification, try that document’s prior valid version, report the damage and identify which version was recovered. Keep other documents at their newest valid revisions. A damaged manifest still uses `catalog.previous.json`. If neither copy is usable, retain the evidence and report the failure. Never silently substitute an empty document. Once a draft is explicitly discarded, reverted or resolved by saving, retire its fallback from active recovery so an old edit cannot reappear.
 
+**Group B trial format.** The optional `previous_draft` contains one document record and its `saved_generation`, with no nested history. A successful file save changes `draft_epoch` so an immediate edit cannot revive the pre-save draft even if a clean checkpoint never ran. A source URI or document ID change also breaks the sequence. During the version 1 trial, named files retain the baseline snapshot behavior without additional sourced-file history. The named format changes with Groups C and D.
+
 ### 7.4 Document identity and tracking
 
 Track document identity independently of its filename and tab position.
@@ -998,7 +1000,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 
 - [x] **1A** — Combined plugin, coordinator, window IDs, named-save event log, URI migration and startup guards in the baseline (R4, R6, R13, R20).
 - [x] **1B** — Versioned objects, atomic catalog replacement, leases, base capture, draft checkpoints, storage preferences and write-failure handling in the baseline (R1, R7, R12, R14).
-- [ ] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14).
+- [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](recovery.md#group-b-verification-on-2026-12-18).
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
 - [ ] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
