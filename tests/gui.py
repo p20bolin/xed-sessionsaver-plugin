@@ -1,4 +1,5 @@
 """Run the installed Xed with isolated data, settings, D-Bus and X server."""
+import fcntl
 import hashlib
 import json
 import os
@@ -31,6 +32,12 @@ def launch():
         env['XDG_' + field] = str(path)
     env.update(HOME=str(folder), GTK_USE_PORTAL="0", GSETTINGS_BACKEND='keyfile', NO_AT_BRIDGE='1', LANG='C.UTF-8',
                GIO_USE_VFS='local', XDG_CURRENT_DESKTOP='X-Cinnamon')
+    probe = ROOT / 'build' / 'store-tests'
+    if not probe.is_file():
+        raise SystemExit('Build the plugin and store-tests before running the GUI suite.')
+    if subprocess.run([str(probe), '--check-mount', str(folder)], env=env).returncode:
+        raise SystemExit(f'GUI test folder {folder} is outside recovery coverage. '
+                         'Run the suite from a checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
     command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
@@ -92,6 +99,14 @@ def latest():
 
 def payload(doc, kind='draft'):
     return (store / 'objects' / doc[kind + '_object']).read_text()
+
+
+def wait_for(predicate, description, timeout=5):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f'Timed out waiting for {description}')
+        time.sleep(.025)
 
 
 def quit_app(app, command='Control_L+q'):
@@ -258,17 +273,39 @@ def explicit():
     print('explicit passed', flush=True)
 
 
+def named_busy():
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    writer = (store / 'locks/writer').resolve()
+    # Hold the real interprocess writer lock until the idle checkpoint has
+    # opened it. Confirm the name while that checkpoint is still blocked.
+    with writer.open('r') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        keys('x', 'Control_L+Alt_L+s', 'r', 'a', 'c', 'e')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'checkpoint to reach the writer lock')
+        assert 'Save Session As' in windows()
+        keys('Return')
+        wait_for(lambda: 'Save Session As' not in windows(), 'name dialog to close')
+    def saved():
+        return any(s['name'] == 'race' and payload(s['documents'][0]) == 'x'
+                   for s in catalog()['sessions'].values() if s['type'] == 'named')
+    wait_for(saved, 'confirmed named save after a busy checkpoint')
+    quit_app(app)
+    print('named_busy passed', flush=True)
+
+
 def multi():
+    settings(5, 'idle-seconds', SCHEMA)
     app = start('--new-document')
     keys('x','Control_L+Alt_L+s','f','i','r','s','t','Return')
     time.sleep(.35)
     new = start('--new-window')
     keys('y','Control_L+Alt_L+s','l','a','s','t','Return')
-    time.sleep(.35)
+    wait_for(lambda: any(s['name'] == 'last' for s in catalog()['sessions'].values()), 'second named save')
     assert len(windows()) == 2
     keys('Control_L+q')
-    time.sleep(.4)
-    assert len(windows()) == 1
+    wait_for(lambda: len(windows()) == 1, 'second window to close')
     quit_app(app,'Alt_L+F4')
     names = {s['name']:s for s in catalog()['sessions'].values() if s['type'] == 'named'}
     assert names['first']['window_id'] != names['last']['window_id']
@@ -583,8 +620,11 @@ if __name__ == '__main__':
     time.sleep(.5)
     try:
         settings(['sessionsaver'])
-        for test in sys.argv[2:] or ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude']:
-            assert test in ('smoke', 'named', 'recovery', 'crash', 'failure', 'explicit', 'multi', 'reattach', 'save_as', 'mount_loss', 'toggle', 'exclude', 'manager', 'encoding', 'changed_source', 'benchmark')
+        scenarios = ['smoke', 'manager', 'encoding', 'named', 'recovery', 'crash', 'failure', 'explicit',
+                     'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude']
+        for test in sys.argv[2:] or scenarios:
+            assert test in scenarios or test == 'benchmark'
+            subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()
         warnings = Path('events.log').read_text()
         assert 'CRITICAL' not in warnings and 'Pango-WARNING' not in warnings

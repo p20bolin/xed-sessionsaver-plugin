@@ -1,4 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
+[CCode (cheader_filename = "pwd.h")]
+namespace Account {
+    [CCode (cname = "struct passwd", has_type_id = false)]
+    public struct Entry {
+        public unowned string pw_dir;
+    }
+    [CCode (cname = "getpwuid_r")]
+    public int lookup (Posix.uid_t uid, out Entry entry, uint8* buffer, size_t size, out Entry* result);
+}
+
 // libmount handles octal escapes and the different fstab and mountinfo layouts.
 [CCode (cheader_filename = "libmount/libmount.h")]
 namespace Mount {

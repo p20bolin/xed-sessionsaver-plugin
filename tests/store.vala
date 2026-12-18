@@ -131,8 +131,12 @@ private void decisions (string path) throws Error {
     list.order = 3;
     assert (list.compare (a.record,b.record) == strcmp (str (a.record,"session_id"), str (b.record,"session_id")));
 }
-int main () {
+int main (string[] args) {
     try {
+        if (args.length == 3 && args[1] == "--check-mount") {
+            var uri = File.new_for_path (args[2]).get_uri ();
+            return new Mounts ().inspect (uri, {}).available ? 0 : 1;
+        }
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
         transactions (folder + "/storage");
         damage (folder + "/damage");

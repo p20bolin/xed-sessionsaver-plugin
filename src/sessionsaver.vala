@@ -68,6 +68,7 @@ namespace SessionSaverPlugin {
         private int64 revision;
         private bool restoring;
         private bool writing;
+        private bool named_pending;
         private bool closing;
         private bool closing_native;
         private bool startup;
@@ -320,7 +321,7 @@ namespace SessionSaverPlugin {
             });
         }
         private bool busy () {
-            if (!ready || !alive || core.moving || restoring || writing || loads != 0) return true;
+            if (!ready || !alive || core.moving || restoring || writing || named_pending || loads != 0) return true;
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
                 var state = t.tab.get_state ();
@@ -415,7 +416,20 @@ namespace SessionSaverPlugin {
             }
             string? name = target == null ? request_name (window, "Save Session As", "") : str (target, "name");
             if (name == null || (target != null && !confirm (window, "Replace the named snapshot “" + name + "”?"))) return;
-            if (busy ()) return;
+            // Both dialogs run a nested main loop. An idle checkpoint can
+            // start while the user is typing or confirming a replacement.
+            // Give the confirmed operation priority over another timer.
+            named_pending = true;
+            for (int i = 0; i < 100 && alive && writing; i++) {
+                Timeout.add (25, save_named.callback);
+                yield;
+            }
+            named_pending = false;
+            if (!alive) return;
+            if (suspended || closing || busy ()) {
+                notice (window, "Session was not saved. Recovery is busy or paused. Please retry.");
+                return;
+            }
             try { yield persist (name, target); }
             catch (Error e) { if (alive) notice (window, e.message); }
         }
