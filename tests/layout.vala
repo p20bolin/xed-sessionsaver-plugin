@@ -8,10 +8,24 @@ private void reference_tests (string folder) throws Error {
     assert (safe_location (raw) == safe);
     assert (safe_location ("mailto:user@example.org") == null);
     assert (safe_location ("https://host/key;token=xyz") == null);
+    assert (safe_location ("https://host/key%3Btoken%3Dxyz") == null);
+    assert (safe_location ("https://host/key%00value") == null);
     assert (safe_location ("file:///tmp/a?secret") == null);
     assert (explicitly_excluded (safe, {"sftp://example.org/project/"}));
     assert (explicitly_excluded (safe, {"sftp://other@example.org/pr%6Fject"}));
     assert (!explicitly_excluded (safe, {"sftp://example.org/proj"}));
+    var encoded = "https://user:password@EXAMPLE.org/files//a%2fb/%3F%23%25%2B//?token=secret#fragment";
+    var expected = "https://example.org/files//a%2Fb/%3F%23%25%2B//";
+    var saved = new LayoutTab (document (encoded, "label"), "label", false, false, false);
+    saved.classify (mounts, {});
+    assert (saved.kind == Coverage.REFERENCE && str (saved.reference (), "source_uri") == expected);
+    assert (safe_location (expected) == expected);
+    assert (safe_location ("sftp://example.org/dir//double/x") == "sftp://example.org/dir//double/x");
+    assert (safe_location ("https://example.org/files/a%2Fb") != safe_location ("https://example.org/files/a/b"));
+    assert (explicitly_excluded (expected, {"https://example.org/files//a%2fb/"}));
+    assert (explicitly_excluded (expected, {"https://example.org/files/a/b"}));
+    assert (!explicitly_excluded (expected, {"https://example.org/files/a/bb"}));
+    assert (explicitly_excluded ("https://example.org/private/../doc", {"https://example.org/private"}));
     var dir = folder + "/excluded";
     private_dir (dir);
     assert (Posix.symlink (dir, folder + "/alias") == 0);
@@ -19,15 +33,16 @@ private void reference_tests (string folder) throws Error {
     assert (explicitly_excluded (local, {dir}));
     assert (explicitly_excluded (File.new_for_path (dir + "/lost").get_uri (), {folder + "/alias"}));
     var c = new Catalog (2);
-    var legacy = new Variant.parsed ("[['Project', '', %s, %s, 'sftp://example.org/private/a', 'file:///tmp/not-here']]", raw, local);
+    var legacy = new Variant.parsed ("[['Project', '', %s, %s, 'sftp://example.org/private/a', 'file:///tmp/not-here', %s]]", raw, local, encoded);
     for (int i = 0; i < 2; i++) import_legacy (c, legacy, {raw, ""}, {dir, "sftp://example.org/private"});
     assert (c.sessions.get_size () == 1 && c.events.get_length () == 0);
     var list = docs (c.lookup (c.sessions.get_members ().data));
-    assert (list.get_length () == 2);
+    assert (list.get_length () == 3);
     var remote = list.get_object_element (0);
     assert (str (remote, "source_uri") == safe && flag (remote, "reference_only") && remote.get_size () == 3);
     assert (str (list.get_object_element (1), "source_status") == "missing");
-    foreach (var secret in new string[] {"alias", "excluded", "private", "password", "secret", "user", "token"})
+    assert (str (list.get_object_element (2), "source_uri") == expected);
+    foreach (var secret in new string[] {"alias", "excluded", "private", "password", "secret", "user", "token", "fragment"})
         assert (!encode (c.root).contains (secret));
 
     var usb = folder + "/stick";

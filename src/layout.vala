@@ -4,24 +4,36 @@ namespace SessionSaverPlugin {
 
     // Rebuild hierarchical references from the non-secret parts. Never fall
     // back to a raw URI, a parse name, or an untrusted display name.
-    internal string? safe_location (string uri) {
+    internal string? safe_location (string uri, bool for_exclusion = false) {
         try {
-            var u = Uri.parse (uri, UriFlags.NONE);
-            string? host = u.get_host ();
-            string path = u.get_path ();
-            if (host == null || !path.has_prefix ("/")) return null;
-            if (u.get_scheme () == "file") {
+            string? scheme, host, path, query, fragment;
+            int port;
+            Uri.split (uri, UriFlags.ENCODED_PATH, out scheme, null, out host, out port,
+                       out path, out query, out fragment);
+            if (scheme == null || host == null || path == null || !path.has_prefix ("/")) return null;
+            if (scheme == "file") {
                 if (host != "" || !uri.has_prefix ("file:///") ||
-                    u.get_query () != null || u.get_fragment () != null) return null;
+                    query != null || fragment != null) return null;
                 var f = File.new_for_uri (uri);
                 return f.get_path () == null ? null : f.get_uri ();
             }
-            if (host == "" || path.contains (";") || path.contains ("=") ||
-                !(u.get_scheme () in new string[] {"sftp", "ssh", "ftp", "ftps", "smb",
+            var decoded = Uri.unescape_string (path);
+            if (host == "" || decoded == null || !decoded.validate () ||
+                decoded.contains (";") || decoded.contains ("=") ||
+                !(scheme in new string[] {"sftp", "ssh", "ftp", "ftps", "smb",
                     "dav", "davs", "http", "https", "nfs", "afp"})) return null;
-            return Uri.join (UriFlags.NONE, u.get_scheme (), null, host.ascii_down (),
-                             u.get_port (), Filename.canonicalize (path), null, null);
+            // Keep the previous conservative alias matching for exclusions
+            // only. A server can distinguish %2F from / and // from /.
+            if (for_exclusion)
+                return Uri.join (UriFlags.NONE, scheme, null, host.ascii_down (), port,
+                                 Filename.canonicalize (decoded), null, null);
+            return Uri.join (UriFlags.ENCODED_PATH, scheme, null, host.ascii_down (),
+                             port, path, null, null);
         } catch (UriError e) { return null; }
+    }
+
+    private bool matches_prefix (string uri, string root) {
+        return below (uri, root.has_suffix ("/") ? root.substring (0, root.length - 1) : root);
     }
 
     internal bool explicitly_excluded (string safe, string[] exclusions) {
@@ -36,12 +48,15 @@ namespace SessionSaverPlugin {
             }
             return false;
         }
+        var candidate = safe_location (safe, true);
+        if (candidate == null) return true;
         foreach (var skip in exclusions) {
             if (skip == "" || Path.is_absolute (skip)) continue;
             var root = safe_location (skip);
             if (root == null) continue;
-            if (root.has_suffix ("/")) root = root.substring (0, root.length - 1);
-            if (below (safe, root)) return true;
+            if (matches_prefix (safe, root)) return true;
+            var alias = safe_location (root, true);
+            if (alias != null && matches_prefix (candidate, alias)) return true;
         }
         return false;
     }
