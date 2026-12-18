@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using SessionSaverPlugin;
 
-private void reference_tests (string folder) throws Error {
-    var mounts = new Mounts ();
+private void reference_tests (string folder, Mounts mounts) throws Error {
     var raw = "sftp://user:password@EXAMPLE.org/project/file%20name?access_token=secret#token";
     var safe = "sftp://example.org/project/file%20name";
     assert (safe_location (raw) == safe);
@@ -33,15 +32,21 @@ private void reference_tests (string folder) throws Error {
     assert (explicitly_excluded (local, {dir}));
     assert (explicitly_excluded (File.new_for_path (dir + "/lost").get_uri (), {folder + "/alias"}));
     var c = new Catalog (2);
-    var legacy = new Variant.parsed ("[['Project', '', %s, %s, 'sftp://example.org/private/a', 'file:///tmp/not-here', %s]]", raw, local, encoded);
-    for (int i = 0; i < 2; i++) import_legacy (c, legacy, {raw, ""}, {dir, "sftp://example.org/private"});
+    var missing = File.new_for_path (folder + "/not-here").get_uri ();
+    var legacy = new Variant.parsed ("[['Project', '', %s, %s, 'sftp://example.org/private/a', %s, %s]]",
+                                     raw, local, missing, encoded);
+    for (int i = 0; i < 2; i++) import_legacy (c, legacy, {raw, ""}, {dir, "sftp://example.org/private"}, mounts);
     assert (c.sessions.get_size () == 1 && c.events.get_length () == 0);
     var list = docs (c.lookup (c.sessions.get_members ().data));
     assert (list.get_length () == 3);
     var remote = list.get_object_element (0);
     assert (str (remote, "source_uri") == safe && flag (remote, "reference_only") && remote.get_size () == 3);
-    assert (str (list.get_object_element (1), "source_status") == "missing");
+    var absent = list.get_object_element (1);
+    assert (str (absent, "source_uri") == missing && str (absent, "source_status") == "missing");
     assert (str (list.get_object_element (2), "source_uri") == expected);
+    // The test runner's own TMPDIR can contain words like "private" or "user".
+    absent.remove_member ("source_uri");
+    absent.remove_member ("source_relative_path");
     foreach (var secret in new string[] {"alias", "excluded", "private", "password", "secret", "user", "token", "fragment"})
         assert (!encode (c.root).contains (secret));
 
@@ -66,7 +71,7 @@ private void reference_tests (string folder) throws Error {
     bool blocked = false;
     try { tab.verify (fixture, {usb}); } catch (IOError.BUSY e) { blocked = true; }
     assert (blocked);
-    d = document ("file:///tmp/file", "notes");
+    d = document (missing, "notes");
     tab = new LayoutTab (d, "notes", true, false, true);
     tab.classify (mounts, {});
     assert (tab.kind == Coverage.REFERENCE && tab.reference ().get_size () == 3);
@@ -96,8 +101,10 @@ private class LayoutFixture : Object {
     public int64 generation;
     public Store store;
     public Lease held;
-    public LayoutFixture (Store s) throws Error {
+    private Mounts mounts;
+    public LayoutFixture (Store s, Mounts mounts) throws Error {
         store = s;
+        this.mounts = mounts;
         store.read ();
         held = s.claim (wid);
     }
@@ -111,7 +118,7 @@ private class LayoutFixture : Object {
         file.set_string_member ("source_status", "missing");
         file.set_int_member ("cursor_offset", 3);
         var tab = new LayoutTab (file, "test", true, false, false);
-        tab.classify (new Mounts (), {});
+        tab.classify (mounts, {});
         layout.add (tab.reference (), null, null);
         var note = document ("", "Scratchpad");
         note.set_boolean_member ("modified", true);
@@ -128,12 +135,12 @@ private class LayoutFixture : Object {
     }
 }
 
-internal void layout_tests (string folder) throws Error {
+internal void layout_tests (string folder, Mounts mounts) throws Error {
     private_dir (folder);
-    reference_tests (folder);
+    reference_tests (folder, mounts);
     var path = folder + "/v2";
     var store = new PublicationStore (path, "", 2);
-    var w = new LayoutFixture (store);
+    var w = new LayoutFixture (store, mounts);
     var c = w.save ("A", "one");
     string id = str (c.latest (w.wid), "session_id");
     var a = c.lookup (id);
@@ -164,7 +171,7 @@ internal void layout_tests (string folder) throws Error {
     assert (!docs (updated).get_object_element (0).has_member ("previous_draft"));
     var prior_note = docs (updated).get_object_element (1).get_object_member ("previous_draft");
     assert (store.payload (prior_note, "draft") == "note-one");
-    var other = new LayoutFixture (new Store (path, 2));
+    var other = new LayoutFixture (new Store (path, 2), mounts);
     bool stale = false;
     try { other.save ("A", "lost", a); } catch (IOError.BUSY e) { stale = true; }
     assert (stale && store.read ().events.get_length () == 3);

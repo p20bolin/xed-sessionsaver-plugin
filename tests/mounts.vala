@@ -38,6 +38,15 @@ private string mount_line (string path, string type, string source, int n = 2) {
 private string boot_line (string path, string fs, string options, string device = "UUID=volume-a") {
     return "%s %s %s %s 0 2\n".printf (device, escaped_mount (path), fs, options);
 }
+// File contents live in TMPDIR, which may itself be a separate tmpfs.
+// Model a covered disk for tests that exercise local document behavior.
+private TestMounts local_test_mounts (string folder) throws Error {
+    var dir = folder + "/local-mounts";
+    private_dir (dir);
+    durable (dir + "/fstab", boot_line ("/", "ext4", "defaults"));
+    durable (dir + "/mountinfo", mount_line ("/", "ext4", "/dev/disk", 1));
+    return new TestMounts (dir);
+}
 private void mount_tables (string folder, string dir, string uri, string root, string local) throws Error {
     string tab = folder + "/fstab";
     string info = folder + "/mountinfo";

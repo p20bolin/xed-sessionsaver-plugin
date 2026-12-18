@@ -139,18 +139,19 @@ namespace SessionSaverPlugin {
         }
     }
 
-    internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded) throws Error {
+    internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded,
+                                 Mounts? table = null) throws Error {
         if (flag (c.root, "imported")) return;
+        var mounts = table ?? new Mounts ();
         foreach (Variant list in saved) {
             string[] items = list.dup_strv ();
-            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded);
+            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded, mounts);
         }
-        import_list (c, "", uris, excluded);
+        import_list (c, "", uris, excluded, mounts);
         c.root.set_boolean_member ("imported", true);
     }
-    private void import_list (Catalog c, string name, string[] uris, string[] excluded) throws Error {
+    private void import_list (Catalog c, string name, string[] uris, string[] excluded, Mounts mounts) throws Error {
         var s = session (name == "" ? uuid () : "", name);
-        var mounts = new Mounts ();
         foreach (var uri in uris) {
             if (uri == "") continue;
             if (num (c.root, "version") == 2) {
