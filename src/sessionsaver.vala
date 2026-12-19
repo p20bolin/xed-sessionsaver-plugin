@@ -1046,9 +1046,10 @@ namespace SessionSaverPlugin {
                 }
                 if (!alive || !item.loaded || candidate.owner != this)
                     throw new IOError.FAILED ("Xed could not reload the file");
+                var loaded = candidate.text ();
                 string expected = "";
                 filters = core.exclusions ();
-                yield core.run (() => { expected = item.verify (filters); });
+                yield core.run (() => { expected = item.verify (filters, loaded); });
                 if (!alive || !item.current (this) || candidate.owner != this ||
                     candidate.tab.get_state () != Xed.TabState.STATE_NORMAL ||
                     candidate.doc.get_location ()?.get_uri () != str (d, "source_uri") ||

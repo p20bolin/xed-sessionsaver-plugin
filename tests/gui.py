@@ -1794,6 +1794,36 @@ def revert_changed():
     print('revert_changed passed', flush=True)
 
 
+def revert_bom():
+    fresh_store('revert-bom')
+    path = Path('bom.txt')
+    path.write_bytes(b'base\n')
+    app = start(str(path))
+    keys('End', 'x')
+    quit_app(app)
+    original = latest()['documents'][0]
+    assert payload(original) == 'basex' and not original['bom']
+    # A different editor adds a BOM before the user reviews the conflict.
+    disk = b'\xef\xbb\xbfelse\r\n'
+    path.write_bytes(disk)
+    app = start()
+    wait_for(lambda: 'Conflict' in windows()[0], 'conflict with new BOM')
+    show_revert()
+    keys('Alt_L+r')
+    wait_for(lambda: not latest()['documents'][0]['modified'], 'revert to file with new BOM')
+    clean = latest()['documents'][0]
+    assert clean['document_id'] == original['document_id'] and not clean['uncertain']
+    assert clean['source_sha256'] == hashlib.sha256(disk).hexdigest()
+    assert clean['bom'] and clean['newline'] == 'CRLF'
+    keys('Control_L+End', 'y')
+    quit_app(app)
+    edited = latest()['documents'][0]
+    base = '\ufeffelse' if clean.get('bom_in_buffer') else 'else'
+    assert payload(edited, 'base') == base and payload(edited) == base + 'y'
+    assert 'previous_draft' not in edited and path.read_bytes() == disk
+    print('revert_bom passed', flush=True)
+
+
 def revert_pending_edit():
     # Hold a paste request until the user has reviewed the scratchpad.
     fresh_store('revert-paste')
@@ -2968,7 +2998,7 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
-            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_pending_edit']
+            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
             scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',
