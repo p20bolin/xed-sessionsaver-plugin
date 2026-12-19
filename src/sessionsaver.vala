@@ -387,13 +387,13 @@ namespace SessionSaverPlugin {
                 return false;
             });
         }
-        private bool busy (bool own_save = false) {
+        private bool busy (bool own_save = false, Gee.List<Tracked>? saved = null) {
             if (!ready || !alive || core.moving || restoring || writing || (paused_state != null && paused_state.pending) ||
                 (!own_save && named_pending) || loads != 0) return true;
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
                 var state = t.tab.get_state ();
-                if (t.probing || t.checking || t.pending_load ||
+                if ((t.probing && (saved == null || !saved.contains (t))) || t.checking || t.pending_load ||
                     (state != Xed.TabState.STATE_NORMAL && state != Xed.TabState.STATE_EXTERNALLY_MODIFIED_NOTIFICATION))
                     return true;
             }
@@ -808,6 +808,36 @@ namespace SessionSaverPlugin {
             changed ();
         }
 
+        // Saving starts a new coverage probe, even when the path did not
+        // change. Only those probes can extend the normal close grace period.
+        private async bool wait_for_saved_checks (Gee.List<Tracked> saved) {
+            int64 deadline = get_monotonic_time () + 2500 * TimeSpan.MILLISECOND;
+            Gtk.MessageDialog? progress = null;
+            bool canceled = false;
+            try {
+                while (automatic () && !canceled && busy ()) {
+                    if (get_monotonic_time () >= deadline) {
+                        if (busy (false, saved)) {
+                            progress?.hide ();
+                            notice (window, "Files saved. Recovery is busy or a document needs attention. Try closing again when it is ready.");
+                            return false;
+                        }
+                        if (progress == null) {
+                            progress = new Gtk.MessageDialog (window, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+                                Gtk.MessageType.INFO, Gtk.ButtonsType.NONE, "Files saved. Checking recovery coverage before closing…");
+                            progress.title = "Checking Recovery";
+                            progress.add_button ("_Keep Window Open", Gtk.ResponseType.CANCEL);
+                            progress.response.connect (() => { canceled = true; });
+                            progress.show_all ();
+                        }
+                    }
+                    Timeout.add (50, wait_for_saved_checks.callback);
+                    yield;
+                }
+                return automatic () && !canceled;
+            } finally { progress?.destroy (); }
+        }
+
         private async bool save_listed (Gee.ArrayList<Tracked> tabs) {
             var active = window.get_active_tab ();
             var originals = new Gee.ArrayList<Tracked> ();
@@ -826,13 +856,7 @@ namespace SessionSaverPlugin {
                     t.doc.get_modified () || t.tab.get_state () != Xed.TabState.STATE_NORMAL) return false;
             }
             if (active != null && active.get_parent () != null) window.set_active_tab (active);
-            // A Save As may have brought a tab into coverage. Wait for the
-            // new location's policy check before capturing the final state.
-            for (int i = 0; alive && busy () && i < 100; i++) {
-                Timeout.add (25, save_listed.callback);
-                yield;
-            }
-            if (!automatic () || busy ()) return false;
+            if (!(yield wait_for_saved_checks (tabs))) return false;
             int index = 0;
             foreach (var d in window.get_documents ()) {
                 if (index >= originals.size || originals[index].doc != d ||

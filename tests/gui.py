@@ -1133,6 +1133,37 @@ def restore_timers():
     print('restore_timers passed', flush=True)
 
 
+def large_save():
+    fresh_store('large-save-store')
+    settings(1, 'idle-seconds', SCHEMA)
+    local = Path('covered-small.txt')
+    local.write_text('base\n')
+    large = Path('outside-large.txt')
+    data = (b'a' * 127 + b'\n') * (11 * 1024 * 8)
+    large.write_bytes(data)
+    app = start(str(local), str(large))
+    # A first idle checkpoint means both loads and coverage probes are done.
+    wait_for(lambda: (store / 'catalog.json').exists() and catalog()['sessions'],
+             'initial coverage checks', timeout=60)
+    keys('End', 'x', 'Control_L+Alt_L+Page_Down')
+    wait_for(lambda: large.name in windows()[0], 'large tab selected', timeout=30)
+    keys('Home', 'y')
+    wait_for(lambda: windows()[0].startswith('*'), 'large edit', timeout=30)
+    wait_for(lambda: latest()['documents'][0].get('modified'), 'covered edit', timeout=60)
+    keys('Control_L+q')
+    wait_for(lambda: len(windows()) == 2, 'mixed confirm', timeout=45)
+    assert latest()['closed_at'] is None and payload(latest()['documents'][0]) == 'basex'
+    keys('Alt_L+s')
+    wait_for(lambda: large.stat().st_size == len(data) + 1, 'large source saved', timeout=60)
+    # Slow disks can outlast the normal 2.5 s close grace period. The
+    # completed check must still close the window without a second Ctrl+Q.
+    assert app.wait(timeout=60) == 0
+    assert latest()['closed_at'] and len(latest()['documents']) == 1
+    assert payload(latest()['documents'][0]) == 'basex'
+    assert local.read_text() == 'base\n' and large.read_bytes() == b'y' + data
+    print('large_save passed', flush=True)
+
+
 def mixed_close():
     private = Path('excluded-mixed').resolve()
     private.mkdir()
@@ -2061,7 +2092,7 @@ if __name__ == '__main__':
                          'layout_timers', 'layout_duplicate_name', 'layout_update', 'layout_trial']
             requested = requested[1:]
         elif requested[:1] == ['--lifecycle']:
-            scenarios = ['close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
+            scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
                          'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
