@@ -996,6 +996,52 @@ def fresh_store(folder, imports=None):
     settings(1, 'filter', SCHEMA)
 
 
+def restore_timers():
+    # Both exit paths leave the invoking window's revision unchanged.
+    # Expire each timer inside the nested GTK loop of the resume offer.
+    for timer, answer in [('idle-seconds', 'Escape'), ('max-seconds', 'Alt_L+r')]:
+        fresh_store('resume-' + timer)
+        settings(300, 'max-seconds', SCHEMA)
+        app = start('--new-document')
+        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+        wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+        keys('b')
+        quit_app(app)
+        pending = latest()
+        assert payload(pending['documents'][0]) == 'ab'
+
+        def caller_saved():
+            return any(s['type'] == 'automatic' and s['window_id'] != pending['window_id']
+                       and s['documents'] and payload(s['documents'][0]) == 'x'
+                       for s in catalog()['sessions'].values())
+
+        settings(4, timer, SCHEMA)
+        app = start('--new-document')
+        caller = existing_xed()
+        keys('x')
+        open_first()
+        wait_for(lambda: 'Unsaved Work' in windows(), 'resume offer over pending edits')
+        time.sleep(4.2)
+        assert 'Unsaved Work' in windows() and not caller_saved()
+        keys(answer)
+        if answer == 'Escape':
+            wait_for(lambda: len(windows()) == 1, 'offer canceled')
+            assert catalog()['sessions'][pending['session_id']] == pending
+        else:
+            wait_for_xed(caller)
+            assert len(windows()) == 2
+            assert catalog()['sessions'][pending['session_id']]['closed_at'] is None
+        # No further input or orderly quit may be needed for the original
+        # window's work to reach disk.
+        wait_for(caller_saved, timer + ' after resume offer')
+        app.kill()
+        app.wait(timeout=5)
+        wait_for(lambda: not existing_xed(), 'caller process exit')
+        assert caller_saved()
+    subprocess.run(['gsettings', 'reset', SCHEMA, 'max-seconds'], check=True)
+    print('restore_timers passed', flush=True)
+
+
 def background_load():
     fresh_store('background-store')
     small = Path('small.txt')
@@ -1585,7 +1631,7 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',
-                         'scratchpad', 'last_close', 'live_mount', 'background_load', 'load_race']
+                         'scratchpad', 'last_close', 'live_mount', 'background_load', 'load_race', 'restore_timers']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')

@@ -81,6 +81,7 @@ namespace SessionSaverPlugin {
         private int64 generation;
         private int64 revision;
         private bool restoring;
+        private bool checkpoint_deferred;
         private bool writing;
         private bool named_pending;
         private bool closing;
@@ -459,6 +460,12 @@ namespace SessionSaverPlugin {
         private async void checkpoint () {
             cancel_timers ();
             if (!automatic () || closing) return;
+            if (restoring) {
+                // A modal resume offer runs a nested main loop. A timer
+                // can expire here while ordinary scheduling is suspended.
+                checkpoint_deferred = true;
+                return;
+            }
             if (busy ()) { schedule_checkpoint (); return; }
             try { yield persist (); }
             catch (Error e) {
@@ -943,7 +950,12 @@ namespace SessionSaverPlugin {
             finally {
                 accepting = null;
                 restoring = false;
-                if (before != revision) schedule_checkpoint ();
+                if (checkpoint_deferred) {
+                    // Cancel and opening elsewhere can leave this window
+                    // unchanged, with pre-existing edits still due on disk.
+                    checkpoint_deferred = false;
+                    checkpoint.begin ();
+                } else if (before != revision) schedule_checkpoint ();
             }
         }
     }
