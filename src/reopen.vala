@@ -106,8 +106,8 @@ namespace SessionSaverPlugin {
         var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
             Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, "Resume unsaved work for “%s”?", title (route.target));
         dialog.title = "Unsaved Work";
-        dialog.secondary_text = "%s   ·   %u tabs   ·   %d unsaved\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.".printf (
-            stamp (num (set, "saved_at")), docs (set).get_length (), count (set));
+        dialog.secondary_text = "%s   ·   %s   ·   %d unsaved\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.".printf (
+            stamp (num (set, "saved_at")), tab_count (docs (set).get_length ()), route.pending_edits);
         dialog.add_button ("_Resume Unsaved Work", 0);
         dialog.add_button ("Open _Saved Version", 1);
         dialog.add_button ("Cancel", Gtk.ResponseType.CANCEL);
@@ -153,7 +153,10 @@ namespace SessionSaverPlugin {
         var owners = route.owners;
         var choices = new Gee.ArrayList<string> ();
         foreach (var s in owners) {
-            if (str (s, "window_id") == w.wid) return;
+            if (str (s, "window_id") == w.wid) {
+                w.show_summary ("“%s” is already open in this window.".printf (title (route.target)));
+                return;
+            }
             choices.add (owner_label (s));
         }
         choices.add ("Cancel");

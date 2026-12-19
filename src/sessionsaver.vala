@@ -155,6 +155,9 @@ namespace SessionSaverPlugin {
             add_menu ("ManageSessions", "Manage Sessions…", "<Control><Alt>m", () => manage_sessions (this));
             add_menu ("RecoveryPreferences", "Recovery Preferences…", null, () => preferences (this));
             add_menu ("ExcludeRecoveryTab", "Toggle Recovery for This Tab", null, toggle);
+            // GTK normally merges menu items and binds their accelerators
+            // on idle. A large background tab can starve that idle for seconds.
+            ui.ensure_update ();
             var quit = intercept ("FileQuit");
             if (quit != null) quit.ours = quit.action.activate.connect (quit_requested);
             var save = intercept ("FileSave");
@@ -489,7 +492,7 @@ namespace SessionSaverPlugin {
                 string label = str (t.meta, "source_uri") == "" ?
                     t.doc.get_short_name_for_display () : str (t.meta, "display_name");
                 plan.tabs.add (new LayoutTab (t.meta, label,
-                    !t.dirty_placeholder && (t.doc.get_modified () || flag (t.meta, "detached")),
+                    t.has_draft (),
                     t.opted_out, t.over_limit ()));
             }
             var filters = core.exclusions ();

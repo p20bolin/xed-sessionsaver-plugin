@@ -24,6 +24,7 @@ private void reject_stale (Store store, Route old) throws Error {
 }
 
 internal void routing_tests (string path) throws Error {
+    scratchpad_routing (path + "-notes");
     var store = new Store (path, 2);
     var name = session ("", "Project");
     var other = session ("", "Project2");
@@ -46,6 +47,9 @@ internal void routing_tests (string path) throws Error {
         c.lookup (str (aside, "session_id")).set_boolean_member ("set_aside", true);
         c.lookup (str (stopped, "session_id")).set_boolean_member ("tracking_stopped", true);
         c.lookup (other_id).set_string_member ("opened_from", id);
+        // Give the fixture deterministic checkpoint and closing times.
+        foreach (var key in c.sessions.get_members ())
+            if (!named (c.lookup (key))) c.lookup (key).set_null_member ("closed_at");
         c.lookup (other_id).set_int_member ("saved_at", 5);
         c.lookup (one).set_int_member ("saved_at", 10);
         c.lookup (two).set_int_member ("saved_at", 10);
@@ -55,6 +59,11 @@ internal void routing_tests (string path) throws Error {
     store.change ((c) => c.lookup (two).set_int_member ("saved_at", 11));
     assert (str (store.route ("").target, "session_id") == str (clean, "session_id"));
     assert (str (store.route (str (other, "session_id")).pending, "session_id") == other_id);
+    store.change ((c) => c.lookup (one).set_int_member ("closed_at", 25));
+    assert (str (store.route ("").target, "session_id") == one);
+    assert (str (store.route (id).pending, "session_id") == two);
+    store.change ((c) => c.lookup (one).set_int_member ("closed_at", 2));
+    assert (str (store.route ("").target, "session_id") == str (clean, "session_id"));
     var preview = store.route (id);
     assert (str (preview.pending, "session_id") == two);
     var peer = new Store (path, 2);
@@ -112,6 +121,48 @@ internal void routing_tests (string path) throws Error {
     try { full.accept (store.route (id), true, session (uuid ()), out held); }
     catch (FileError.NOSPC e) { failed = true; }
     assert (failed && str (store.route (id).pending, "session_id") == two);
+}
+
+private void scratchpad_routing (string path) throws Error {
+    var store = new Store (path, 2);
+    store.read ();
+    var layout = new Snapshot (session (uuid (), "Notes"));
+    var note = document ("", "Original scratchpad");
+    note.set_boolean_member ("modified", true);
+    layout.add (note, null, "saved");
+    string id = str (layout.record, "session_id");
+    var held = store.claim (str (layout.record, "window_id"));
+    store.commit_layout (layout, 0, null, 0, held, () => {});
+    var matching = project_set (store, id, "saved");
+    assert (store.route (id).pending == null && count (matching) == 1);
+    var c = store.read ();
+    var tab = docs (matching).get_object_element (0);
+    assert (str (tab, "document_id") != str (note, "document_id"));
+    assert (c.pending_count (matching) == 0);
+
+    // Compare one-to-one and only against untitled copies of this name.
+    var extra = duplicate (tab);
+    extra.set_string_member ("document_id", uuid ());
+    docs (matching).add_object_element (extra);
+    assert (c.pending_count (matching) == 1);
+    docs (matching).remove_element (1);
+    tab.set_string_member ("source_uri", "file:///sourced");
+    assert (c.pending_count (matching) == 1);
+    tab.set_string_member ("source_uri", "");
+    c.drop (id);
+    assert (c.pending_count (matching) == 1);
+
+    var changed = project_set (store, id, "different");
+    var aside = project_set (store, id, "saved");
+    string aside_id = str (aside, "session_id");
+    store.change ((data) => data.lookup (aside_id).set_boolean_member ("set_aside", true));
+    store.retention = 1;
+    var latest = project_set (store, id, "saved");
+    var after = store.read ();
+    assert (after.lookup (str (matching, "session_id")) == null);
+    assert (after.lookup (str (latest, "session_id")) != null && after.lookup (aside_id) != null);
+    var route = store.route (id);
+    assert (route.pending_edits == 1 && str (route.pending, "session_id") == str (changed, "session_id"));
 }
 
 private void rejected_delete (Store peer, Json.Object entry) throws Error {

@@ -23,7 +23,7 @@ namespace SessionSaverPlugin {
         if (window == null || window.get_active_document () == null) return;
         var w = window.get_data<SessionSaverWindow> ("sessionsaver-owner");
         if (w == null || !w.alive) return;
-        if (w.tracked (window.get_active_document ()).dirty_placeholder) {
+        if (w.tracked (window.get_active_document ()).placeholder) {
             Signal.stop_emission_by_name (dialog, "response");
             notice (dialog, "This tab has no recovered text. Retry or locate the original before saving.");
             return;
@@ -330,8 +330,8 @@ namespace SessionSaverPlugin {
                 "   " + stamp (num (last, "saved_at"));
             string recovery = auto_set == null ? "Pending" : stamp (num (auto_set, "saved_at"));
             if (!p.get_boolean ("automatic")) recovery = "Disabled";
-            summary.label = "Current window   ·   %u tabs   ·   %u unsaved\nLast named save    %s\nAutomatic recovery    %s".printf (
-                w.window.get_documents ().length (),
+            summary.label = "Current window   ·   %s   ·   %u unsaved\nLast named save    %s\nAutomatic recovery    %s".printf (
+                tab_count (w.window.get_documents ().length ()),
                 w.window.get_unsaved_documents ().length (),
                 last_text, w.core.problem ?? recovery) + (from == null ? "" : "\nOpened from    " + title (from));
             var current = data.lookup (w.current_session_id);
@@ -385,7 +385,7 @@ namespace SessionSaverPlugin {
                 }
                 rows.append (out iter);
                 rows.set (iter, 0, id, 1, kind, 2, stamp (num (s, "saved_at")), 3, label,
-                          4, docs (s).get_length ().to_string (), 5, count (s).to_string (), 6, 400);
+                          4, docs (s).get_length ().to_string (), 5, data.pending_count (s).to_string (), 6, 400);
                 if (keep == id) view.get_selection ().select_iter (iter);
             }
         }

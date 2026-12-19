@@ -996,6 +996,136 @@ def fresh_store(folder, imports=None):
     settings(1, 'filter', SCHEMA)
 
 
+def background_load():
+    fresh_store('background-store')
+    small = Path('small.txt')
+    small.write_text('active\n')
+    large = Path('background.txt')
+    # A large unvisited tab keeps GTK busy after the first view maps.
+    # Send the shortcut once. Repeating it could hide a lost first request.
+    large.write_bytes(b'x' * (11 * 1024 * 1024))
+    app = start(str(small), str(large))
+    assert small.name in windows()[0]
+    send_key('Control_L+Alt_L+m')
+    wait_for(lambda: 'Manage Sessions' in windows(), 'menu shortcut during background load')
+    shot('early-manager')
+    # No edits to persist. Avoid waiting for the large tab to finish loading.
+    app.kill()
+    app.wait(timeout=5)
+    wait_for(lambda: not existing_xed(), 'background load process exit')
+    print('background_load passed', flush=True)
+
+
+def scratchpad():
+    fresh_store('scratchpad-store')
+    settings(2, 'retain', SCHEMA)
+    app = start('--new-document')
+    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'scratchpad layout saved')
+    quit_app(app)
+    for _ in range(3):
+        app = start('--new-document')
+        open_first()
+        wait_for(lambda: 'Unsaved Work' in windows() or windows()[0].startswith('*'),
+                 'scratchpad loaded')
+        assert 'Unsaved Work' not in windows(), windows()
+        quit_app(app)
+        sets = [s for s in catalog()['sessions'].values() if s['type'] == 'automatic']
+        assert 0 < len(sets) <= 2 and all(not s['set_aside'] for s in sets)
+        assert all(payload(s['documents'][0]) == 'a' for s in sets)
+    settings(20, 'retain', SCHEMA)
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: windows()[0].startswith('*'), 'scratchpad ready for edits')
+    keys('End', 'b')
+    quit_app(app)
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: 'Unsaved Work' in windows(), 'scratchpad changed after save')
+    shot('one-tab')
+    keys('Alt_L+r')
+    wait_for(lambda: windows()[0].startswith('*'), 'resume changed scratchpad')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'ab'
+    print('scratchpad passed', flush=True)
+
+
+def last_close():
+    fresh_store('last-close-store')
+    path = Path('older.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'edited project')
+    keys('p', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'project saved')
+    quit_app(app)
+    old = latest()
+    other = Path('newer.txt')
+    other.write_text('other\n')
+    app = start(str(other))
+    quit_app(app)
+    newer = latest()
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: 'Unsaved Work' in windows(), 'older work')
+    keys('Alt_L+r')
+    wait_for(lambda: path.name in windows()[0] and windows()[0].startswith('*'), 'resume older file')
+    quit_app(app)
+    closed = catalog()['sessions'][old['session_id']]
+    assert old['saved_at'] == closed['saved_at'] < newer['saved_at'] < closed['closed_at']
+    app = start()
+    assert path.name in windows()[0] and windows()[0].startswith('*'), windows()
+    quit_app(app)
+    print('last_close passed', flush=True)
+
+
+def live_mount():
+    # Redirect a directory symlink to a different location on a second
+    # filesystem. This exercises live mount checking without mount privileges.
+    fresh_store('live-mount-store')
+    settings(1, 'idle-seconds', SCHEMA)
+    original = Path('first-volume')
+    original.mkdir()
+    (original / 'live.txt').write_text('base\n')
+    link = Path('mounted')
+    link.symlink_to(original, target_is_directory=True)
+    with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
+        other = Path(tmp) / 'live.txt'
+        other.write_text('unrelated\n')
+        app = start(str(link / 'live.txt'))
+        wait_for(lambda: any(s['type'] == 'automatic' for s in catalog()['sessions'].values()),
+                 'verified original checkpoint')
+        before = latest()['documents'][0]
+        assert before['source_relative_path'].endswith('first-volume/live.txt')
+        link.unlink()
+        link.symlink_to(tmp, target_is_directory=True)
+        keys('Control_L+Alt_L+m')
+        wait_for(lambda: 'Manage Sessions' in windows(), 'focus transfer')
+        keys('Escape')
+        wait_for(lambda: 'Source unavailable' in windows()[0], 'live detach')
+        wait_for(lambda: latest()['documents'][0].get('detached'), 'clean detach checkpoint')
+        clean = latest()['documents'][0]
+        assert not clean['modified'] and 'draft_object' not in clean
+        keys('Control_L+End', 'z')
+        wait_for(lambda: latest()['documents'][0]['modified'], 'detached tab remains editable')
+        edited = latest()['documents'][0]
+        assert payload(edited) == 'basez' and payload(edited, 'base') == 'base'
+        assert edited['source_relative_path'] == before['source_relative_path']
+        keys('Control_L+s')
+        wait_for(lambda: len(windows()) == 2, 'unavailable source warning')
+        keys('Escape', 'Control_L+Shift_L+s')
+        wait_for(lambda: len(windows()) == 2, 'save a detached tab elsewhere')
+        keys('Control_L+a', 'c', 'o', 'p', 'y', 'Return')
+        wait_for(lambda: Path('copy').exists(), 'copy saved')
+        quit_app(app)
+        assert Path('copy').read_text().rstrip() == 'basez'
+        assert other.read_text() == 'unrelated\n' and (original / 'live.txt').read_text() == 'base\n'
+        saved = latest()['documents'][0]
+        assert not saved.get('detached') and saved['source_uri'] == Path('copy').resolve().as_uri()
+    print('live_mount passed', flush=True)
+
+
 def saved_version():
     fresh_store('project-store')
     path = Path('project.txt')
@@ -1403,7 +1533,8 @@ if __name__ == '__main__':
                          'layout_timers', 'layout_duplicate_name', 'layout_update', 'layout_trial']
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
-            scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent']
+            scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',
+                         'scratchpad', 'last_close', 'live_mount', 'background_load']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')

@@ -6,11 +6,15 @@ namespace SessionSaverPlugin {
         public string request;
         public Json.Object? target;
         public Json.Object? pending;
+        public int pending_edits;
         public Gee.ArrayList<Json.Object> owners = new Gee.ArrayList<Json.Object> ();
 
-        private static bool newer (Json.Object a, Json.Object? b) {
+        private static bool newer (Json.Object a, Json.Object? b, bool launch) {
             if (b == null) return true;
-            int order = by_time (num (a, "saved_at"), num (b, "saved_at"));
+            // Closing an unchanged window records use without advancing
+            // its checkpoint. Named offers still rank the actual edits.
+            int order = launch ? by_time (last_use (a), last_use (b)) :
+                by_time (num (a, "saved_at"), num (b, "saved_at"));
             return order > 0 || (order == 0 && strcmp (str (a, "session_id"), str (b, "session_id")) < 0);
         }
         public Route (Store store, Catalog c, string id) throws Error {
@@ -33,8 +37,14 @@ namespace SessionSaverPlugin {
                 }
                 if (flag (s, "set_aside") || docs (s).get_length () == 0) continue;
                 if (id == "") {
-                    if (newer (s, target)) target = s;
-                } else if (count (s) > 0 && newer (s, pending)) pending = s;
+                    if (newer (s, target, true)) target = s;
+                } else {
+                    int edits = c.pending_count (s);
+                    if (edits > 0 && newer (s, pending, false)) {
+                        pending = s;
+                        pending_edits = edits;
+                    }
+                }
             }
             if (!owners.is_empty) pending = null;
         }

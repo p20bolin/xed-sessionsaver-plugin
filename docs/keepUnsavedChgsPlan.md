@@ -618,7 +618,7 @@ The session manager displays the same status. For a conflict the tab offers **Re
 
 Xed 3.4.3 shows a window before it finishes opening documents. A plain launch requires **no command-line arguments beyond the executable** and **stdin that is neither a pipe nor a regular file**. When detection is uncertain, preserve the launch request. Defer resume until initial opening settles. Recheck that the first window still contains only the very same untouched startup tab. Never close the next arbitrary untitled tab.
 
-When resume is enabled, choose the newest eligible nonempty automatic set. Skip set-aside sets, stopped tracking records and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
+When resume is enabled, choose the newest eligible nonempty automatic set by the later of `saved_at` and `closed_at`, breaking ties by session UUID. This includes a recently resumed window closed without changes. Named offers and the reference checkpoint for §7.5.3 still use `saved_at`. Skip set-aside sets, stopped tracking records and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
 
 Ctrl+Q invokes `FileQuit`. The close button and Alt+F4 reach `window_delete_event()`, which in Xed 3.4.3 checks busy states and calls the same `_xed_cmd_file_quit()`. Cover both entry points and guard against duplicate commits.
 
@@ -678,6 +678,8 @@ If another process owns the set, request activation using the desktop’s suppor
 
 **Resume Unsaved Work** claims the existing set and its window ID, clears the flags in §7.5.1 and restores the working versions, including newer untitled text. **Open Saved Version** retains the matched set and marks it set aside. Exclude it from automatic resume and subsequent offers until the user explicitly resumes its row. Give the saved layout its own working set. **Cancel** leaves ownership and stored state untouched. Opening an automatic row resumes it directly. Opening Project does not search for work belonging to Project2.
 
+**What counts as pending work.** Every modified sourced file counts. Compare untitled drafts with the current named layout by content hash, matching each saved copy at most once. A draft with no matching copy counts as pending. A matching scratchpad still opens as modified in Xed. It needs no resume offer or waiting notification by itself. A closed set with no pending or unresolved work is subject to clean retention unless set aside or tracking stopped.
+
 **Then resolve each document.** The named-session offer is a single response to an explicit open. Do not show per-file plugin popups on open or resume. Validate storage and source identity before treating a file as available.
 
 | Stored state | Current source | Action |
@@ -697,6 +699,8 @@ If another process owns the set, request activation using the desktop’s suppor
 | Any sourced entry | Expected mount present, stable identifier unavailable | Apply D9 and compare contents. Preserve any uncertain editing base for explicit review. Lack of a UUID alone does not imply a mismatch |
 | Any draft | Damaged object | Attempt that document’s previous distinct draft, report damage and preserve healthy siblings |
 | File open in another window | Any content | Apply the same comparisons. Open normally with its own draft where applicable. Leave Xed’s existing cross-window bar and Edit Anyway choice to Xed |
+
+If a verified mount disappears under a live tab, keep the loaded text editable and allow Save As elsewhere. Leave a clean tab clean until edited, then keep its loaded base with the draft. Reserve read-only placeholders for entries restored without text.
 
 A second window is not a conflict. Apply §7.8.4 when appending to a window that already has edits. If two projects independently edit one file, the first ordinary save succeeds against the base. On focus the other attached tab gets Xed’s normal disk-change bar. If still dirty, its save rechecks the source and shows one conflict dialog if required. Suspend automatic source writes for unresolved drafts.
 
@@ -1067,7 +1071,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | N5 | Import URI-only sessions twice, ignoring empty entries. Select a version 1 store with and without optional A and B fields. Verify that both catalogs and all objects stay unchanged. Cancel or choose a fresh destination. Check version 2 activation at D, rejection by the old reader and no C-only rollout | R3, R13, R14, R24 |
 | N6 | Save Project with edit B, then save later text C to disk normally. Reopen and read C without a stale conflict. Repeat with newer unsaved edits and Ctrl+Q. Opening Project offers Resume Unsaved Work and restores its window ID | R3, R8, R23 |
 | N7 | Open Project in a fresh window and update it. Save as Project2, edit and quit. Only Project2 offers those edits. Reopen Project in the same logical window and check Update targets Project even if Project2 was the last named save. Delete the current name and verify the picker or Save Session As, never a fallback overwrite | R20, R22, R23 |
-| N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves all records unchanged | R15, R23 |
+| N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves all records unchanged. Reopen an unchanged named scratchpad repeatedly without offers or extra set-aside sets. Editing it triggers the offer | R15, R23 |
 | N9 | A newer clean or set-aside set cannot hide an older pending set. A newer closed set cannot hide an older idle live owner. Include untitled-only work, multiple pending sets and competing processes. Switch to a live owner first, otherwise offer the newest eligible pending set. Deny focus transfer and verify that the manager identifies the owner without taking its lease | R4, R20, R23 |
 
 ### 10.4 Session manager and selective revert

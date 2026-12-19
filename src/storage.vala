@@ -390,16 +390,24 @@ namespace SessionSaverPlugin {
         }
         private void trim (Catalog c, string active) throws Error {
             var clean = new Gee.ArrayList<Json.Object> ();
+            int remaining = retention;
             foreach (var id in c.sessions.get_members ()) {
                 var s = c.lookup (id);
-                if (named (s) || id == active || count (s) + count (s, true) > 0) continue;
+                if (named (s) || flag (s, "set_aside") || flag (s, "tracking_stopped") ||
+                    flag (s, "damaged") || count (s, true) > 0 || c.pending_count (s) > 0) continue;
+                if (id == active) {
+                    // The closing writer still holds its lease. Count its
+                    // own clean row toward the limit without evicting it.
+                    if (num (s, "closed_at") > 0 && remaining > 0) remaining--;
+                    continue;
+                }
                 try {
                     var test = claim (str (s, "window_id"));
                     clean.add (s);
                 } catch (IOError.BUSY e) { continue; }
             }
-            clean.sort ((a,b) => by_time (num (b, "saved_at"), num (a, "saved_at")));
-            for (int i = retention; i < clean.size; i++) c.drop (str (clean[i], "session_id"));
+            clean.sort ((a,b) => by_time (last_use (b), last_use (a)));
+            for (int i = remaining; i < clean.size; i++) c.drop (str (clean[i], "session_id"));
         }
         // Ignore publication bookkeeping. View state joins the next actual
         // change, or can by itself justify the final write on orderly exit.
@@ -510,6 +518,7 @@ namespace SessionSaverPlugin {
                 if (paired || num (s, "closed_at") != num (before, "closed_at")) {
                     s.set_int_member ("saved_at", num (before, "saved_at"));
                     c.put (s, expected, false);
+                    if (num (s, "closed_at") > 0) trim (c, str (s, "session_id"));
                     return true;
                 }
                 snap.record = before;

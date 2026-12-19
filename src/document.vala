@@ -28,7 +28,7 @@ namespace SessionSaverPlugin {
         public bool paused;
         public bool checking;
         private bool passive_check;
-        public bool dirty_placeholder;
+        public bool placeholder;
         public bool reattaching;
         private bool stopped_autosave;
         private Gtk.InfoBar? bar;
@@ -100,7 +100,7 @@ namespace SessionSaverPlugin {
         private void edited () {
             revision++;
             cached = null;
-            dirty_placeholder = false;
+            placeholder = false;
             modified ();
         }
         public string text () {
@@ -136,7 +136,7 @@ namespace SessionSaverPlugin {
             stop_watch ();
             remove_bar ();
             recovered = false;
-            dirty_placeholder = false;
+            placeholder = false;
             if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
             var previous = expected ?? meta;
             meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
@@ -179,11 +179,16 @@ namespace SessionSaverPlugin {
             } catch (Error e) { excluded = true; }
             finally { if (meta == initial) probing = false; }
         }
+        public bool has_draft () {
+            if (placeholder) return false;
+            // A live detached buffer can still hold its unmodified base.
+            // Keep recovered drafts even if GTK resets the modified flag.
+            if (detached && recovered) return true;
+            return doc.get_modified () && (original == null || original != text ());
+        }
         public void capture (Snapshot snap) {
             var d = duplicate (meta);
-            bool dirty = doc.get_modified () && !dirty_placeholder;
-            if (detached && !dirty_placeholder) dirty = true;
-            if (dirty && original != null && !detached && original == text ()) dirty = false;
+            bool dirty = has_draft ();
             d.set_boolean_member ("modified", dirty);
             if (!detached) d.remove_member ("detached");
             if (str (d, "origin") == "untitled") d.set_string_member ("display_name", doc.get_short_name_for_display ());
@@ -223,8 +228,8 @@ namespace SessionSaverPlugin {
                 doc.set_modified (true);
             }
             if (state != "none") {
-                dirty_placeholder = draft == null;
-                if (dirty_placeholder) {
+                placeholder = draft == null;
+                if (placeholder) {
                     doc.set_modified (false);
                     tab.get_view ().editable = false;
                     excluded = flag (d, "reference_only");
@@ -296,14 +301,14 @@ namespace SessionSaverPlugin {
                 bar.add_button (status == "conflict" ? "_Resolve…" :
                     (status == "available" ? "_Reattach…" : "_Retry"), 1);
                 bar.add_button ("Locate Original…", 2);
-                bar.add_button ("Save As…", 3).sensitive = !dirty_placeholder;
+                bar.add_button ("Save As…", 3).sensitive = !placeholder;
                 bar.add_button ("Details", 4);
                 bar.response.connect ((id) => {
                     if (owner == null) return;
                     owner.window.set_active_tab (tab);
                     if (id == 1) retry.begin (false, true);
                     if (id == 2) locate ();
-                    if (id == 3 && !dirty_placeholder) owner.action ("FileSaveAs").activate ();
+                    if (id == 3 && !placeholder) owner.action ("FileSaveAs").activate ();
                     if (id == 4) notice (owner.window, message + "\nOriginal location retained.\n" +
                         (original == null ? "No base snapshot." : "The editing base is preserved."));
                 });
@@ -346,10 +351,9 @@ namespace SessionSaverPlugin {
         }
         public void mount_lost (Json.Object expected) {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
-            if (!doc.get_modified ()) {
-                dirty_placeholder = true;
-                tab.get_view ().editable = false;
-            }
+            // A loaded document still has its text. Only apply() creates
+            // read-only placeholders for entries restored without a buffer.
+            if (!doc.get_modified () && original == null) original = text ();
             indicate ("unavailable");
         }
         private async void save_native (bool wait) {
@@ -375,11 +379,11 @@ namespace SessionSaverPlugin {
             }
             if (owner == null || checking || reattaching) return;
             if (wait) native_save_failed = false;
-            if (dirty_placeholder && flag (meta, "reference_only")) {
+            if (placeholder && flag (meta, "reference_only")) {
                 yield retry_reference (locate_uri, prompt || save);
                 return;
             }
-            if (dirty_placeholder && (excluded || opted_out)) return;
+            if (placeholder && (excluded || opted_out)) return;
             if (str (meta, "source_uri") == "" || excluded || opted_out) {
                 if (save) {
                     // Exclusion stops recovery. It does not make a missing
@@ -415,7 +419,7 @@ namespace SessionSaverPlugin {
             }
             var filters = owner.core.exclusions ();
             var before = revision;
-            string? draft = dirty_placeholder ? null : text ();
+            string? draft = placeholder || (detached && !save && !has_draft ()) ? null : text ();
             Disk disk = null;
             try {
                 yield owner.core.run (() => {
