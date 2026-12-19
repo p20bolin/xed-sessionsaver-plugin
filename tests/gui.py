@@ -171,9 +171,8 @@ def wait_for(predicate, description, timeout=5):
         time.sleep(.025)
 
 
-def wait_for_dialog(title, count):
-    # A mapped dialog can appear in _NET_CLIENT_LIST before the window
-    # manager focuses it. Sending Return then would target its parent.
+def wait_for_focused_xed(count, title_matches, description):
+    # A window can appear in _NET_CLIENT_LIST before it has focus.
     last = since = None
 
     def focused():
@@ -184,13 +183,17 @@ def wait_for_dialog(title, count):
         current = None
         if len(clients) == count and active is not None and active.value:
             current = next((wid for wid, _, name in clients
-                            if wid == active.value[0] and (name or '') == title), None)
+                            if wid == active.value[0] and title_matches(name or '')), None)
         if current != last:
             last, since = current, time.monotonic()
-        # Allow the focused dialog to paint before recording the evidence.
+        # Allow the focused window to paint before recording the evidence.
         return current is not None and time.monotonic() - since >= .15
 
-    wait_for(focused, f'focus on {title or "message dialog"}')
+    wait_for(focused, description)
+
+
+def wait_for_dialog(title, count):
+    wait_for_focused_xed(count, lambda name: name == title, f'focus on {title or "message dialog"}')
 
 
 def quit_app(app, command='Control_L+q'):
@@ -2383,6 +2386,9 @@ def append_save_as():
     keys('Return')
     copy = Path('notes.v1 (copy).txt').resolve()
     wait_for(lambda: copy.exists() and copy.read_text() == 'basea\n', 'suggested copy name')
+    # The copy can be complete on disk while Xed still shows the modified
+    # appended tab or the chooser is handing focus back to the editor.
+    wait_for_focused_xed(1, lambda title: title.startswith(copy.name), 'focused, clean Save As copy')
     quit_app(app)
     first, second = latest()['documents']
     assert first['source_uri'] == path.as_uri()
