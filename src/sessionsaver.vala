@@ -1033,7 +1033,6 @@ namespace SessionSaverPlugin {
                     throw new IOError.BUSY ("Working document changed during review");
                 var d = item.info;
                 d.set_boolean_member ("modified", true); // Retire the old draft series.
-                old.capture_position (d);
                 // Avoid Xed's duplicate-file warning for our own replacement.
                 if (old.doc.get_location () != null) {
                     old.doc.get_file ().set_location (null);
@@ -1055,6 +1054,7 @@ namespace SessionSaverPlugin {
                     candidate.doc.get_location ()?.get_uri () != str (d, "source_uri") ||
                     candidate.doc.get_modified () || candidate.text () != expected)
                     throw new IOError.BUSY ("Working document or disk contents changed during reload");
+                old.capture_position (d, candidate.doc);
                 candidate.native_loaded (d, null, expected);
                 replace_position (old.tab, candidate.tab);
                 candidate = null;

@@ -1824,6 +1824,39 @@ def revert_bom():
     print('revert_bom passed', flush=True)
 
 
+def revert_lines():
+    for name, ending in [('crlf', b'\r\n'), ('lf', b'\n')]:
+        fresh_store('revert-' + name)
+        path = Path(name + '.txt')
+        original = b'base' + ending + b'second' + ending
+        path.write_bytes(original)
+        app = start(str(path))
+        keys('Control_L+Home', 'End', 'x')
+        show_revert()
+        keys('Alt_L+r')
+        wait_for(lambda: catalog()['sessions'] and not latest()['documents'][0]['modified'],
+                 'reverted ' + name)
+        clean = latest()['documents'][0]
+        keys('z', 'Control_L+s')
+        wait_for(lambda: not windows()[0].startswith('*'), 'saved ' + name)
+        assert path.read_bytes() == b'basez' + ending + b'second' + ending, path.read_bytes()
+        assert (clean['cursor_offset'], clean['selection_bound']) == (4, 4)
+        # Selection endpoints in a clean session can also become invalid
+        # when a line is shortened externally before the next launch.
+        keys('Shift_L+Left')
+        quit_app(app)
+        if name == 'crlf':
+            saved = latest()['documents'][0]
+            assert (saved['cursor_offset'], saved['selection_bound']) == (4, 5)
+            path.write_bytes(original)
+            app = start()
+            keys('k', 'Control_L+s')
+            wait_for(lambda: not windows()[0].startswith('*'), 'saved after resume')
+            quit_app(app)
+            assert path.read_bytes() == b'basek\r\nsecond\r\n', path.read_bytes()
+    print('revert_lines passed', flush=True)
+
+
 def revert_pending_edit():
     # Hold a paste request until the user has reviewed the scratchpad.
     fresh_store('revert-paste')
@@ -2998,7 +3031,8 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
-            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom', 'revert_pending_edit']
+            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',
+                         'revert_lines', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
             scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',

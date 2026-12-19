@@ -44,7 +44,7 @@ The `--waiting` suite uses three dirty windows and forced termination, then back
 
 The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 
-The `--revert` suite opens the checklist from the resume summary and the Tools shortcut. Inspect `revert-defaults.png`, `revert-none.png`, `revert-both.png` and `revert-draft.png` for the warning, disabled rows and counts. The tests compare document IDs, disk contents, new bases, active tab, cursor and saved layout. They also remove a source, rewrite a file with the same size and timestamp, and deliver a delayed clipboard paste while the checklist is open.
+The `--revert` suite opens the checklist from the resume summary and the Tools shortcut. Inspect `revert-defaults.png`, `revert-none.png`, `revert-both.png` and `revert-draft.png` for the warning, disabled rows and counts. The tests compare document IDs, disk contents, new bases, active tab, cursor and saved layout. They also remove a source, rewrite a file with the same size and timestamp, and deliver a delayed clipboard paste while the checklist is open. The `revert_bom` case checks a newly added UTF-8 byte order mark. The `revert_lines` case checks the exact bytes saved after typing at a shortened line end in both CRLF and LF files.
 
 The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
 
@@ -134,6 +134,8 @@ Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsave
 - Untitled drafts start unchecked. Checking **Discard draft** closes that tab and removes the draft from automatic recovery. A scratchpad previously saved in a named layout stays there.
 
 The button counts the files and drafts selected. **Cancel** keeps everything. Xed loads each selected file before dropping its working version. If loading fails, the file changes during review or another edit arrives, Xed keeps the working version and identifies the problem. Review that tab again. Successful reloads keep their tab positions and establish new editing bases. Recovery checkpoints the resulting window when automatic recovery is enabled. This command never writes the source files or updates a named layout.
+
+With position restoration enabled, Revert keeps the cursor and each end of a selection on the same line and at the same character column when possible. If a line is shorter, the position stops before the line ending. If the line no longer exists, the position moves to the end of the document.
 
 ### Recovering an earlier draft
 

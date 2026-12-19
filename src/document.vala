@@ -201,18 +201,37 @@ namespace SessionSaverPlugin {
             if (owner.window.get_active_document () == doc)
                 snap.record.set_string_member ("active_document_id", str (d, "document_id"));
         }
-        public void capture_position (Json.Object d) {
+        private int mark_offset (Gtk.TextMark mark, Gtk.TextBuffer? replacement) {
             Gtk.TextIter pos;
-            doc.get_iter_at_mark (out pos, doc.get_insert ());
-            d.set_int_member ("cursor_offset", pos.get_offset ());
-            doc.get_iter_at_mark (out pos, doc.get_selection_bound ());
-            d.set_int_member ("selection_bound", pos.get_offset ());
+            doc.get_iter_at_mark (out pos, mark);
+            if (replacement == null) return pos.get_offset ();
+
+            // Revert may shorten a line or remove it entirely. Keep the
+            // character column on the same line, stopping before its delimiter.
+            int line = pos.get_line ();
+            if (line >= replacement.get_line_count ()) return replacement.get_char_count ();
+            Gtk.TextIter end;
+            replacement.get_iter_at_line (out end, line);
+            int start = end.get_offset ();
+            if (!end.ends_line ()) end.forward_to_line_end ();
+            return start + int.min (pos.get_line_offset (), end.get_line_offset ());
+        }
+        public void capture_position (Json.Object d, Gtk.TextBuffer? replacement = null) {
+            d.set_int_member ("cursor_offset", mark_offset (doc.get_insert (), replacement));
+            d.set_int_member ("selection_bound", mark_offset (doc.get_selection_bound (), replacement));
+        }
+        private Gtk.TextIter restored_mark (int offset) {
+            // Stored offsets can now fall inside a CRLF pair or a grapheme
+            // if the file changed between a checkpoint and a native load.
+            Gtk.TextIter pos;
+            doc.get_iter_at_offset (out pos, offset);
+            if (!pos.is_cursor_position ()) pos.backward_cursor_position ();
+            return pos;
         }
         public void position (Json.Object d) {
             if (owner == null || !owner.core.settings.get_boolean ("positions")) return;
-            Gtk.TextIter cursor, bound;
-            doc.get_iter_at_offset (out cursor, (int) num (d, "cursor_offset"));
-            doc.get_iter_at_offset (out bound, (int) num (d, "selection_bound"));
+            var cursor = restored_mark ((int) num (d, "cursor_offset"));
+            var bound = restored_mark ((int) num (d, "selection_bound"));
             doc.select_range (cursor, bound);
             tab.get_view ().scroll_to_mark (doc.get_insert (), 0, false, 0, 0);
         }
