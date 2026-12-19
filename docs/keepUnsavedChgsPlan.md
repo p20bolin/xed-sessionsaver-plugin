@@ -857,7 +857,7 @@ Use a tree model with separate expandable session and unsaved-set rows. Only fil
 |---|---|
 | Open a named session | Apply the live-owner and pending-work rules in §7.6. Preserve unrelated work by using another window when necessary |
 | Open an unsaved or automatic row | Resume that exact set directly, including a set previously put aside, or switch to its live owner |
-| Select the current automatic set | Mark **This window** and disable **Open** and other ownership-taking actions. Do not issue an ownership popup |
+| Select the current automatic set | Mark **This window** and disable **Open**, **Open in New Window** and **Append**. Do not issue an ownership popup or duplicate the window’s scratchpads |
 | Append | Copy the selected layout or checkpoint. Preserve the destination’s current name and save history. Leave the source set, flags and lease untouched |
 | Rename | Keep the session UUID and event history |
 | Delete an unsaved changes row | Confirm which pending work will be lost. Discard only that set’s pending work. Leave the named layout and other windows untouched. Protect live sets |
@@ -1098,7 +1098,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
 | M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
-| M5 | Disable Open for This window. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
+| M5 | Disable Open and Append for This window. Verify its scratchpads stay single and appending an independent layout still copies its drafts. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
 

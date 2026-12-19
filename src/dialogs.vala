@@ -12,9 +12,27 @@ namespace SessionSaverPlugin {
         var dialog = button.get_toplevel () as Xed.FileChooserDialog;
         if (dialog != null && !dialog.get_data<bool> ("recovery-guard")) {
             dialog.set_data<bool> ("recovery-guard", true);
+            dialog.show.connect (suggest_copy_name);
             dialog.response.connect (guard_response);
         }
         return true;
+    }
+    private void suggest_copy_name (Gtk.Widget sender) {
+        var dialog = (Xed.FileChooserDialog) sender;
+        if (dialog.get_action () != Gtk.FileChooserAction.SAVE) return;
+        var window = dialog.get_transient_for () as Xed.Window;
+        var doc = window?.get_active_document ();
+        if (doc == null || doc.get_location () != null) return;
+        var t = doc.get_data<Tracked> ("recovery-document");
+        // Xed uses the tab label for a detached document. Replace only
+        // that initial suggestion, leaving user edits and other tabs alone.
+        if (t == null || t.owner == null || !flag (t.meta, "appended_copy") ||
+            dialog.get_current_name () != doc.get_short_name_for_display ()) return;
+        var name = File.new_for_uri (str (t.meta, "source_uri")).get_basename ();
+        if (name == null || !name.validate ()) return;
+        int dot = name.last_index_of_char ('.');
+        if (dot <= 0 || dot == name.length - 1) dot = name.length;
+        dialog.set_current_name (name.substring (0, dot) + " (copy)" + name.substring (dot));
     }
     private void guard_response (Gtk.Dialog sender, int response) {
         var dialog = (Xed.FileChooserDialog) sender;
@@ -234,7 +252,8 @@ namespace SessionSaverPlugin {
         private Gee.HashSet<string> owners = new Gee.HashSet<string> ();
         private Gee.HashSet<string> expanded = new Gee.HashSet<string> ();
         private Catalog data;
-        private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP }
+        private File home = File.new_for_path (Environment.get_home_dir ());
+        private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP, PAD }
 
         private string field (Gtk.TreeIter iter, Col key) {
             string result;
@@ -251,8 +270,7 @@ namespace SessionSaverPlugin {
             var s = data.lookup (id);
             bool active = id == w.auto_id;
             bool locked = owners.contains (id) || (active && s != null && !flag (s, "tracking_stopped"));
-            actions[0].sensitive = actions[1].sensitive = s != null && !active;
-            actions[2].sensitive = s != null;
+            actions[0].sensitive = actions[1].sensitive = actions[2].sensitive = s != null && !active;
             actions[3].sensitive = actions[5].sensitive = s != null && !locked;
             actions[4].sensitive = s != null && named (s);
         }
@@ -307,8 +325,9 @@ namespace SessionSaverPlugin {
             filter.changed.connect (() => { p.set_int ("filter", filter.active); refresh (); });
             filters.pack_end (filter, false, false);
             body.pack_start (filters, false, false);
-            rows = new Gtk.TreeStore (10, typeof (string), typeof (string), typeof (string), typeof (string),
-                typeof (string), typeof (string), typeof (int), typeof (string), typeof (string), typeof (string));
+            rows = new Gtk.TreeStore (11, typeof (string), typeof (string), typeof (string), typeof (string),
+                typeof (string), typeof (string), typeof (int), typeof (string), typeof (string), typeof (string),
+                typeof (uint));
             view = new Gtk.TreeView.with_model (rows);
             view.set_search_column (Col.TITLE);
             view.tooltip_column = Col.TOOLTIP;
@@ -359,6 +378,7 @@ namespace SessionSaverPlugin {
                 var cell = new Gtk.CellRendererText ();
                 if (i == 2 || i == 0 || i == 4) cell.ellipsize = Pango.EllipsizeMode.MIDDLE;
                 var col = new Gtk.TreeViewColumn.with_attributes (headers[i], cell, "text", i + 1, "weight", Col.WEIGHT);
+                if (i == 2) col.add_attribute (cell, "xpad", Col.PAD);
                 col.resizable = true;
                 col.expand = i == 2;
                 col.min_width = i == 0 ? 174 : (i == 4 ? 155 : 50);
@@ -469,7 +489,6 @@ namespace SessionSaverPlugin {
             if (layout != null) {
                 if (pending > 0) label = "Unsaved changes" + (str (s, "name") == "" ? "" : " · " + label);
                 if (!linked) label = title (layout) + " · " + label;
-                else label = "      " + label;
             }
             var status = new Gee.ArrayList<string> ();
             if (flag (s, "set_aside")) status.add ("Set aside");
@@ -483,6 +502,7 @@ namespace SessionSaverPlugin {
             Gtk.TreeIter parent;
             rows.append (out parent, null);
             rows.set (parent, Col.ID, id, Col.DOC, "", Col.TYPE, kind, Col.TITLE, label,
+                Col.PAD, linked ? 18u : 2u,
                 Col.SAVED, stamp (num (s, "saved_at")), Col.TABS, n.to_string (), Col.STATE, detail,
                 Col.TOGGLE, n == 0 ? "" : (expanded.contains (id) ? "[−]" : "[+]"), Col.WEIGHT, 400,
                 Col.TOOLTIP, Markup.escape_text (label + "\n" + kind + "   " + detail + "\n" + title (s)));
@@ -491,10 +511,18 @@ namespace SessionSaverPlugin {
                 string uri = str (d, "source_uri");
                 string name = str (d, "display_name");
                 string folder = "";
+                string full = "";
                 if (uri != "") {
                     var file = File.new_for_uri (uri);
                     name = file.get_basename () ?? name;
-                    folder = file.get_parent ()?.get_parse_name () ?? "";
+                    var parent_dir = file.get_parent ();
+                    if (parent_dir != null) {
+                        full = parent_dir.get_parse_name ();
+                        var relative = home.get_relative_path (parent_dir);
+                        if (parent_dir.equal (home)) folder = "~";
+                        else if (relative != null && relative.validate ()) folder = "~/" + relative;
+                        else folder = full;
+                    }
                 }
                 string state = str (d, "source_status");
                 if (state == "available" || state == "none") state = "";
@@ -503,11 +531,12 @@ namespace SessionSaverPlugin {
                 if (uri == "") state = "Draft\n" + state;
                 else if (flag (d, "modified")) state = "Unsaved\n" + state;
                 if (flag (d, "appended_copy")) state = "Appended copy\n" + state;
-                string text = "      " + name + (folder == "" ? "" : "\n      " + folder);
+                string text = name + (folder == "" ? "" : "\n" + folder);
+                string tip = name + (full == "" ? "" : "\n" + full) + "\n" + state;
                 Gtk.TreeIter child;
                 rows.append (out child, parent);
                 rows.set (child, Col.ID, id, Col.DOC, str (d, "document_id"), Col.TITLE, text,
-                    Col.STATE, state.strip (), Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (text + "\n" + state));
+                    Col.PAD, 34u, Col.STATE, state.strip (), Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (tip));
             }
         }
         private void updated () {
@@ -601,7 +630,7 @@ namespace SessionSaverPlugin {
                 if (s == null) { notice (dialog, "Select a session first."); continue; }
                 if (answer <= 2) {
                     bool append = answer == 2;
-                    if (!append && !named (s) && str (s, "window_id") == w.wid) continue;
+                    if (!named (s) && str (s, "window_id") == w.wid) continue;
                     w.open_session.begin (s, append, answer == 1);
                     break;
                 } else if (answer == 3) {

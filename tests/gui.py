@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import unquote
 
 from Xlib import X, XK, display, error
 from Xlib.ext import xtest
@@ -1700,6 +1701,66 @@ def manager_append(kind, index):
     wait_for(lambda: 'Manage Sessions' not in windows(), 'Append accepted')
 
 
+def manager_self():
+    fresh_store('manager-self')
+    path = Path('project', 'notes.txt').resolve()
+    path.parent.mkdir()
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'a', 'Control_L+n', 'b', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'save layout with scratchpad')
+    keys('p', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'paired layout and checkpoint')
+    original = latest()
+    grouped_manager()
+    keys('Down', 'Right')  # This window, expanded
+    shot('own-checkpoint')
+    keys('Return', 'Alt_L+a')
+    time.sleep(.3)  # Let GTK dispatch the mnemonic.
+    assert 'Manage Sessions' in windows(), 'Open and Append disabled on This window'
+    keys('Escape')
+    quit_app(app)
+    assert [d['document_id'] for d in latest()['documents']] == [
+        d['document_id'] for d in original['documents']]
+    assert [payload(d) for d in latest()['documents']] == ['basea', 'b']
+    assert path.read_text() == 'base\n'
+    # The current name is a separate snapshot. Its scratchpad is eligible
+    # for an explicit append even if its text matches an open draft.
+    app = start()
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'resumed scratchpad')
+    manager_append(1, 0)
+    quit_app(app)
+    file, first, second = latest()['documents']
+    assert payload(file) == 'basea' and payload(first) == payload(second) == 'b'
+    assert first['document_id'] != second['document_id']
+    print('manager_self passed', flush=True)
+
+
+def append_save_as():
+    fresh_store('append-save-as')
+    path = Path('notes.v1.txt').resolve()
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'a')
+    quit_app(app)
+    app = start(str(path))
+    manager_append(2, 0)
+    wait_for(lambda: 'Appended copy' in windows()[0], 'detached copy to save separately')
+    keys('Control_L+Shift_L+s')
+    wait_for(lambda: len(windows()) == 2, 'Save As chooser')
+    shot('copy-suggestion')
+    keys('Return')
+    copy = Path('notes.v1 (copy).txt').resolve()
+    wait_for(lambda: copy.exists() and copy.read_text() == 'basea\n', 'suggested copy name')
+    quit_app(app)
+    first, second = latest()['documents']
+    assert first['source_uri'] == path.as_uri()
+    # GIO and pathlib escape parentheses differently.
+    assert unquote(second['source_uri']) == unquote(copy.as_uri())
+    assert not second.get('appended_copy') and path.read_text() == 'base\n'
+    print('append_save_as passed', flush=True)
+
+
 def append_drafts():
     fresh_store('append-store')
     path = Path('versions.txt').resolve()
@@ -2350,8 +2411,13 @@ def shared():
     settings(1, 'idle-seconds', SCHEMA)
     app = start('--new-document')
     open_first()
-    # A tab gets its title before Xed finishes loading and positioning it.
-    wait_for(lambda: [d['source_uri'] for d in latest()['documents']] == refs, 'first layout checkpoint')
+    # The dialog can close before the automatic record exists, and the
+    # tab title can appear before Xed finishes loading and positioning it.
+    def first_checkpoint():
+        sets = [s for s in catalog()['sessions'].values() if s['type'] == 'automatic']
+        return len(sets) == 1 and [d['source_uri'] for d in sets[0]['documents']] == refs
+
+    wait_for(first_checkpoint, 'first layout checkpoint')
     assert paths[0].name in windows()[0]
     keys('Control_L+End', 'x')
     previous = existing_xed()
@@ -2721,8 +2787,8 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'append_drafts', 'append_named',
-                         'manager_busy', 'scratchpad_term']
+            scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',
+                         'append_named', 'append_save_as', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:
             scenarios = ['waiting_crash', 'waiting_file', 'waiting_lease', 'waiting_close', 'waiting_summary']
