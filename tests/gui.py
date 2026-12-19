@@ -2121,6 +2121,7 @@ def load_race():
     quit_app(app)
     restored = latest()
     assert restored['session_id'] != saved['session_id']
+    assert len(restored['documents']) == len(paths)
     by_uri = {d['source_uri']: d for d in restored['documents']}
     for path in (changed, gone):
         doc = by_uri[path.resolve().as_uri()]
@@ -2134,7 +2135,11 @@ def load_race():
     clean = by_uri[stable.resolve().as_uri()]
     assert not clean['modified'] and not clean.get('detached') and 'draft_object' not in clean
     assert changed.read_text() == 'external\n' and not gone.exists()
-    assert catalog()['sessions'][saved['session_id']] == saved
+    # Skipping the damaged sibling sets the original aside. Only the
+    # new working copy should reflect the changes during native loads.
+    original = catalog()['sessions'][saved['session_id']]
+    assert saved['generation'] < original['generation'] <= restored['generation']
+    assert original == dict(saved, set_aside=True, generation=original['generation'])
     print('load_race passed', flush=True)
 
 
