@@ -37,6 +37,7 @@ namespace SessionSaverPlugin {
         public int revision { get; private set; }
         private bool recovered;
         public bool native_save_failed { get; private set; }
+        public bool saved_and_closed { get; private set; }
         private string? cached;
         private int cached_revision = -1;
         private string? saving;
@@ -545,8 +546,12 @@ namespace SessionSaverPlugin {
                 seen.write_original (d, filters, bytes, create);
             });
             if (owner == null || before != revision || initial != meta) return;
-            if (appended) owner.window.close_tab (tab);
-            else owner.reattach (this, d, null, draft);
+            if (appended) {
+                owner.window.close_tab (tab);
+                // Only a checked write followed by our own tab removal
+                // counts as success for a waiting named save.
+                saved_and_closed = owner == null;
+            } else owner.reattach (this, d, null, draft);
         }
     }
 }

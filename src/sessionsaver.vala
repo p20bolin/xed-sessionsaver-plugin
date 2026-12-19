@@ -662,17 +662,24 @@ namespace SessionSaverPlugin {
             return plan;
         }
 
-        private async bool save_sources (LayoutReview plan) throws Error {
+        private async bool save_sources (LayoutReview plan, Gee.Set<string> saved_copies) throws Error {
             var all = layout_documents ();
+            if (all.size != plan.tabs.size) return false;
             var active = window.get_active_tab ();
             for (int i = 0; i < all.size; i++) {
                 var entry = plan.tabs[i];
                 if (!entry.dirty || !entry.sourced) continue;
                 var t = all[i];
-                if (!alive || t.owner != this || t.doc == null || str (t.meta, "source_uri") != str (entry.info, "source_uri"))
+                if (!alive || t.owner != this || t.doc == null ||
+                    str (t.meta, "document_id") != str (entry.info, "document_id") ||
+                    str (t.meta, "source_uri") != str (entry.info, "source_uri"))
                     return false;
                 window.set_active_tab (t.tab);
                 yield t.retry (true, true, null, true);
+                if (alive && t.saved_and_closed) {
+                    saved_copies.add (str (entry.info, "document_id"));
+                    continue;
+                }
                 if (!alive || t.owner != this || t.doc == null || t.native_save_failed || t.doc.get_modified () ||
                     flag (t.meta, "detached") || t.tab.get_state () != Xed.TabState.STATE_NORMAL)
                     return false;
@@ -785,13 +792,14 @@ namespace SessionSaverPlugin {
                     var checked_plan = yield review ();
                     if (!shown.same_coverage (checked_plan) || shown.files != checked_plan.files) continue;
                     if (choice == LayoutChoice.FILES && checked_plan.files > 0) {
-                        if (!(yield save_sources (checked_plan))) {
+                        var saved_copies = new Gee.HashSet<string> ();
+                        if (!(yield save_sources (checked_plan, saved_copies))) {
                             if (alive) notice (window, "Layout unchanged. Finish or cancel outstanding file saves before retrying.");
                             return;
                         }
                         checked_plan = yield review ();
                         if (checked_plan.files != 0) throw new IOError.FAILED ("A source still has unsaved changes.");
-                        if (!shown.same_coverage (checked_plan, true)) continue;
+                        if (!shown.same_coverage (checked_plan, saved_copies)) continue;
                     }
                     if (!checked_plan.automatic && checked_plan.files != 0) continue;
                     try {

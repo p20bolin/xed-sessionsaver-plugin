@@ -1792,6 +1792,68 @@ def append_drafts():
     print('append_drafts passed', flush=True)
 
 
+def append_named():
+    fresh_store('append-named')
+    path, later = (Path(n).resolve() for n in ('original.txt', 'later.txt'))
+    for file in (path, later):
+        file.write_text('base\n')
+    app = start(str(path), str(later))
+    if later.name in windows()[0]:
+        keys('Control_L+Alt_L+Page_Up')
+    wait_for(lambda: path.name in windows()[0], 'first source')
+    keys('End', 'x', 'Control_L+Alt_L+Page_Down', 'End', 'y')
+    quit_app(app)
+    source = latest()
+    assert [payload(d) for d in source['documents']] == ['basex', 'basey']
+    app = start(str(path))
+    manager_append(2, 0)
+    wait_for(lambda: later.name in windows()[0], 'second source loaded')
+    keys('Control_L+Alt_L+Page_Up')
+    wait_for(lambda: 'Appended copy' in windows()[0], 'appended version to save')
+    keys('Control_L+Alt_L+Page_Down', 'Control_L+n', 'n')
+    # Cancel, then race the checked write. Neither attempt may count a
+    # tab as saved or advance to the second file. Finally accept a retry.
+    for action in ('cancel', 'changed', 'replace'):
+        keys('Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'save appended layout')
+        keys('a', 'Alt_L+f')
+        wait_for(lambda: len(windows()) == 2 and 'Save Session As' not in windows(), 'review copy')
+        keys('Left', 'Left', 'Return')
+        wait_for(lambda: len(windows()) == 2, 'confirm replacement')
+        if action == 'cancel':
+            keys('Escape')
+        else:
+            if action == 'changed':
+                path.write_text('external\n')
+            keys('Left', 'Return')
+            if action == 'replace':
+                break
+            wait_for(lambda: len(windows()) == 2, 'write refused after external change')
+            keys('Return')
+        wait_for(lambda: len(windows()) == 2, 'layout unchanged notice')
+        keys('Return')
+        wait_for(lambda: len(windows()) == 1 and 'Appended copy' in windows()[0], 'copy retained')
+        assert not catalog()['named_save_history']
+        assert path.read_text() == ('base\n' if action == 'cancel' else 'external\n')
+        assert later.read_text() == 'base\n'
+    wait_for(lambda: path.read_text() == 'basex\n', 'confirmed write')
+    wait_for(lambda: len(catalog()['named_save_history']) == 1, 'named save after copy closure')
+    assert later.read_text() == 'basey\n'
+    data = catalog()
+    layout = data['sessions'][data['named_save_history'][0]['session_id']]
+    working = latest()
+    assert working['current_session_id'] == layout['session_id']
+    assert working['generation'] == layout['generation']
+    for record in (layout, working):
+        first, second, note = record['documents']
+        assert first['source_uri'] == path.as_uri() and second['source_uri'] == later.as_uri()
+        assert 'draft_object' not in first and 'draft_object' not in second
+        assert payload(note) == 'n'
+    assert data['sessions'][source['session_id']] == source
+    quit_app(app)
+    print('append_named passed', flush=True)
+
+
 def manager_busy():
     for append in (False, True):
         path = Path('requested.txt').resolve()
@@ -2659,7 +2721,8 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'append_drafts', 'manager_busy', 'scratchpad_term']
+            scenarios = ['manager_pair', 'manager_refresh', 'append_drafts', 'append_named',
+                         'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:
             scenarios = ['waiting_crash', 'waiting_file', 'waiting_lease', 'waiting_close', 'waiting_summary']
