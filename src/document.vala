@@ -194,16 +194,19 @@ namespace SessionSaverPlugin {
             d.set_boolean_member ("modified", dirty);
             if (!detached) d.remove_member ("detached");
             if (str (d, "origin") == "untitled") d.set_string_member ("display_name", doc.get_short_name_for_display ());
-            Gtk.TextIter pos;
-            doc.get_iter_at_mark (out pos, doc.get_insert ());
-            d.set_int_member ("cursor_offset", pos.get_offset ());
-            doc.get_iter_at_mark (out pos, doc.get_selection_bound ());
-            d.set_int_member ("selection_bound", pos.get_offset ());
+            capture_position (d);
             foreach (var k in new string[] {"base_object","base_sha256","draft_object","draft_sha256"})
                 d.remove_member (k);
             snap.add (d, dirty ? original : null, dirty ? text () : null);
             if (owner.window.get_active_document () == doc)
                 snap.record.set_string_member ("active_document_id", str (d, "document_id"));
+        }
+        public void capture_position (Json.Object d) {
+            Gtk.TextIter pos;
+            doc.get_iter_at_mark (out pos, doc.get_insert ());
+            d.set_int_member ("cursor_offset", pos.get_offset ());
+            doc.get_iter_at_mark (out pos, doc.get_selection_bound ());
+            d.set_int_member ("selection_bound", pos.get_offset ());
         }
         public void position (Json.Object d) {
             if (owner == null || !owner.core.settings.get_boolean ("positions")) return;
@@ -319,7 +322,7 @@ namespace SessionSaverPlugin {
             tab.reorder_child (bar, 0);
             bar.show_all ();
         }
-        private void indicate (string status) {
+        internal void indicate (string status) {
             string label = "Source " + status;
             if (status == "conflict") label = "Conflict";
             if (status == "available") label = "Source returned";

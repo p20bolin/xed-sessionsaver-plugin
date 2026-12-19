@@ -1023,7 +1023,8 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
 - [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
 - [x] **1D** — Group G manager tree, independent filters, ownership and protected Append in isolated profiles (R2, R4, R9, R15, R20, R21, R23). See [manager behavior](recovery.md#managing-layouts-and-automatic-recovery) and M1–M5.
-- [ ] **1D** — Verify orderly shutdown, revised named workflow and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
+- [x] **1D** — Group H selective revert in isolated profiles (R2, R9, R15, R25). See [Reverting unsaved files](recovery.md#reverting-unsaved-files) and M6–M7.
+- [ ] **1D** — Verify orderly shutdown, revised named workflow and selective revert in daily use (R3–R7, R15, R17, R20–R25).
 
 #### Proposed pull request sequence
 
