@@ -1230,14 +1230,15 @@ def stopped_changes():
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 select_first(2)
                 # Open and Open in New Window are disabled for this row.
-                keys('Tab', 'Tab')
+                keys('Return')
+                assert 'Manage Sessions' in windows() and len(windows()) == 2
                 if action == 'rename':
-                    keys('Return')
+                    keys('Alt_L+r')
                     wait_for(lambda: 'Rename' in windows(), 'rename stopped row')
                     keys('Control_L+a', 'r', 'Return')
                     wait_for(lambda: latest()['name'] == 'r', 'renamed stopped row')
                 else:
-                    keys('Tab', 'Tab', 'Return')
+                    keys('Alt_L+d')
                     wait_for(lambda: len(windows()) == 3, 'confirm deletion')
                     keys('Left', 'Return')
                     wait_for(lambda: sid not in catalog()['sessions'], 'deleted stopped row')
@@ -1657,6 +1658,291 @@ def write_fixture(data):
 
     data['checksum'] = hashlib.sha256(packed().encode()).hexdigest()
     (store / 'catalog.json').write_text(packed())
+
+
+def scratchpad_term():
+    for named in (False, True):
+        fresh_store('scratchpad-term-' + str(named))
+        settings(1, 'idle-seconds', SCHEMA)
+        app = start()
+        keys('a')
+        if named:
+            keys('Control_L+Alt_L+s', 'p', 'Return')
+            wait_for(lambda: catalog()['named_save_history'], 'saved scratchpad layout')
+        wait_for(lambda: catalog()['sessions'] and payload(latest()['documents'][0]) == 'a',
+                 'first scratchpad checkpoint')
+        first = latest()
+        keys('b')
+        wait_for(lambda: payload(latest()['documents'][0]) == 'ab', 'second scratchpad checkpoint')
+        keys('c')
+        app.terminate()
+        assert app.wait(timeout=4) == -signal.SIGTERM
+        wait_for(lambda: not existing_xed(), 'SIGTERM exit')
+        saved = latest()
+        assert saved['session_id'] == first['session_id'] and saved['closed_at'] is None
+        assert len(saved['documents']) == 1
+        doc = saved['documents'][0]
+        assert payload(doc) == 'abc' and payload(doc['previous_draft']) == 'ab'
+        app = start()
+        wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'one recovered window')
+        shot('scratchpad-term-' + str(named))
+        keys('End', 'd')
+        quit_app(app)
+        assert len(latest()['documents']) == 1 and payload(latest()['documents'][0]) == 'abcd'
+        assert latest()['documents'][0]['document_id'] == doc['document_id']
+        assert latest()['session_id'] == saved['session_id']
+    print('scratchpad_term passed', flush=True)
+
+
+def manager_append(kind, index):
+    select_first(kind, index)
+    keys('Alt_L+a')
+    wait_for(lambda: 'Manage Sessions' not in windows(), 'Append accepted')
+
+
+def append_drafts():
+    fresh_store('append-store')
+    path = Path('versions.txt').resolve()
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'source layout')
+    keys('s', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'source saved')
+    quit_app(app)
+    source = latest()
+    sid = source['session_id']
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start(str(path))
+    keys('End', 'x', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'destination layout')
+    keys('t', 'Alt_L+y')
+    wait_for(lambda: len(catalog()['named_save_history']) == 2, 'destination saved')
+    dest = latest()
+    events = catalog()['named_save_history']
+    assert dest['current_session_id'] != source['current_session_id']
+    # A named file is just a reference. An identical recovery draft
+    # can be skipped only after verifying its base, text and save format.
+    for kind, letter in [(1, 'q'), (2, 'y')]:
+        manager_append(kind, 1)
+        keys('End', letter)
+        wait_for(lambda: payload(latest()['documents'][0]) == 'basex' + letter, 'original tab still active')
+        assert len(latest()['documents']) == 1
+        if kind == 1:
+            keys('BackSpace')
+            wait_for(lambda: payload(latest()['documents'][0]) == 'basex', 'restore identical text')
+    # A live source can be copied, never claimed or changed.
+    with (store / 'locks' / source['window_id']).open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manager_append(2, 1)
+        wait_for(lambda: 'Appended copy' in windows()[0], 'distinct copy')
+        shot('appended-copy')
+        keys('End', 'z')
+        wait_for(lambda: len(latest()['documents']) == 2, 'both versions checkpointed')
+        keys('Control_L+s')
+        wait_for(lambda: len(windows()) == 2, 'explicit replacement choice')
+        shot('append-confirm')
+        keys('Escape')
+        quit_app(app)
+    paired = latest()
+    assert catalog()['sessions'][sid] == source
+    assert catalog()['named_save_history'] == events
+    for key in ('session_id', 'window_id', 'current_session_id', 'opened_from'):
+        assert paired[key] == dest[key]
+    first, copy = paired['documents']
+    assert first['document_id'] == dest['documents'][0]['document_id']
+    assert copy['document_id'] not in (first['document_id'], source['documents'][0]['document_id'])
+    assert copy['appended_copy'] and copy['detached']
+    assert first['source_uri'] == copy['source_uri'] == path.as_uri()
+    assert payload(first, 'base') == payload(copy, 'base') == 'base'
+    assert payload(first) == 'basexy' and payload(copy) == 'basexz'
+    assert path.read_text() == 'base\n'
+    app = start()
+    wait_for(lambda: 'Appended copy' in windows()[0], 'detached after restart')
+    # Save the first version. The second must compare against its own base.
+    keys('Control_L+Alt_L+Page_Up', 'Control_L+s')
+    wait_for(lambda: path.read_text() == 'basexy\n', 'saved first version')
+    keys('Control_L+Alt_L+Page_Down')
+    wait_for(lambda: 'Conflict' in windows()[0], 'append sees a different disk version')
+    keys('Control_L+s')
+    wait_for(lambda: len(windows()) == 2, 'review the second version')
+    keys('Left', 'Left', 'Return')
+    wait_for(lambda: len(windows()) == 2, 'replacement confirmation')
+    shot('append-replace')
+    path.write_text('newer\n')
+    keys('Left', 'Return')
+    wait_for(lambda: len(windows()) == 2, 'save-time recheck')
+    shot('append-rechecked')
+    keys('Return')
+    quit_app(app)
+    assert path.read_text() == 'newer\n'
+    assert payload(latest()['documents'][1]) == 'basexz'
+    # A fresh decision can succeed. Only the confirmed copy closes.
+    app = start()
+    wait_for(lambda: 'Appended copy' in windows()[0], 'still detached after failed replacement')
+    keys('Control_L+s')
+    wait_for(lambda: len(windows()) == 2, 'another review')
+    keys('Left', 'Left', 'Return', 'Left', 'Return')
+    wait_for(lambda: path.read_text() == 'basexz\n' and len(windows()) == 1 and
+             'Appended copy' not in windows()[0], 'checked replacement and copy closure')
+    quit_app(app)
+    assert len(latest()['documents']) == 1
+    assert latest()['documents'][0]['document_id'] == first['document_id']
+    assert catalog()['sessions'][sid]['documents'] == source['documents']
+    print('append_drafts passed', flush=True)
+
+
+def manager_busy():
+    for append in (False, True):
+        path = Path('requested.txt').resolve()
+        path.write_text('hello\n')
+        fresh_store('busy-' + str(append), [['Request', path.as_uri()]])
+        settings(1, 'idle-seconds', SCHEMA)
+        app = start('--new-document')
+        caller = existing_xed()
+        writer = store / 'locks/writer'
+        with writer.open('r') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            keys('x')
+            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                     'invoking window writing')
+            if append:
+                manager_append(1, 0)
+            else:
+                open_first()
+        if not append:
+            wait_for_xed(caller)
+        wait_for(lambda: len(windows()) == (1 if append else 2) and any(path.name in t for t in windows()),
+                 'request completed after checkpoint')
+        keys('End', 'y')
+        if not append:
+            keys('Control_L+q')
+            wait_for(lambda: existing_xed() == caller, 'only one new window')
+        quit_app(app)
+        sessions = [s for s in catalog()['sessions'].values() if s['type'] == 'automatic']
+        assert len(sessions) == (1 if append else 2)
+        assert sorted(payload(d) for s in sessions for d in s['documents']) == ['helloy', 'x']
+        assert path.read_text() == 'hello\n'
+    print('manager_busy passed', flush=True)
+
+
+def grouped_manager():
+    settings(0, 'filter', SCHEMA)
+    settings('true', 'group', SCHEMA)
+    keys('Control_L+Alt_L+m')
+    wait_for(lambda: 'Manage Sessions' in windows(), 'grouped manager')
+    for _ in range(6):
+        keys('Tab')
+    keys('Home', 'Down')  # group heading, then its leading layout
+
+
+def manager_pair():
+    fresh_store('pair-store')
+    app = start('--new-document')
+    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+    keys('b')
+    quit_app(app)
+    prior = latest()
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: 'Unsaved Work' in windows(), 'choice')
+    keys('Alt_L+s')
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'open saved')
+    keys('End', 'c')
+    quit_app(app)
+    newer = latest()
+    assert payload(newer['documents'][0]) == 'ac'
+    earlier = catalog()['sessions'][prior['session_id']]
+    assert earlier['set_aside'] and payload(earlier['documents'][0]) == 'ab'
+    layout_id = newer['current_session_id']
+    layout = catalog()['sessions'][layout_id]
+    app = start('--new-document')
+    grouped_manager()
+    shot('paired-collapsed')
+    keys('Alt_L+e')
+    time.sleep(.3)  # Let GTK activate the mnemonic button.
+    shot('paired-expanded')
+    keys('Alt_L+c')
+    time.sleep(.3)
+    # Both pending rows stay visible even with the layout collapsed.
+    keys('Down', 'Down', 'Return')
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*') and
+             catalog()['sessions'][earlier['session_id']]['closed_at'] is None, 'resumed set-aside row')
+    keys('End', 'd')
+    quit_app(app)
+    assert latest()['session_id'] == earlier['session_id'] and payload(latest()['documents'][0]) == 'abd'
+    app = start('--new-document')
+    grouped_manager()
+    keys('Down', 'Alt_L+d')
+    wait_for(lambda: len(windows()) == 3, 'discard only selected recovery')
+    shot('paired-delete')
+    keys('Left', 'Return')
+    wait_for(lambda: earlier['session_id'] not in catalog()['sessions'], 'one recovery deleted')
+    keys('Escape')
+    quit_app(app)
+    assert catalog()['sessions'][layout_id] == layout
+    assert catalog()['sessions'][newer['session_id']] == newer
+    print('manager_pair passed', flush=True)
+
+
+def manager_refresh():
+    files = [Path(n).resolve() for n in ['first.txt', 'second.txt']]
+    for path in files:
+        path.write_text('original\n')
+    fresh_store('refresh-store', [['A', files[0].as_uri()], ['B', files[1].as_uri()]])
+    settings(2, 'order', SCHEMA)
+    settings('false', 'descending', SCHEMA)
+    app = start('--new-document')
+    select_first()
+    first = next(s['session_id'] for s in catalog()['sessions'].values() if s['name'] == 'A')
+    keys('Right', 'Down', 'Return')
+    assert 'Manage Sessions' in windows(), 'files are view-only'
+    shot('file-selected')
+    keys('Up', 'Alt_L+r')
+    wait_for(lambda: 'Rename' in windows(), 'rename selected layout')
+    keys('Control_L+a', 'z', 'Return')
+    wait_for(lambda: catalog()['sessions'][first]['name'] == 'z', 'selection moved by name sort')
+    wait_for(lambda: len(windows()) == 2, 'rename closed')
+    wait_for(lambda: 'Manage Sessions' in windows(), 'refreshed manager')
+    shot('manager-refresh')
+    # If expansion or identity was lost, this activates a layout instead.
+    keys('Down', 'Return')
+    assert 'Manage Sessions' in windows()
+    keys('Up', 'Return')
+    wait_for(lambda: len(windows()) == 1 and files[0].name in windows()[0], 'original session UUID')
+    quit_app(app)
+    assert latest()['current_session_id'] == first
+    settings(1, 'order', SCHEMA)
+    settings('true', 'descending', SCHEMA)
+    # A checkpoint from a different window inserts a newer automatic row
+    # above the expanded selection. Hold the writer until it is selected.
+    original = latest()['session_id']
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    caller = existing_xed()
+    writer = store / 'locks/writer'
+    with writer.open('r') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys('x')
+        start('--new-window')
+        select_first(2)
+        keys('Right')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'checkpoint in the other window')
+    wait_for(lambda: latest()['session_id'] != original, 'checkpoint inserted ahead of selection')
+    keys('Down', 'Return')
+    assert 'Manage Sessions' in windows(), 'expanded file retained on checkpoint'
+    keys('Up', 'Return')
+    wait_for(lambda: len(windows()) == 2 and any(files[0].name in t for t in windows()),
+             'original selection retained on checkpoint')
+    assert catalog()['sessions'][original]['closed_at'] is None
+    keys('Control_L+q')
+    wait_for(lambda: existing_xed() == caller, 'resumed window closed')
+    # Closing without edits preserves the earlier checkpoint timestamp.
+    assert catalog()['sessions'][original]['closed_at'] is not None
+    quit_app(app)
+    print('manager_refresh passed', flush=True)
 
 
 def crash_windows(folder):
@@ -2371,6 +2657,9 @@ if __name__ == '__main__':
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+            requested = requested[1:]
+        elif requested[:1] == ['--manager']:
+            scenarios = ['manager_pair', 'manager_refresh', 'append_drafts', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:
             scenarios = ['waiting_crash', 'waiting_file', 'waiting_lease', 'waiting_close', 'waiting_summary']

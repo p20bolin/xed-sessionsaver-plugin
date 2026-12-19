@@ -50,6 +50,22 @@ namespace SessionSaverPlugin {
         return s;
     }
     internal bool named (Json.Object s) { return str (s, "type") == "named"; }
+    // Equality of the visible text alone cannot establish that a later
+    // save would have the same effect. Unknown bases stay independent.
+    internal bool same_draft (Json.Object a, string? base_a, string text_a,
+                              Json.Object b, string? base_b, string text_b) {
+        if (base_a == null || base_a != base_b || text_a != text_b ||
+            !a.has_member ("uncertain") || !b.has_member ("uncertain") ||
+            flag (a, "uncertain") || flag (b, "uncertain")) return false;
+        foreach (var key in new string[] {"source_uri", "source_sha256", "encoding", "newline"})
+            if (str (a, key) == "" || str (a, key) != str (b, key)) return false;
+        foreach (var key in new string[] {"source_mount", "filesystem_uuid", "backing_uuid",
+                                         "source_device", "source_inode"})
+            if (str (a, key) != str (b, key)) return false;
+        foreach (var key in new string[] {"bom", "implicit_newline"})
+            if (!a.has_member (key) || !b.has_member (key) || flag (a, key) != flag (b, key)) return false;
+        return flag (a, "bom_in_buffer") == flag (b, "bom_in_buffer");
+    }
     internal unowned Json.Array docs (Json.Object s) { return s.get_array_member ("documents"); }
     internal bool unresolved (Json.Object d) {
         string status = str (d, "source_status");
@@ -188,14 +204,22 @@ namespace SessionSaverPlugin {
         public int order = 1;
         public string wid;
         public Catalog catalog;
-        public Listing (Catalog c, string window_id) { catalog = c; wid = window_id; }
+        private string current_name;
+        public Listing (Catalog c, string window_id, string current_name = "") {
+            catalog = c;
+            wid = window_id;
+            this.current_name = current_name;
+        }
+        public bool associated (Json.Object s) {
+            return (named (s) && str (s, "session_id") == current_name) || catalog.associated (wid, s);
+        }
         public int group (Json.Object s) {
             if (count (s, true) > 0 || flag (s, "damaged")) return 0;
-            if (catalog.associated (wid, s)) return 1;
+            if (associated (s)) return 1;
             return named (s) ? 2 : 3;
         }
         public bool includes (Json.Object s) {
-            bool current = catalog.associated (wid, s);
+            bool current = associated (s);
             bool issue = group (s) == 0;
             if ((current_only && !current) || (issues_only && !issue)) return false;
             switch (filter) {
@@ -207,7 +231,10 @@ namespace SessionSaverPlugin {
             }
         }
         public int compare (Json.Object a, Json.Object b) {
-            int value = group (a) - group (b);
+            return compare_groups (a, b, group (a), group (b));
+        }
+        private int compare_groups (Json.Object a, Json.Object b, int ga, int gb) {
+            int value = ga - gb;
             if (grouped && value != 0 && order != 0) return value;
             switch (order) {
                 case 1: value = by_time (num (a, "saved_at"), num (b, "saved_at")); break;
@@ -216,6 +243,53 @@ namespace SessionSaverPlugin {
             }
             if (value == 0) return strcmp (str (a, "session_id"), str (b, "session_id"));
             return descending ? -value : value;
+        }
+
+        // Filter individual records first. Only a visible layout can
+        // lead a block. Its rows are siblings so each expands separately.
+        public Gee.ArrayList<SessionBlock> blocks () {
+            var result = new Gee.ArrayList<SessionBlock> ();
+            var layouts = new Gee.HashMap<string,SessionBlock> ();
+            var sets = new Gee.ArrayList<Json.Object> ();
+            foreach (var id in catalog.sessions.get_members ()) {
+                var s = catalog.lookup (id);
+                if (!includes (s)) continue;
+                if (grouped && !named (s)) { sets.add (s); continue; }
+                var block = new SessionBlock (s, group (s));
+                result.add (block);
+                if (named (s)) layouts[id] = block;
+            }
+            foreach (var s in sets) {
+                var block = layouts[str (s, "current_session_id")];
+                if (block == null) {
+                    result.add (new SessionBlock (s, group (s)));
+                    continue;
+                }
+                block.group = int.min (block.group, group (s));
+                if (catalog.pending_count (s) > 0) block.pending.add (s);
+                else block.clean.add (s);
+            }
+            foreach (var block in result) {
+                block.pending.sort (SessionBlock.newest);
+                block.clean.sort (SessionBlock.newest);
+            }
+            result.sort ((a, b) => compare_groups (a.lead, b.lead, a.group, b.group));
+            return result;
+        }
+    }
+
+    internal class SessionBlock : Object {
+        public Json.Object lead;
+        public int group;
+        public Gee.ArrayList<Json.Object> pending = new Gee.ArrayList<Json.Object> ();
+        public Gee.ArrayList<Json.Object> clean = new Gee.ArrayList<Json.Object> ();
+        public SessionBlock (Json.Object lead, int group) {
+            this.lead = lead;
+            this.group = group;
+        }
+        public static int newest (Json.Object a, Json.Object b) {
+            int by_date = by_time (num (b, "saved_at"), num (a, "saved_at"));
+            return by_date != 0 ? by_date : strcmp (str (a, "session_id"), str (b, "session_id"));
         }
     }
 

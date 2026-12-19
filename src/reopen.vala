@@ -11,7 +11,7 @@ namespace SessionSaverPlugin {
 
     // Let Xed detect the encoding of a clean file. A metadata query also
     // avoids reading an entire oversized reference into the restore plan.
-    private string file_status (File file) {
+    internal string file_status (File file) {
         var stop = new Cancellable ();
         var timer = new TimeoutSource (3000);
         timer.set_callback (() => { stop.cancel (); return false; });
@@ -74,6 +74,7 @@ namespace SessionSaverPlugin {
         public int drafts;
         public int unavailable;
         public int skipped;
+        public int duplicates;
         public RestorePlan (Store store, Json.Object target, string[] filters, bool append) throws Error {
             bool damaged;
             snapshot = store.restore (str (target, "session_id"), out damaged);
@@ -121,11 +122,16 @@ namespace SessionSaverPlugin {
             if (entries.is_empty) return "There are no eligible tabs to open. The original session is unchanged.";
             return skipped == 0 ? null : "Excluded or damaged tabs were skipped. The saved session has been retained.";
         }
-        public string summary () {
+        public string summary (bool append = false) {
             var parts = new Gee.ArrayList<string> ();
             if (edits > 0) parts.add (edits == 1 ? "1 unsaved file" : "%d unsaved files".printf (edits));
             if (drafts > 0) parts.add (drafts == 1 ? "1 draft" : "%d drafts".printf (drafts));
             string text = parts.is_empty ? "" : "Restored " + string.joinv (" and ", parts.to_array ()) + ".";
+            if (append) {
+                int added = entries.size - duplicates;
+                text = added == 0 ? "" : "Appended " + tab_count (added) + ".";
+                if (duplicates > 0) text += " " + tab_count (duplicates) + " already open.";
+            }
             if (unavailable > 0) text += unavailable == 1 ? " 1 file unavailable." : " %d files unavailable.".printf (unavailable);
             if (skipped > 0) text += skipped == 1 ? " 1 tab skipped." : " %d tabs skipped.".printf (skipped);
             return text.strip ();

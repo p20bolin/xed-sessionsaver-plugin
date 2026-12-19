@@ -42,6 +42,7 @@ namespace SessionSaverPlugin {
         private string? saving;
         private int saving_revision;
         private bool detached { get { return flag (meta, "detached"); } }
+        private bool appended { get { return flag (meta, "appended_copy"); } }
         public Xed.Tab tab { get { return Xed.Tab.get_from_document (doc); } }
         public Tracked (SessionSaverWindow w, Xed.Document d) {
             owner = w;
@@ -298,15 +299,15 @@ namespace SessionSaverPlugin {
                 if (layout != null) layout.orientation = Gtk.Orientation.VERTICAL;
                 label.xalign = 0;
                 string status = str (meta, "source_status");
-                bar.add_button (status == "conflict" ? "_Resolve…" :
+                bar.add_button (appended ? "_Review…" : status == "conflict" ? "_Resolve…" :
                     (status == "available" ? "_Reattach…" : "_Retry"), 1);
-                bar.add_button ("Locate Original…", 2);
+                if (!appended) bar.add_button ("Locate Original…", 2);
                 bar.add_button ("Save As…", 3).sensitive = !placeholder;
                 bar.add_button ("Details", 4);
                 bar.response.connect ((id) => {
                     if (owner == null) return;
                     owner.window.set_active_tab (tab);
-                    if (id == 1) retry.begin (false, true);
+                    if (id == 1) retry.begin (appended, true);
                     if (id == 2) locate ();
                     if (id == 3 && !placeholder) owner.action ("FileSaveAs").activate ();
                     if (id == 4) notice (owner.window, message + "\nOriginal location retained.\n" +
@@ -322,6 +323,8 @@ namespace SessionSaverPlugin {
             if (status == "conflict") label = "Conflict";
             if (status == "available") label = "Source returned";
             if (status == "unknown") label = "Check source";
+            if (appended)
+                label = "Appended copy" + (status == "available" ? "" : " · " + label);
             inhibit_autosave ();
             // Even Xed paths outside FileSave (such as the native Ctrl+W
             // confirmation) must not retain a writable conflicting location.
@@ -440,7 +443,7 @@ namespace SessionSaverPlugin {
                 string status = state == "conflict" ? "conflict" : disk.status;
                 if (locate_uri == null && (status != previous || !detached)) indicate (status);
                 if (!prompt && !save) {
-                    if (detached && (state == "clean" || (state == "available" && draft == null)))
+                    if (!appended && detached && (state == "clean" || (state == "available" && draft == null)))
                         owner.reattach (this, d, null, disk.text);
                     return;
                 }
@@ -451,7 +454,9 @@ namespace SessionSaverPlugin {
                     if (save && disk.can_recreate && draft != null) {
                         int answer = ask (parent, "The original is missing.\n" + path,
                             {"Recreate Original…", "Save As…", "Cancel"});
-                        if (answer == 0 && confirm (parent, "Create a new file at " + path + "?")) {
+                        if (answer == 0 && confirm (parent, "Create a new file at " + path + "?" +
+                            (appended ? "\nThe appended copy will close after saving." : ""))) {
+                            if (owner == null || before != revision || meta != initial) return;
                             yield write_checked (d, disk, draft, true);
                         } else if (answer == 1) {
                             if (wait && doc.get_location () == null) yield save_native (true);
@@ -464,7 +469,23 @@ namespace SessionSaverPlugin {
                     }
                     return;
                 }
-                if (state == "conflict" && draft != null) {
+                if (appended && draft != null) {
+                    string warning = state == "conflict" ?
+                        "The original changed independently. Replacing it will lose those changes." :
+                        "Replacing the original can affect another open tab.";
+                    int answer = ask (parent, "Appended copy\n" + path + "\n" + warning,
+                        {"Save As…", "Replace Original…", "Prepare Merge…", "Cancel"});
+                    if (owner == null || before != revision || meta != initial) return;
+                    if (answer == 0) {
+                        owner.window.set_active_tab (tab);
+                        if (wait) yield save_native (true);
+                        else owner.action ("FileSaveAs").activate ();
+                    } else if (answer == 1 && confirm (parent,
+                        "Replace the original and close the appended copy after saving?\n" + path)) {
+                        if (owner == null || before != revision || meta != initial) return;
+                        yield write_checked (d, disk, draft, false);
+                    } else if (answer == 2) yield prepare_merge (d, disk, draft);
+                } else if (state == "conflict" && draft != null) {
                     int answer = ask (parent, path + " has changed since editing began.\n" +
                         "Replacing it may lose independent changes." + (original == null ? "\nThe editing base is unavailable." : ""),
                         {"Use Disk Version", "Recover My Changes", "Prepare Merge…", "Decide Later"});
@@ -474,19 +495,20 @@ namespace SessionSaverPlugin {
                         owner.window.set_active_tab (tab);
                         if (save && confirm (parent, "Replace the independently changed file with your draft?\n" + path))
                             yield write_checked (d, disk, draft, false);
-                    } else if (answer == 2) {
-                        string folder = null;
-                        var store = owner.core.store;
-                        var loaded = original;
-                        yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
-                        AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
-                    }
+                    } else if (answer == 2) yield prepare_merge (d, disk, draft);
                 } else if ((locate_uri == null && state != "modified") ||
                     confirm (parent, (disk.identity_changed ? "File identity has changed.\n" : "") +
                     "Reattach " + path + (state == "modified" ? " with unsaved changes?" : " as a clean file?")))
                     owner.reattach (this, d, state == "modified" ? draft : null, disk.text);
             } catch (Error e) { if (owner != null && (prompt || save)) notice (owner.window, e.message); }
             finally { passive_check = false; checking = false; }
+        }
+        private async void prepare_merge (Json.Object d, Disk disk, string draft) throws Error {
+            string folder = null;
+            var store = owner.core.store;
+            var loaded = original;
+            yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
+            AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
         }
         private async void retry_reference (string? location, bool prompt) {
             checking = true;
@@ -508,6 +530,7 @@ namespace SessionSaverPlugin {
         private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {
             var filters = owner.core.exclusions ();
             var before = revision;
+            var initial = meta;
             yield owner.core.run (() => {
                 string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
                 if (flag (d, "implicit_newline")) output += "\n";
@@ -521,7 +544,9 @@ namespace SessionSaverPlugin {
                 bytes.length = (int) len;
                 seen.write_original (d, filters, bytes, create);
             });
-            if (owner != null && before == revision) owner.reattach (this, d, null, draft);
+            if (owner == null || before != revision || initial != meta) return;
+            if (appended) owner.window.close_tab (tab);
+            else owner.reattach (this, d, null, draft);
         }
     }
 }
