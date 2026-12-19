@@ -13,6 +13,7 @@ sources = files(
     'layout.vala',
     'routing.vala',
     'reopen.vala',
+    'revert.vala',
     'named-dialog.vala',
     'dialogs.vala',
     'storage.vala',

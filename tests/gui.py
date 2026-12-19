@@ -1661,6 +1661,250 @@ def write_fixture(data):
     (store / 'catalog.json').write_text(packed())
 
 
+def show_revert(shortcut='Control_L+Alt_L+r'):
+    keys(shortcut)
+    wait_for(lambda: 'Revert Unsaved Files' in windows(), 'revert checklist')
+
+
+def revert_mixed():
+    fresh_store('revert-mixed')
+    files = [Path(name + '.txt').resolve() for name in ('local', 'conflict', 'missing', 'unreadable', 'uncertain')]
+    for path in files:
+        path.write_text('base\n')
+    app = start(*map(str, files))
+    for i, path in enumerate(files):
+        if i:
+            keys('Control_L+Alt_L+Page_Down')
+        wait_for(lambda: path.name in windows()[0], 'editing ' + path.name)
+        keys('End', 'x')
+    keys('Control_L+n', 'd')
+    quit_app(app)
+    before = latest()
+    assert [payload(d) for d in before['documents']] == ['basex'] * 5 + ['d']
+    fixture = catalog()
+    uncertain = fixture['sessions'][before['session_id']]['documents'][4]
+    uncertain['uncertain'] = True  # Readable file, unverified original base.
+    write_fixture(fixture)
+    files[1].write_text('else\n')
+    files[2].unlink()
+    files[3].unlink()
+    files[3].mkdir()  # Unreadable even when the test runs as root.
+    app = start()
+    keys('End', 'y')
+    show_revert('Alt_L+u')  # Combined resume summary.
+    shot('revert-defaults')
+    keys('Alt_L+r')
+    wait_for(lambda: latest()['generation'] > before['generation'] and
+             not latest()['documents'][0]['modified'], 'immediate revert checkpoint')
+    after = latest()
+    assert after['session_id'] == before['session_id']
+    assert after['active_document_id'] == before['active_document_id']
+    assert [d['document_id'] for d in after['documents']] == [d['document_id'] for d in before['documents']]
+    local, conflict, missing, unreadable, unverified, draft = after['documents']
+    for doc, path in zip((local, conflict), files):
+        assert not doc['modified'] and 'draft_object' not in doc and 'previous_draft' not in doc
+        assert not doc.get('detached') and doc['source_uri'] == path.as_uri()
+        assert doc['source_sha256'] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert [missing['source_status'], unreadable['source_status']] == ['missing', 'unreadable']
+    assert unverified['uncertain'] and unverified['source_uri'] == files[4].as_uri()
+    assert [payload(d) for d in (missing, unreadable, unverified, draft)] == ['basex'] * 3 + ['dy']
+    keys(*['Control_L+Alt_L+Page_Up'] * 4, 'End', 'z')
+    quit_app(app)
+    resumed = latest()['documents'][1]
+    assert payload(resumed) == 'elsez' and payload(resumed, 'base') == 'else'
+    assert 'previous_draft' not in resumed and files[1].read_text() == 'else\n'
+    print('revert_mixed passed', flush=True)
+
+
+def revert_choice():
+    fresh_store('revert-choice')
+    path = Path('working.txt').resolve()
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x', 'Control_L+n', 'n', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'named layout')
+    keys('a', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+    quit_app(app)
+    named = catalog()['sessions'][catalog()['named_save_history'][0]['session_id']]
+    app = start()
+    keys('End', 'b', 'Control_L+Alt_L+Page_Up', 'End', 'y')
+    before = latest()
+    show_revert()
+    keys('Home', 'space', 'Alt_L+r')
+    assert 'Revert Unsaved Files' in windows()  # No checks, no confirmation.
+    shot('revert-none')
+    keys('Down', 'space', 'Up', 'space')
+    shot('revert-both')
+    keys('Escape')
+    assert latest() == before
+    show_revert()
+    keys('End', 'space')
+    path.unlink()  # The source disappears after the user reviews the choices.
+    keys('Alt_L+r')
+    wait_for(lambda: len(latest()['documents']) == 1, 'discard and failed reload checkpoint')
+    wait_for(lambda: len(windows()) == 2 and 'Revert Unsaved Files' not in windows(), 'failure details')
+    shot('revert-failed')
+    keys('Return')
+    kept = latest()['documents'][0]
+    assert payload(kept) == 'basexy' and payload(kept, 'base') == 'base'
+    assert kept['source_uri'] == path.as_uri() and not path.exists()
+    keys('Control_L+n', 'd')
+    show_revert()
+    keys('Home', 'space', 'End', 'space')
+    shot('revert-draft')
+    keys('Alt_L+d')
+    wait_for(lambda: len(windows()) == 1, 'discard draft only')
+    quit_app(app)
+    assert [payload(d) for d in latest()['documents']] == ['basexy']
+    assert catalog()['sessions'][named['session_id']] == named and payload(named['documents'][1]) == 'n'
+    print('revert_choice passed', flush=True)
+
+
+def revert_changed():
+    fresh_store('revert-changed')
+    path = Path('changed.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x')
+    show_revert()
+    stat = path.stat()
+    path.write_text('else\n')
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    keys('Alt_L+r')
+    wait_for(lambda: len(windows()) == 2 and 'Revert Unsaved Files' not in windows(), 'disk change warning')
+    shot('revert-changed')
+    keys('Return')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert payload(doc) == 'basex' and payload(doc, 'base') == 'base'
+    assert path.read_text() == 'else\n'
+    app = start()
+    wait_for(lambda: 'Conflict' in windows()[0], 'detached conflict')
+    keys('Home', 'Right', 'y')
+    show_revert()
+    keys('Alt_L+r')
+    wait_for(lambda: not latest()['documents'][0]['modified'], 'clean replacement')
+    assert latest()['active_document_id'] == doc['document_id']
+    assert latest()['documents'][0]['cursor_offset'] == 2
+    keys('z')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'elzse'
+    assert path.read_text() == 'else\n'
+    print('revert_changed passed', flush=True)
+
+
+def revert_bom():
+    fresh_store('revert-bom')
+    path = Path('bom.txt')
+    path.write_bytes(b'base\n')
+    app = start(str(path))
+    keys('End', 'x')
+    quit_app(app)
+    original = latest()['documents'][0]
+    assert payload(original) == 'basex' and not original['bom']
+    # A different editor adds a BOM before the user reviews the conflict.
+    disk = b'\xef\xbb\xbfelse\r\n'
+    path.write_bytes(disk)
+    app = start()
+    wait_for(lambda: 'Conflict' in windows()[0], 'conflict with new BOM')
+    show_revert()
+    keys('Alt_L+r')
+    wait_for(lambda: not latest()['documents'][0]['modified'], 'revert to file with new BOM')
+    clean = latest()['documents'][0]
+    assert clean['document_id'] == original['document_id'] and not clean['uncertain']
+    assert clean['source_sha256'] == hashlib.sha256(disk).hexdigest()
+    assert clean['bom'] and clean['newline'] == 'CRLF'
+    keys('Control_L+End', 'y')
+    quit_app(app)
+    edited = latest()['documents'][0]
+    base = '\ufeffelse' if clean.get('bom_in_buffer') else 'else'
+    assert payload(edited, 'base') == base and payload(edited) == base + 'y'
+    assert 'previous_draft' not in edited and path.read_bytes() == disk
+    print('revert_bom passed', flush=True)
+
+
+def revert_lines():
+    for name, ending in [('crlf', b'\r\n'), ('lf', b'\n')]:
+        fresh_store('revert-' + name)
+        path = Path(name + '.txt')
+        original = b'base' + ending + b'second' + ending
+        path.write_bytes(original)
+        app = start(str(path))
+        keys('Control_L+Home', 'End', 'x')
+        show_revert()
+        keys('Alt_L+r')
+        wait_for(lambda: catalog()['sessions'] and not latest()['documents'][0]['modified'],
+                 'reverted ' + name)
+        clean = latest()['documents'][0]
+        keys('z', 'Control_L+s')
+        wait_for(lambda: not windows()[0].startswith('*'), 'saved ' + name)
+        assert path.read_bytes() == b'basez' + ending + b'second' + ending, path.read_bytes()
+        assert (clean['cursor_offset'], clean['selection_bound']) == (4, 4)
+        # Selection endpoints in a clean session can also become invalid
+        # when a line is shortened externally before the next launch.
+        keys('Shift_L+Left')
+        quit_app(app)
+        if name == 'crlf':
+            saved = latest()['documents'][0]
+            assert (saved['cursor_offset'], saved['selection_bound']) == (4, 5)
+            path.write_bytes(original)
+            app = start()
+            keys('k', 'Control_L+s')
+            wait_for(lambda: not windows()[0].startswith('*'), 'saved after resume')
+            quit_app(app)
+            assert path.read_bytes() == b'basek\r\nsecond\r\n', path.read_bytes()
+    print('revert_lines passed', flush=True)
+
+
+def revert_pending_edit():
+    # Hold a paste request until the user has reviewed the scratchpad.
+    fresh_store('revert-paste')
+    app = start()
+    keys('a')
+    owner = screen.screen().root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    owner.set_selection_owner(screen.intern_atom('CLIPBOARD'), X.CurrentTime)
+    screen.sync()
+    keys('Control_L+v')
+    show_revert()
+    keys('space')
+
+    def deliver():
+        while screen.pending_events():
+            req = screen.next_event()
+            if req.type != X.SelectionRequest:
+                continue
+            prop = req.property
+            utf8 = screen.intern_atom('UTF8_STRING')
+            if req.target == screen.intern_atom('TARGETS'):
+                req.requestor.change_property(prop, screen.intern_atom('ATOM'), 32, [utf8])
+            elif req.target == utf8:
+                req.requestor.change_property(prop, utf8, 8, b'bc')
+            else:
+                prop = X.NONE
+            req.requestor.send_event(event.SelectionNotify(time=req.time, requestor=req.requestor,
+                                                           selection=req.selection, target=req.target,
+                                                           property=prop))
+            screen.sync()
+            if req.target == utf8:
+                return True
+        return False
+
+    wait_for(deliver, 'paste while checklist is open')
+    keys('Alt_L+d')
+    wait_for(lambda: len(windows()) == 2 and 'Revert Unsaved Files' not in windows(), 'working edit warning')
+    shot('revert-paste')
+    keys('Return')
+    owner.destroy()
+    screen.sync()
+    assert payload(latest()['documents'][0]) == 'abc'
+    show_revert()
+    keys('space', 'Alt_L+d')
+    wait_for(lambda: not any(s['documents'] for s in catalog()['sessions'].values()), 'last draft removed')
+    quit_app(app)
+    print('revert_pending_edit passed', flush=True)
+
+
 def scratchpad_term():
     for named in (False, True):
         fresh_store('scratchpad-term-' + str(named))
@@ -2785,6 +3029,10 @@ if __name__ == '__main__':
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+            requested = requested[1:]
+        elif requested[:1] == ['--revert']:
+            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',
+                         'revert_lines', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
             scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',

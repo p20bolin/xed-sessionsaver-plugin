@@ -44,6 +44,8 @@ The `--waiting` suite uses three dirty windows and forced termination, then back
 
 The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 
+The `--revert` suite opens the checklist from the resume summary and the Tools shortcut. Inspect `revert-defaults.png`, `revert-none.png`, `revert-both.png` and `revert-draft.png` for the warning, disabled rows and counts. The tests compare document IDs, disk contents, new bases, active tab, cursor and saved layout. They also remove a source, rewrite a file with the same size and timestamp, and deliver a delayed clipboard paste while the checklist is open. The `revert_bom` case checks a newly added UTF-8 byte order mark. The `revert_lines` case checks the exact bytes saved after typing at a shortened line end in both CRLF and LF files.
+
 The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
 
 With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate shutdown assertion reproduced in the shared-file scenario on 3.4.3. A debugger trace identified Xed’s asynchronous `EditPaste` lookup after its action group was destroyed. The `late_clipboard` test deliberately withholds clipboard replies until after the second window closes. It reproduced the GTK assertion on the Group D build even after pending display events had drained. The window now retains the action group until the last reference is released. The delayed replies, `shared`, `view_state` and `fallback` passed with the fix. Unexpected diagnostics still fail the suite.
@@ -122,6 +124,18 @@ With **Group by Type** and **All**, each named layout leads a block. Every assoc
 When windows share a file, Xed may show its usual **Edit Anyway** bar. A save in one window can trigger Xed’s disk-change warning in the other. Saving competing edits there runs the conflict check. Opening either window does not start a series of conflict dialogs.
 
 If an automatic checkpoint starts while you enter or confirm a session name, Xed waits briefly for it to finish. If recovery remains busy, a message tells you the session was not saved. Retry when the window is ready.
+
+### Reverting unsaved files
+
+Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsaved Files…** in the resume summary. The checklist uses the current window. **Confirming loses the selected edits, including anything typed since resume.** Check tab numbers if two drafts have the same path. Hover over a row to see its full path.
+
+- Readable files with a verified editing base start checked. **Conflict · Use disk version** replaces the working text with the current disk version, even for a detached conflict. Clear the check to keep your edits.
+- An unavailable, unreadable, missing or unverified source has a disabled checkbox. The draft and its original location stay together.
+- Untitled drafts start unchecked. Checking **Discard draft** closes that tab and removes the draft from automatic recovery. A scratchpad previously saved in a named layout stays there.
+
+The button counts the files and drafts selected. **Cancel** keeps everything. Xed loads each selected file before dropping its working version. If loading fails, the file changes during review or another edit arrives, Xed keeps the working version and identifies the problem. Review that tab again. Successful reloads keep their tab positions and establish new editing bases. Recovery checkpoints the resulting window when automatic recovery is enabled. This command never writes the source files or updates a named layout.
+
+With position restoration enabled, Revert keeps the cursor and each end of a selection on the same line and at the same character column when possible. If a line is shorter, the position stops before the line ending. If the line no longer exists, the position moves to the end of the document.
 
 ### Recovering an earlier draft
 
