@@ -19,6 +19,7 @@ namespace SessionSaverPlugin {
         private ulong chooser_hook;
         private uint subscription;
         public void activate () {
+            if (Posix.geteuid () == 0) return;
             if (core == null) core = new Coordinator (app);
             lifecycle = new Lifecycle (app);
             var bus = app.get_dbus_connection ();
@@ -32,7 +33,7 @@ namespace SessionSaverPlugin {
                                                       guard_save_dialog);
         }
         public void deactivate () {
-            lifecycle.stop ();
+            lifecycle?.stop ();
             if (chooser_hook != 0)
                 Signal.remove_emission_hook (Signal.lookup ("parent-set", typeof (Gtk.Widget)), chooser_hook);
             chooser_hook = 0;
@@ -141,6 +142,13 @@ namespace SessionSaverPlugin {
         }
         private delegate void ActionFunc ();
         public void activate () {
+            if (Posix.geteuid () == 0) {
+                Idle.add (() => {
+                    if (window.get_visible ()) notice (window, ROOT_WARNING);
+                    return false;
+                });
+                return;
+            }
             if (SessionSaverApp.core == null) SessionSaverApp.core = new Coordinator ((Xed.App) window.application);
             core = SessionSaverApp.core;
             prefs = core.settings;
@@ -173,7 +181,7 @@ namespace SessionSaverPlugin {
             add_menu ("UpdateSession", "Update Named Session…", null, () => save_named.begin (true));
             add_menu ("ManageSessions", "Manage Sessions…", "<Control><Alt>m", () => manage_sessions (this));
             add_menu ("RevertUnsaved", "Revert Unsaved Files…", "<Control><Alt>r", () => revert_unsaved.begin ());
-            add_menu ("RecoveryPreferences", "Recovery Preferences…", null, () => preferences (this));
+            add_menu ("RecoveryPreferences", "Recovery Preferences…", "<Control><Alt>p", () => preferences (this));
             add_menu ("ExcludeRecoveryTab", "Toggle Recovery for This Tab", null, toggle);
             // GTK normally merges menu items and binds their accelerators
             // on idle. A large background tab can starve that idle for seconds.
@@ -211,15 +219,20 @@ namespace SessionSaverPlugin {
                 });
             } else changed ();
         }
+        internal void after_cleanup (Catalog catalog) {
+            var current = catalog.lookup (auto_id);
+            if (lease != null && current != null && str (current, "window_id") == wid)
+                generation = num (current, "generation");
+        }
         private void preference_changed (string key) {
-            if (key == "automatic" || key == "exclude" || key == "directory") {
+            if (key == "automatic" || key == "exclude" || key == "directory" || key == "document-mib") {
                 publishing_layout?.cancel ();
                 announcing?.cancel ();
                 accepting?.cancel ();
                 finalizing?.cancel ();
             }
             core.store.retention = prefs.get_int ("retain");
-            if (key == "exclude" || key == "directory") {
+            if (key == "exclude" || key == "directory" || key == "document-mib") {
                 foreach (var d in window.get_documents ()) tracked (d).probe.begin ();
             }
             if (key == "automatic") {
@@ -337,6 +350,7 @@ namespace SessionSaverPlugin {
         }
         public void update_state () {}
         public void deactivate () {
+            if (!alive) return;
             announcing?.cancel ();
             publishing_layout?.cancel ();
             finalizing?.cancel ();
@@ -438,8 +452,8 @@ namespace SessionSaverPlugin {
             var snap = new Snapshot (working_record ());
             foreach (var doc in window.get_documents ()) {
                 var t = tracked (doc);
-                if (t.excluded || t.opted_out || (doc.is_untouched () && !flag (t.meta, "detached"))) continue;
-                if (t.over_limit ()) {
+                if (t.opted_out || (doc.is_untouched () && !flag (t.meta, "detached"))) continue;
+                if (t.excluded || t.over_limit ()) {
                     if (doc.get_modified ()) snap.keep_previous (t.meta);
                     continue;
                 }
@@ -658,7 +672,7 @@ namespace SessionSaverPlugin {
                     t.doc.get_short_name_for_display () : str (t.meta, "display_name");
                 plan.tabs.add (new LayoutTab (t.meta, label,
                     t.has_draft (),
-                    t.opted_out, t.over_limit ()));
+                    t.opted_out, t.over_limit (), core.store.limit));
             }
             var filters = core.exclusions ();
             yield core.run (() => plan.inspect (filters));
@@ -705,8 +719,8 @@ namespace SessionSaverPlugin {
                 var entry = plan.tabs[i];
                 if (str (entry.info, "document_id") != str (t.meta, "document_id"))
                     throw new IOError.BUSY ("Tabs changed during save.");
-                if (entry.large && entry.dirty && !entry.opted_out &&
-                    (!entry.sourced || entry.kind == Coverage.REFERENCE))
+                if (entry.dirty && !entry.opted_out &&
+                    (entry.kind == Coverage.OMITTED || entry.large))
                     working.keep_previous (entry.info);
                 if (entry.kind == Coverage.OMITTED) continue;
                 if (entry.kind == Coverage.COVERED) {
@@ -1175,7 +1189,8 @@ namespace SessionSaverPlugin {
                 if (old != null) old.reattaching = false;
                 if (!alive || t.owner == null) { return; }
                 if (old != null && (old.owner != this || old.revision != old_revision ||
-                    (draft == null && old.doc.get_modified () && original != null && t.text () != original))) {
+                    (draft == null && old.doc.get_modified () && original != null &&
+                     (t.over_limit () || t.text () != original)))) {
                     // An edit or another disk change won the race. Leave the
                     // original detached tab intact until a fresh comparison.
                     t.pending_load = false;
@@ -1218,7 +1233,7 @@ namespace SessionSaverPlugin {
                     if (str (other.meta, "source_uri") != uri && (location == null || !location.equal (source)))
                         continue;
                     if (entry.draft == null) return null;
-                    if (!other.placeholder && !other.pending_load && !other.probing &&
+                    if (!other.placeholder && !other.pending_load && !other.probing && !other.over_limit () &&
                         same_draft (other.meta, other.original, other.text (), d, entry.original, entry.draft))
                         return null;
                     shared = true;

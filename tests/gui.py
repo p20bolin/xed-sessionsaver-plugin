@@ -171,6 +171,31 @@ def wait_for(predicate, description, timeout=5):
         time.sleep(.025)
 
 
+def wait_for_focused_xed(count, title_matches, description):
+    # A window can appear in _NET_CLIENT_LIST before it has focus.
+    last = since = None
+
+    def focused():
+        nonlocal last, since
+        clients = list(xed_clients())
+        active = screen.screen().root.get_full_property(screen.intern_atom('_NET_ACTIVE_WINDOW'),
+                                                        X.AnyPropertyType)
+        current = None
+        if len(clients) == count and active is not None and active.value:
+            current = next((wid for wid, _, name in clients
+                            if wid == active.value[0] and title_matches(name or '')), None)
+        if current != last:
+            last, since = current, time.monotonic()
+        # Allow the focused window to paint before recording the evidence.
+        return current is not None and time.monotonic() - since >= .15
+
+    wait_for(focused, description)
+
+
+def wait_for_dialog(title, count):
+    wait_for_focused_xed(count, lambda name: name == title, f'focus on {title or "message dialog"}')
+
+
 def quit_app(app, command='Control_L+q'):
     keys(command)
     assert app.wait(5) == 0
@@ -476,7 +501,7 @@ def layout_references():
         path.write_text('reference-marker\n')
         app = start(str(path))
         keys('End', 'z', 'Control_L+n', 'u', 'Control_L+Alt_L+s')
-        wait_for(lambda: 'Save Session As' in windows(), 'reference warning')
+        wait_for_dialog('Save Session As', 2)
         shot('references')
         keys('c', 'Alt_L+y')
         wait_for(lambda: any(s['name'] == 'c' for s in catalog()['sessions'].values()), 'named reference')
@@ -489,11 +514,13 @@ def layout_references():
         assert path.read_text() == 'reference-marker\n'
         time.sleep(.3)  # Allow the GTK continuation to finish publishing.
         keys('Control_L+Alt_L+s')
-        wait_for(lambda: 'Save Session As' in windows(), 'second reference prompt')
+        wait_for_dialog('Save Session As', 2)
         keys('d', 'Alt_L+x')
-        wait_for(lambda: 'Recovery Preferences' in windows(), 'link to exclusions')
+        wait_for_dialog('Recovery Preferences', 2)
         keys('slash', 'd', 'e', 'v', 'slash', 's', 'h', 'm', 'Alt_L+a')
-        wait_for(lambda: 'Save Session As' in windows(), 'updated omission warning')
+        wait_for_dialog('', 3)
+        keys('Alt_L+t')
+        wait_for_dialog('Save Session As', 2)
         shot('omitted')
         keys('Alt_L+y')
         wait_for(lambda: any(s['name'] == 'd' for s in catalog()['sessions'].values()), 'save after exclusion')
@@ -514,7 +541,9 @@ def layout_empty_checkpoint():
         path.write_text('unchanged\n')
         app = start(str(path))
         before = len(catalog()['named_save_history'])
-        keys('Control_L+Alt_L+s', 'r', 'Alt_L+y')
+        keys('Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('r', 'Alt_L+y')
         wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'reference-only layout')
         empty = latest()
         assert not empty['documents'] and empty['current_session_id'] == catalog()['named_save_history'][-1]['session_id']
@@ -533,7 +562,9 @@ def layout_empty_checkpoint():
         wait_for(lambda: latest()['documents'], 'first covered draft after empty checkpoint')
         assert latest()['session_id'] == empty['session_id']
         assert payload(latest()['documents'][0]) == 'z'
-        keys('Control_L+Alt_L+s', 's', 'Alt_L+y')
+        keys('Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('s', 'Alt_L+y')
         wait_for(lambda: len(catalog()['named_save_history']) == before + 2, 'second named save')
         assert latest()['current_session_id'] == catalog()['named_save_history'][-1]['session_id']
         assert path.read_text() == 'unchanged\n'
@@ -552,7 +583,7 @@ def layout_timers():
         time.sleep(.6)  # Let the initial empty-window timer expire.
         before = len(catalog()['named_save_history'])
         keys('x', 'Control_L+Alt_L+s')
-        wait_for(lambda: 'Save Session As' in windows(), 'name dialog')
+        wait_for_dialog('Save Session As', 2)
         writer = (store / 'locks/writer').resolve()
         with writer.open('r') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
@@ -573,10 +604,14 @@ def layout_timers():
 def layout_duplicate_name():
     app = start('--new-document')
     before = len(catalog()['named_save_history'])
-    keys('x', 'Control_L+Alt_L+s', 'j', 'Return')
+    keys('x', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('j', 'Return')
     wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'first layout')
     first = catalog()['named_save_history'][-1]['session_id']
-    keys('y', 'Control_L+Alt_L+s', 'j', 'Return')
+    keys('y', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('j', 'Return')
     wait_for(lambda: 'Choose Another Session Name' in windows(), 'duplicate name retry')
     assert len(catalog()['named_save_history']) == before + 1
     keys('End', 'k', 'Return')
@@ -594,7 +629,9 @@ def layout_update():
     settings(300, 'max-seconds', SCHEMA)
     app = start('--new-document')
     before = len(catalog()['named_save_history'])
-    keys('x', 'Control_L+Alt_L+s', 'p', 'Return')
+    keys('x', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('p', 'Return')
     wait_for(lambda: len(catalog()['named_save_history']) > before, 'first save')
     first = latest()
     target = first['current_session_id']
@@ -1661,6 +1698,359 @@ def write_fixture(data):
     (store / 'catalog.json').write_text(packed())
 
 
+def enter_path(path):
+    keys('Control_L+a')
+    special = {'/': 'slash', '.': 'period', '-': 'minus', '_': 'Shift_L+minus'}
+    for char in str(path):
+        send_key(special.get(char, 'Shift_L+' + char.lower() if char.isupper() else char))
+    time.sleep(.2)
+
+
+def recovery_preferences():
+    keys('Control_L+Alt_L+p')
+    wait_for_dialog('Recovery Preferences', 2)
+
+
+def close_cleanup_result():
+    # The catalogs are published before the worker finishes collecting
+    # objects and GTK displays the completion notice.
+    wait_for_dialog('', 3)
+    keys('Return')
+    wait_for_dialog('Recovery Preferences', 2)
+    keys('Escape')
+    wait_for(lambda: len(windows()) == 1, 'close preferences')
+
+
+def assert_scrubbed(*samples):
+    for item in [store / 'catalog.json', store / 'catalog.previous.json', *(store / 'objects').iterdir()]:
+        data = item.read_bytes()
+        for sample in samples:
+            assert sample.encode() not in data, (item.name, sample)
+
+
+def privacy_limit():
+    fresh_store('privacy-limit')
+    settings(1, 'document-mib', SCHEMA)
+    settings(1, 'idle-seconds', SCHEMA)
+    big = Path('oversized.txt').absolute()
+    data = ('é' * 63 + 'a\n').encode() * 8193  # UTF-8 bytes exceed 1 MiB, characters do not.
+    big.write_bytes(data)
+    local = Path('eligible.txt')
+    local.write_text('small')
+    app = start(str(big), str(local))
+    wait_for(lambda: catalog()['sessions'] and len(latest()['documents']) == 1,
+             'only eligible file checkpointed', timeout=30)
+    assert latest()['documents'][0]['source_uri'] == local.absolute().as_uri()
+    shot('over-limit-source')
+    keys('Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'oversize layout')
+    keys('q', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'saved references')
+    layout = catalog()['sessions'][catalog()['named_save_history'][0]['session_id']]
+    ref = layout['documents'][0]
+    assert ref['source_uri'] == big.as_uri() and ref['reference_only']
+    assert set(ref) == {'document_id', 'source_uri', 'reference_only'}
+    quit_app(app)
+    app = start()
+    assert local.name in windows()[0]
+    keys('Control_L+Alt_L+Page_Down')
+    assert local.name in windows()[0]
+    quit_app(app)
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: len(windows()) == 1 and big.name in windows()[0], 'reopen reference', timeout=30)
+    # Xed sets the title while the file is still arriving in chunks. The
+    # named window starts with an empty reservation until both loads finish.
+    wait_for(lambda: latest()['closed_at'] is None and len(latest()['documents']) == 1,
+             'complete reference load before copying', timeout=30)
+    keys('Control_L+a', 'Control_L+c', 'Control_L+n', 'n')
+    wait_for(lambda: any(d.get('modified') and payload(d) == 'n' for d in latest()['documents']),
+             'covered draft')
+    first = latest()
+    keys('Control_L+v')
+    time.sleep(1.8)
+    shot('over-limit-draft')
+    assert all(item.stat().st_size < 1024 for item in (store / 'objects').iterdir())
+    keys('Control_L+q')
+    wait_for(lambda: len(windows()) == 2, 'over-limit draft warning')
+    assert [payload(d) for d in latest()['documents'] if d['modified']] == ['n']
+    keys('Escape', 'Control_L+a', 'b')
+    wait_for(lambda: any(d.get('modified') and payload(d) == 'b' for d in latest()['documents']),
+             'draft covered again after shrinking')
+    assert latest()['session_id'] == first['session_id']
+    quit_app(app)
+    assert big.read_bytes() == data
+    settings(10, 'document-mib', SCHEMA)
+    print('privacy_limit passed', flush=True)
+
+
+def privacy_lower_limit():
+    fresh_store('privacy-lower-limit')
+    settings(10, 'document-mib', SCHEMA)
+    settings(1, 'idle-seconds', SCHEMA)
+    data = (b'a' * 127 + b'\n') * 8193
+    files = [Path(f'lower-limit-{n}.txt') for n in range(3)]
+    for path in files:
+        path.write_bytes(data)
+    small = Path('still-covered.txt')
+    small.write_text('small\n')
+    app = start(*(str(p) for p in [*files, small]))
+    wait_for(lambda: catalog()['sessions'] and len(latest()['documents']) == 4,
+             'all sources covered at 10 MiB', timeout=30)
+    fingerprint = hashlib.sha256(data).hexdigest()
+    assert all(d['source_sha256'] == fingerprint for d in latest()['documents'][:3])
+    settings(1, 'document-mib', SCHEMA)
+    wait_for(lambda: [d['source_uri'] for d in latest()['documents']] == [small.absolute().as_uri()],
+             'size limit lowered to 1 MiB', timeout=30)
+
+    for path, command in zip(files, ['Control_L+s', 'Control_L+Shift_L+l', None]):
+        wait_for(lambda: path.name in windows()[0], 'select previously covered file')
+        keys('Control_L+Home', 'x')
+        if command is None:
+            break
+        keys(command)
+        wait_for(lambda: path.stat().st_size == len(data) + 1 and not windows()[0].startswith('*'),
+                 f'ordinary save after lowering limit via {command}', timeout=10)
+        assert path.read_bytes() == b'x' + data
+        keys('Control_L+Alt_L+Page_Down')
+
+    # A change in the last chunk must block replacement even with identical
+    # size and timestamp. Restore the original before saving on close.
+    path = files[-1]
+    before = path.stat()
+    changed = data[:-2] + b'z\n'
+    path.write_bytes(changed)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    shot('lower-limit-changed')
+    assert path.read_bytes() == changed and windows()[0].startswith('*')
+    keys('Return')
+    path.write_bytes(data)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    keys('Control_L+q')
+    wait_for_dialog('', 2)
+    keys('Alt_L+s')
+    assert app.wait(timeout=15) == 0
+    assert path.read_bytes() == b'x' + data
+    assert not any((store / 'objects').iterdir())
+    settings(10, 'document-mib', SCHEMA)
+    print('privacy_lower_limit passed', flush=True)
+
+
+def privacy_move():
+    fresh_store('privacy-move')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('x')
+    wait_for(lambda: catalog()['sessions'], 'first draft')
+    keys('y')
+    wait_for(lambda: 'previous_draft' in latest()['documents'][0], 'previous version')
+    old = store
+    with tempfile.TemporaryDirectory(dir=lab) as outside:
+        target = Path(outside) / 'moved'
+        assert not target.is_relative_to(Path.home())
+        recovery_preferences()
+        keys('Alt_L+p')
+        enter_path(target)
+        keys('Alt_L+a')
+        wait_for_dialog('', 3)
+        shot('move-warning')
+        keys('Escape')
+        wait_for_dialog('Recovery Preferences', 2)
+        assert not target.exists() and not (old / 'moved').exists()
+        keys('Alt_L+a')
+        wait_for_dialog('', 3)
+        keys('Left', 'Return')
+        wait_for_dialog('', 3)
+        keys('Left', 'Return')
+        wait_for(lambda: (old / 'moved').exists() and len(windows()) == 2, 'verified migration')
+        keys('Return')
+        wait_for(lambda: len(windows()) == 1, 'continue editing')
+        keys('z')
+        quit_app(app)
+        migrated = json.loads((target / 'catalog.json').read_text())
+        doc = next(iter(migrated['sessions'].values()))['documents'][0]
+        assert (target / 'objects' / doc['draft_object']).read_bytes() == b'xyz'
+        assert (target / 'objects' / doc['previous_draft']['draft_object']).read_bytes() == b'xy'
+        assert payload(latest()['documents'][0]) == 'xy'
+        for file in [target, *target.rglob('*')]:
+            assert file.stat().st_uid == os.geteuid()
+            assert file.stat().st_mode & 0o7777 == (0o700 if file.is_dir() else 0o600)
+        recent = Path(os.environ['XDG_DATA_HOME']) / 'recently-used.xbel'
+        if recent.exists():
+            assert str(old) not in recent.read_text() and str(target) not in recent.read_text()
+    print('privacy_move passed', flush=True)
+
+
+def privacy_live():
+    fresh_store('privacy-live')
+    settings([], 'exclude', SCHEMA)
+    folder = Path('excluded-live').absolute()
+    folder.mkdir()
+    hidden = folder / 'secret-live.txt'
+    hidden.write_text('unique-live-content\n')
+    public = Path('public-live.txt')
+    public.write_text('public\n')
+    app = start(str(hidden), str(public))
+    wait_for(lambda: hidden.name in windows()[0], 'first file')
+    keys('End', 'x', 'Control_L+Alt_L+s')
+    wait_for(lambda: 'Save Session As' in windows(), 'layout name')
+    keys('a', 'Alt_L+y')
+    wait_for(lambda: catalog()['named_save_history'], 'stored named layout')
+    named = catalog()['named_save_history'][0]['session_id']
+    settings(1, 'idle-seconds', SCHEMA)
+    keys('y')
+    wait_for(lambda: 'previous_draft' in latest()['documents'][0], 'two versions')
+    before = catalog()
+    recovery_preferences()
+    keys('Alt_L+e')
+    enter_path(folder)
+    keys('Alt_L+a')
+    wait_for_dialog('', 3)
+    shot('exclude-decision')
+    keys('Escape')
+    wait_for_dialog('Recovery Preferences', 2)
+    assert catalog() == before
+    keys('Alt_L+a')
+    wait_for_dialog('', 3)
+    keys('Alt_L+r')
+    wait_for_dialog('Discard Stored Drafts?', 3)
+    shot('exclude-drafts')
+    keys('Escape')
+    wait_for_dialog('Recovery Preferences', 2)
+    assert catalog() == before
+    keys('Alt_L+a')
+    wait_for_dialog('', 3)
+    keys('Alt_L+t')
+    wait_for(lambda: len(windows()) == 1, 'keep earlier checkpoint')
+    keys('End', 'j', 'Control_L+Alt_L+Page_Down', 'End', 'o')
+    wait_for(lambda: any(d['modified'] and d['source_uri'] == public.absolute().as_uri()
+                         for d in latest()['documents']), 'checkpoint after Keep Them')
+    kept = next(d for d in latest()['documents'] if d['source_uri'] == hidden.as_uri())
+    assert payload(kept) == 'unique-live-contentxy'
+    assert_scrubbed('unique-live-contentxyj')
+    keys('Control_L+Alt_L+Page_Up')
+    recovery_preferences()
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    keys('Alt_L+r')
+    wait_for_dialog('Discard Stored Drafts?', 3)
+    keys('Alt_L+d')
+    close_cleanup_result()
+    assert len(latest()['documents']) == 1
+    assert hidden.name in windows()[0] and windows()[0].startswith('*')
+    assert len(catalog()['sessions'][named]['documents']) == 1
+    assert_scrubbed(hidden.name, folder.name, 'unique-live-content')
+    keys('End', 'z', 'Control_L+Alt_L+Page_Down', 'End', 'p')
+    wait_for(lambda: payload(latest()['documents'][0]) == 'publicop', 'new covered checkpoint')
+    keys('Control_L+Alt_L+Page_Up', 'Control_L+w')
+    wait_for(lambda: len(windows()) == 2, 'normal unsaved prompt')
+    keys('Escape', 'Control_L+q')
+    wait_for(lambda: len(windows()) == 2, 'uncovered quit prompt')
+    keys('Escape', 'Control_L+s')
+    wait_for(lambda: hidden.read_text() == 'unique-live-contentxyjz\n', 'open edits retained')
+    quit_app(app)
+    assert_scrubbed(hidden.name, folder.name, 'unique-live-content')
+    settings([], 'exclude', SCHEMA)
+    print('privacy_live passed', flush=True)
+
+
+def privacy_lease():
+    fresh_store('privacy-lease')
+    settings([], 'exclude', SCHEMA)
+    folder = Path('excluded-busy').absolute()
+    folder.mkdir()
+    private = folder / 'busy-file.txt'
+    private.write_text('busy-marker\n')
+    app = start(str(private))
+    keys('End', 'x')
+    quit_app(app)
+    first = latest()
+    sid = first['session_id']
+    with (store / 'locks' / first['window_id']).open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        app = start('--new-document')
+        recovery_preferences()
+        keys('Alt_L+e')
+        enter_path(folder)
+        keys('Alt_L+a')
+        wait_for_dialog('', 3)
+        shot('exclusion-busy')
+        keys('Alt_L+r')
+        wait_for_dialog('Discard Stored Drafts?', 3)
+        keys('Alt_L+d')
+        wait_for_dialog('', 3)
+        shot('exclusion-incomplete')
+        keys('Return')
+        wait_for(lambda: len(windows()) == 1, 'return after incomplete cleanup')
+        assert payload(catalog()['sessions'][sid]['documents'][0]) == 'busy-markerx'
+    recovery_preferences()
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    keys('Alt_L+r')
+    wait_for_dialog('Discard Stored Drafts?', 3)
+    keys('Alt_L+d')
+    close_cleanup_result()
+    assert sid not in catalog()['sessions']
+    quit_app(app)
+    assert_scrubbed(private.name, folder.name, 'busy-marker')
+    settings([], 'exclude', SCHEMA)
+    print('privacy_lease passed', flush=True)
+
+
+def privacy_aside():
+    fresh_store('privacy-aside')
+    settings([], 'exclude', SCHEMA)
+    alias = Path('alias-for-exclusion').absolute()
+    folder = Path('excluded-aside').absolute()
+    folder.mkdir()
+    alias.symlink_to(folder, target_is_directory=True)
+    private = alias / 'aside-file.txt'
+    private.write_text('aside-marker\n')
+    app = start(str(private))
+    keys('End', 'x', 'Control_L+n', 'k')
+    quit_app(app)
+    first = latest()
+    app = start('--new-document')
+    recovery_preferences()
+    keys('Alt_L+e')
+    enter_path(folder)
+    keys('Alt_L+a')
+    wait_for_dialog('', 3)
+    keys('Alt_L+t')
+    wait_for(lambda: len(windows()) == 1, 'keep records')
+    quit_app(app)
+    assert payload(catalog()['sessions'][first['session_id']]['documents'][0]) == 'aside-markerx'
+    app = start()
+    wait_for(lambda: catalog()['sessions'][first['session_id']]['set_aside'], 'set-aside original')
+    assert [payload(d) for d in latest()['documents']] == ['k']
+    recovery_preferences()
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    keys('Alt_L+r')
+    wait_for_dialog('Discard Stored Drafts?', 3)
+    keys('Alt_L+d')
+    close_cleanup_result()
+    cleaned = catalog()['sessions'][first['session_id']]
+    assert len(cleaned['documents']) == 1
+    assert cleaned['set_aside'] and payload(cleaned['documents'][0]) == 'k'
+    assert_scrubbed(alias.name, private.name, 'aside-marker')
+    quit_app(app)
+    app = start('--new-document')
+    ordered = sorted(catalog()['sessions'].values(), key=lambda s: s['saved_at'], reverse=True)
+    index = next(i for i, s in enumerate(ordered) if s['session_id'] == first['session_id'])
+    open_first(2, index)
+    wait_for(lambda: not catalog()['sessions'][first['session_id']]['set_aside']
+             and len(windows()) == 1 and windows()[0].startswith('*'), 'open cleaned original')
+    keys('End', 'v')
+    quit_app(app)
+    assert latest()['session_id'] == first['session_id'] and payload(latest()['documents'][0]) == 'kv'
+    assert_scrubbed(alias.name, private.name, 'aside-marker')
+    settings([], 'exclude', SCHEMA)
+    print('privacy_aside passed', flush=True)
+
+
 def show_revert(shortcut='Control_L+Alt_L+r'):
     keys(shortcut)
     wait_for(lambda: 'Revert Unsaved Files' in windows(), 'revert checklist')
@@ -1996,6 +2386,9 @@ def append_save_as():
     keys('Return')
     copy = Path('notes.v1 (copy).txt').resolve()
     wait_for(lambda: copy.exists() and copy.read_text() == 'basea\n', 'suggested copy name')
+    # The copy can be complete on disk while Xed still shows the modified
+    # appended tab or the chooser is handing focus back to the editor.
+    wait_for_focused_xed(1, lambda title: title.startswith(copy.name), 'focused, clean Save As copy')
     quit_app(app)
     first, second = latest()['documents']
     assert first['source_uri'] == path.as_uri()
@@ -3029,6 +3422,10 @@ if __name__ == '__main__':
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+            requested = requested[1:]
+        elif requested[:1] == ['--privacy']:
+            scenarios = ['privacy_live', 'privacy_aside', 'privacy_lease', 'privacy_limit',
+                         'privacy_lower_limit', 'privacy_move']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
             scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',

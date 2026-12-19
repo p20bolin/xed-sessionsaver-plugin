@@ -2,6 +2,16 @@
 // Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
 
 namespace SessionSaverPlugin {
+    internal const string ROOT_WARNING = "Recovery is disabled while Xed runs as root. This protects your user-owned recovery files. Save documents normally.";
+
+    internal void require_user (Posix.uid_t uid) throws Error {
+        if (uid == 0) throw new IOError.PERMISSION_DENIED (ROOT_WARNING);
+    }
+
+    internal bool private_file (Posix.Stat st) {
+        return Posix.S_ISREG (st.st_mode) && st.st_uid == Posix.geteuid () &&
+               (st.st_mode & 07777) == 0600 && st.st_nlink == 1;
+    }
 
     [CCode (cname="flock", cheader_filename="sys/file.h")]
     private extern int flock (int fd, int operation);
@@ -11,12 +21,12 @@ namespace SessionSaverPlugin {
         private string file;
         public bool owns (string path) { return fd >= 0 && file == path; }
         public Lease (string path, bool wait = false) throws Error {
+            require_user (Posix.geteuid ());
             file = path;
             fd = Posix.open (path, Posix.O_RDWR | Posix.O_CREAT | Posix.O_NOFOLLOW | Posix.O_CLOEXEC, 0600);
             Posix.Stat st;
             if (fd < 0) throw new IOError.FAILED ("Cannot open recovery lock.");
-            if (Posix.fstat (fd, out st) != 0 || !Posix.S_ISREG (st.st_mode) ||
-                st.st_uid != Posix.geteuid () || (st.st_mode & 0077) != 0)
+            if (Posix.fstat (fd, out st) != 0 || !private_file (st))
                 throw new IOError.FAILED ("Cannot securely lock recovery storage.");
             if (flock (fd, wait ? 2 : 6) != 0)
                 throw new IOError.BUSY ("Recovery set is in use by another window.");
@@ -28,6 +38,7 @@ namespace SessionSaverPlugin {
         return Path.build_filename (Environment.get_user_state_dir (), "xed", "session-recovery");
     }
     internal void private_dir (string path) throws Error {
+        require_user (Posix.geteuid ());
         if (!Path.is_absolute (path) || Filename.canonicalize (path) != path || path == "/")
             throw new IOError.INVALID_ARGUMENT ("Use an absolute recovery directory.");
         Posix.Stat root;
@@ -45,19 +56,19 @@ namespace SessionSaverPlugin {
             }
             if (!Posix.S_ISDIR (st.st_mode) || (st.st_uid != Posix.geteuid () && st.st_uid != root.st_uid) ||
                 (!private_tree && (st.st_mode & 0022) != 0 && (st.st_mode & 01000) == 0) ||
-                (part == path && (st.st_uid != Posix.geteuid () || (st.st_mode & 0077) != 0)))
+                (part == path && (st.st_uid != Posix.geteuid () || (st.st_mode & 07777) != 0700)))
                 throw new IOError.PERMISSION_DENIED ("Use a private directory (0700) with no symlinks. Check %s", part);
             if (st.st_uid == Posix.geteuid () && (st.st_mode & 0077) == 0) private_tree = true;
         }
     }
     internal bool regular (string path) throws Error {
+        require_user (Posix.geteuid ());
         Posix.Stat st;
         if (Posix.lstat (path, out st) != 0) {
             if (Posix.errno == Posix.ENOENT) return false;
             throw new IOError.FAILED ("Cannot inspect recovery file.");
         }
-        if (!Posix.S_ISREG (st.st_mode) || st.st_uid != Posix.geteuid () ||
-            (st.st_mode & 0077) != 0 || st.st_nlink != 1)
+        if (!private_file (st))
             throw new IOError.PERMISSION_DENIED ("Unsafe recovery file. Check permissions and links.");
         return true;
     }
@@ -65,6 +76,7 @@ namespace SessionSaverPlugin {
         regular (path);
         FileUtils.set_contents_full (path, text, -1,
             FileSetContentsFlags.CONSISTENT | FileSetContentsFlags.DURABLE, 0600);
+        if (!regular (path)) throw new IOError.FAILED ("Could not verify recovery file permissions.");
     }
     private string read_private (string path) throws Error {
         if (!regular (path)) throw new IOError.NOT_FOUND ("Recovery data is missing.");
@@ -85,6 +97,8 @@ namespace SessionSaverPlugin {
         public string path;
         public int version { get; private set; }
         public int retention = 20;
+        public Settings? policy;
+        public int limit { get { return policy == null ? LAYOUT_LIMIT : policy.get_int ("document-mib") * 1024 * 1024; } }
         private string current;
         private string previous;
         private string objects;
@@ -95,15 +109,23 @@ namespace SessionSaverPlugin {
             previous = path + "/catalog.previous.json";
             objects = path + "/objects";
         }
-        private Lease writer () throws Error {
+        private Lease writer (bool catalog_only = false) throws Error {
+            require_user (effective_uid ());
             private_dir (path);
-            foreach (var sub in new string[] {"objects","locks","staging"}) private_dir (path + "/" + sub);
+            private_dir (path + "/locks");
+            if (!catalog_only) {
+                private_dir (objects);
+                private_dir (path + "/staging");
+            }
             var guard = new Lease (path + "/locks/writer", true);
             if (regular (path + "/moved")) throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
             return guard;
         }
+        protected virtual Posix.uid_t effective_uid () { return Posix.geteuid (); }
         public Lease claim (string wid) throws Error {
+            require_user (effective_uid ());
             if (!Uuid.string_is_valid (wid)) throw new IOError.INVALID_DATA ("Invalid window ID.");
+            private_dir (path + "/locks");
             return new Lease (path + "/locks/" + wid);
         }
         public bool in_use (Json.Object s) throws Error {
@@ -324,14 +346,16 @@ namespace SessionSaverPlugin {
         public Catalog change (Change edit) throws Error {
             return publish ((c) => { edit (c); return true; });
         }
-        private Catalog publish (Transaction edit, Verify? verify = null) throws Error {
-            var guard = writer ();
+        private Catalog publish (Transaction edit, Verify? verify = null, bool catalog_only = false) throws Error {
+            var guard = writer (catalog_only);
+            var exclusions = policy == null ? null : policy.get_value ("exclude");
+            int size_limit = limit;
             var c = latest ();
             bool rotate = !c.fallback && regular (current);
             // Only collect objects which have just aged out of both catalogs.
             // An interrupted write can also leave orphans for explicit cleanup.
             Gee.Map<string,string>? expired = null;
-            if (rotate && regular (previous)) {
+            if (rotate && regular (previous) && !catalog_only) {
                 try {
                     expired = references (parse (previous));
                     foreach (var id in references (c).keys) expired.unset (id);
@@ -344,6 +368,8 @@ namespace SessionSaverPlugin {
             if (verify != null) verify ();
             if (rotate) publish_file (previous, read_private (current));
             if (verify != null) verify ();
+            if (exclusions != null && (!exclusions.equal (policy.get_value ("exclude")) || size_limit != limit))
+                throw new IOError.BUSY ("Recovery preferences changed. Retry the operation.");
             publish_file (current, manifest);
             if (expired != null && !expired.is_empty) {
                 var keep = references (c);
@@ -562,6 +588,9 @@ namespace SessionSaverPlugin {
         }
 
         public Catalog stop_previous (string id, int64 expected) throws Error {
+            // If the object directory is unwritable, mark the previous set
+            // stopped using only the private catalog and writer lock. Never
+            // read, write or collect objects on this fallback path.
             return publish ((c) => {
                 var s = c.lookup (id);
                 if (s == null || flag (s, "tracking_stopped")) return false;
@@ -569,7 +598,7 @@ namespace SessionSaverPlugin {
                 s.set_null_member ("closed_at");
                 c.put (s, expected, false);
                 return true;
-            });
+            }, null, true);
         }
 
         // No dialog or native save runs while the catalog is locked. Both
@@ -607,6 +636,15 @@ namespace SessionSaverPlugin {
             var before = c.lookup (str (s, "session_id"));
             if ((before == null ? 0 : num (before, "generation")) != expected)
                 throw new IOError.BUSY ("Session changed. Refresh and confirm again.");
+            // A queued capture may have been taken before a privacy change.
+            // Recheck under the catalog lock, including new sessions which
+            // have no prior generation against which to detect a stale write.
+            if (policy != null) {
+                var rules = policy.get_strv ("exclude");
+                rules += path;
+                for (uint i = 0; i < docs (s).get_length (); i++)
+                    check_location (docs (s).get_object_element (i), rules);
+            }
             var prior = by_document (before);
             var index = new Gee.HashMap<string,string> ();
             var refs = references (c);
@@ -616,6 +654,8 @@ namespace SessionSaverPlugin {
                 foreach (var kind in new string[] {"base","draft"}) {
                     string? text = snap.payloads[str (d, "document_id") + kind];
                     if (text == null) continue;
+                    if (policy != null && text.length > limit)
+                        throw new IOError.BUSY ("Document size limit changed. Retry the checkpoint.");
                     string hash = digest (text);
                     string? obj = index[hash];
                     if (obj != null) {
@@ -636,7 +676,9 @@ namespace SessionSaverPlugin {
                     remember_draft (d, prior[str (d, "document_id")], before);
             }
             if (version == 2 && !named (s)) {
-                foreach (var key in snap.over_limit) {
+                // Never re-import excluded data from a queued snapshot. A
+                // cleanup, Save As or discard breaks this match permanently.
+                foreach (var key in snap.retain_drafts) {
                     var last = prior[str (key, "document_id")];
                     if (last != null && same_series (key, last))
                         docs (s).add_object_element (duplicate (last));
@@ -708,9 +750,56 @@ namespace SessionSaverPlugin {
                 }
             });
         }
-        public int64 usage (bool clean) throws Error {
+        private void check_location (Json.Object d, string[] rules) throws Error {
+            string uri = str (d, "source_uri");
+            if (uri == "") return;
+            var safe = safe_location (uri);
+            if (safe == null || explicitly_excluded (safe, rules) || known_exclusion (d, rules))
+                throw new IOError.BUSY ("File exclusions changed. Retry the checkpoint.");
+        }
+
+        public ExclusionReview review_exclusions (string[] dirs, Gee.List<Lease> owned,
+                                                 ExclusionReview? confirmed = null) throws Error {
             var guard = writer ();
             var c = latest ();
+            if (c.fallback)
+                throw new IOError.INVALID_DATA ("Repair the damaged catalog before removing records.");
+            Catalog? prior = regular (previous) ? parse (previous) : null;
+            var review = new ExclusionReview (dirs);
+            var guards = new Gee.ArrayList<Lease> ();
+            bool changed = review.scan (this, c, "current", owned, guards);
+            bool old_changed = prior != null && review.scan (this, prior, "previous", owned, guards);
+            if (confirmed == null) return review;
+            if (!review.same_scope (confirmed))
+                throw new IOError.BUSY ("The matching records or their owners changed. Review them again.");
+            if (policy != null) {
+                var active = policy.get_strv ("exclude");
+                foreach (var rule in dirs)
+                    if (!(rule in active)) throw new IOError.BUSY ("Exclusions changed. Review them again.");
+            }
+            // Never rotate the unsanitized primary into the backup. A failed
+            // first write leaves the primary intact. A later interruption can
+            // be retried even when only unreferenced objects remain.
+            if (old_changed || (prior == null && changed)) {
+                var backup = prior ?? c;
+                publish_file (previous, serialize (backup));
+                if (encode (parse (previous).root) != encode (backup.root))
+                    throw new IOError.INVALID_DATA ("Could not verify the previous recovery catalog.");
+            }
+            if (changed) {
+                publish_file (current, serialize (c));
+                if (encode (parse (current).root) != encode (c.root))
+                    throw new IOError.INVALID_DATA ("Could not verify the current recovery catalog.");
+            }
+            usage_locked (c, true);
+            return review;
+        }
+
+        public int64 usage (bool clean) throws Error {
+            var guard = writer ();
+            return usage_locked (latest (), clean);
+        }
+        private int64 usage_locked (Catalog c, bool clean) throws Error {
             if (clean && c.fallback)
                 throw new IOError.INVALID_DATA ("Repair the damaged catalog before cleaning unused objects.");
             var refs = references (c);
@@ -721,7 +810,11 @@ namespace SessionSaverPlugin {
             while ((id = dir.read_name ()) != null) {
                 string file = objects + "/" + id;
                 if (!Uuid.string_is_valid (id) || !regular (file)) continue;
-                if (clean && !refs.has_key (id) && FileUtils.unlink (file) == 0) continue;
+                if (clean && !refs.has_key (id)) {
+                    if (FileUtils.unlink (file) != 0)
+                        throw new IOError.FAILED ("Cleanup incomplete. Retry removing unused objects.");
+                    continue;
+                }
                 Posix.Stat st;
                 if (Posix.lstat (file, out st) == 0) total += st.st_size;
             }
@@ -746,16 +839,22 @@ namespace SessionSaverPlugin {
             }
             var lock2 = dest.writer ();
             var refs = references (source);
-            if (regular (previous)) refs.set_all (references (parse (previous)));
+            Catalog? prior = regular (previous) ? parse (previous) : null;
+            if (prior != null) refs.set_all (references (prior));
             foreach (var id in refs.keys) {
-                durable (dest.objects + "/" + id, fetch (id, refs[id]));
+                publish_file (dest.objects + "/" + id, fetch (id, refs[id]));
                 dest.fetch (id, refs[id]);
             }
-            if (regular (previous)) durable (dest.previous, read_private (previous));
-            durable (dest.current, serialize (source));
+            if (prior != null) {
+                publish_file (dest.previous, serialize (prior));
+                if (encode (dest.parse (dest.previous).root) != encode (prior.root))
+                    throw new IOError.INVALID_DATA ("Previous catalog verification failed.");
+            }
+            publish_file (dest.current, serialize (source));
             if (encode (dest.parse (dest.current).root) != encode (source.root))
                 throw new IOError.INVALID_DATA ("Destination verification failed.");
             dest.retention = retention;
+            dest.policy = policy;
             if (new_locks != null) {
                 foreach (var id in owned_windows) new_locks.add (dest.claim (id));
                 durable (path + "/moved", dest.path);

@@ -239,6 +239,7 @@ int main (string[] args) {
         draft_tests (folder + "/drafts");
         publication_tests (folder + "/publication");
         var local = local_test_mounts (folder);
+        privacy_tests (folder + "/privacy", local);
         layout_tests (folder + "/layouts", local);
         routing_tests (folder + "/routes");
         manager_tests ();

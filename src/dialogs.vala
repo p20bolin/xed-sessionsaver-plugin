@@ -104,6 +104,7 @@ namespace SessionSaverPlugin {
         public Gtk.Widget create_configure_widget () {
             var b = new Gtk.Button.with_label ("Recovery Preferences…");
             b.clicked.connect (() => {
+                if (Posix.geteuid () == 0) { notice (null, ROOT_WARNING); return; }
                 var app = (Xed.App) Application.get_default ();
                 var windows = app.get_main_windows ();
                 if (windows != null) {
@@ -140,9 +141,10 @@ namespace SessionSaverPlugin {
             grid.attach (b, 0, row++, 2);
         }
         var spins = new Gee.ArrayList<Gtk.SpinButton> ();
-        string[] keys = {"idle-seconds","max-seconds","retain"};
-        string[] labels = {"Idle delay (seconds)", "Maximum interval (seconds)", "Closed clean sessions to keep"};
-        int[] limits = {600,3600,1000};
+        string[] keys = {"idle-seconds","max-seconds","retain","document-mib"};
+        string[] labels = {"Idle delay (seconds)", "Maximum interval (seconds)", "Closed clean sessions to keep",
+                           "Maximum document size (MiB)"};
+        int[] limits = {600,3600,1000,1024};
         for (int i = 0; i < keys.length; i++) {
             var spin = new Gtk.SpinButton.with_range (1, limits[i], 1);
             spin.value = p.get_int (keys[i]);
@@ -163,20 +165,28 @@ namespace SessionSaverPlugin {
             if (chooser.run () == Gtk.ResponseType.ACCEPT) dir.text = chooser.get_filename ();
             chooser.destroy ();
         });
-        grid.attach (new Gtk.Label ("Private recovery directory (plaintext)"), 0, row++, 2);
+        var dir_label = new Gtk.Label.with_mnemonic ("_Private recovery directory (plaintext)");
+        dir_label.mnemonic_widget = dir;
+        grid.attach (dir_label, 0, row++, 2);
         grid.attach (dir, 0, row);
         grid.attach (browse, 1, row++);
         var privacy = new Gtk.Label (PRIVACY_NOTICE);
         privacy.wrap = true;
         privacy.max_width_chars = 60;
         grid.attach (privacy, 0, row++, 2);
-        grid.attach (new Gtk.Label ("Excluded directories, one absolute path or remote URI per line"), 0, row++, 2);
         var exclude = new Gtk.TextView ();
+        var exclude_label = new Gtk.Label.with_mnemonic ("_Excluded directories, one absolute path or remote URI per line");
+        exclude_label.mnemonic_widget = exclude;
+        grid.attach (exclude_label, 0, row++, 2);
         exclude.buffer.text = string.joinv ("\n", p.get_strv ("exclude"));
         var scroll = new Gtk.ScrolledWindow (null, null);
         scroll.set_size_request (420, 85);
         scroll.add (exclude);
         grid.attach (scroll, 0, row++, 2);
+        var retry = new Gtk.Button.with_mnemonic ("Remove Excluded _Records…");
+        retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
+        retry.clicked.connect (() => apply_exclusions (w, dialog, p.get_strv ("exclude"), true));
+        grid.attach (retry, 0, row++, 2);
         var usage = new Gtk.Label ("Checking storage…");
         var clean = new Gtk.Button.with_label ("Clean Unused Objects");
         clean.clicked.connect (() => show_usage.begin (w, usage, true));
@@ -206,12 +216,17 @@ namespace SessionSaverPlugin {
             }
             bool move = dir.text.strip () != w.core.store.path;
             if (move) {
+                if (!below (Filename.canonicalize (dir.text.strip ()), Environment.get_home_dir ()) &&
+                    !confirm (dialog, "Move recovery outside your home directory?\n\nPlaintext drafts, filenames and session metadata may remain readable at rest on another disk, even if your home is encrypted. Private permissions are still required.")) continue;
                 if (!confirm (dialog, w.core.incompatible ? "Start a new recovery store here? The old folder will remain untouched." :
                     "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
             }
+            if (!apply_exclusions (w, dialog, skips.data)) {
+                retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
+                continue;
+            }
             for (int i = 0; i < flags.length; i++) p.set_boolean (flags[i], toggles[i].active);
             for (int i = 0; i < keys.length; i++) p.set_int (keys[i], spins[i].get_value_as_int ());
-            p.set_strv ("exclude", skips.data);
             if (move) move_store.begin (w, dir.text.strip ());
             break;
         }
@@ -579,7 +594,7 @@ namespace SessionSaverPlugin {
                                 else if (!source.available) state = "unavailable";
                                 else if (draft == null) state = file_status (File.new_for_uri (uri));
                                 else {
-                                    var disk = new Disk (d, excluded, mounts);
+                                    var disk = new Disk (d, excluded, mounts, store.limit);
                                     state = disk.compare (d, original, draft);
                                     if (state == "modified" || state == "clean") state = "available";
                                 }

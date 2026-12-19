@@ -243,6 +243,7 @@ namespace SessionSaverPlugin {
                 return result;
             }
             if (!uri.has_prefix ("file:///")) return result;
+            if (record != null && known_exclusion (record, excluded)) return result;
             var path = File.new_for_uri (uri).get_path ();
             if (path == null) return result;
             foreach (var skip in excluded)
