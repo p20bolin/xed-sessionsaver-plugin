@@ -65,6 +65,14 @@ private void limit_boundaries (string path, Mounts mounts) throws Error {
             if (delta <= 0) {
                 assert (disk.status == "available" && disk.text.length == limit + delta);
                 assert (tab.kind == Coverage.COVERED);
+                if (delta == 0) {
+                    var tracked = duplicate (d);
+                    disk.establish (tracked, disk.text);
+                    assert (new Disk (tracked, {}, mounts, limit - 1).raw_hash == "");
+                    assert (Disk.matches_source (tracked));
+                    FileUtils.set_contents (path, string.nfill (limit - 1, 'a') + "b");
+                    assert (!Disk.matches_source (tracked));
+                }
             } else {
                 assert (disk.status == "over size limit" && disk.text == null && disk.raw_hash == "");
                 assert (tab.kind == Coverage.REFERENCE && tab.reference ().get_size () == 3);

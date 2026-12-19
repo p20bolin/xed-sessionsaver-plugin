@@ -483,15 +483,10 @@ namespace SessionSaverPlugin {
                     if (uri.has_prefix ("file:///")) {
                         bool blocked = true;
                         try {
-                            int maximum = owner.core.store.limit;
                             bool verify = !excluded && !opted_out && str (source, "source_sha256") != "";
                             yield owner.core.run (() => {
-                                var mounts = new Mounts ();
-                                blocked = mounts.inspect (uri, {}, source).blocked;
-                                if (!blocked && verify) {
-                                    var disk = new Disk (source, {}, mounts, maximum);
-                                    blocked = disk.raw_hash != str (source, "source_sha256");
-                                }
+                                var mount = new Mounts ().inspect (uri, {}, source);
+                                blocked = mount.blocked || (verify && (!mount.available || !Disk.matches_source (source)));
                             });
                         } catch (Error e) { /* Keep the tab open. */ }
                         if (owner == null || doc == null || str (meta, "source_uri") != uri) return;

@@ -1781,6 +1781,60 @@ def privacy_limit():
     print('privacy_limit passed', flush=True)
 
 
+def privacy_lower_limit():
+    fresh_store('privacy-lower-limit')
+    settings(10, 'document-mib', SCHEMA)
+    settings(1, 'idle-seconds', SCHEMA)
+    data = (b'a' * 127 + b'\n') * 8193
+    files = [Path(f'lower-limit-{n}.txt') for n in range(3)]
+    for path in files:
+        path.write_bytes(data)
+    small = Path('still-covered.txt')
+    small.write_text('small\n')
+    app = start(*(str(p) for p in [*files, small]))
+    wait_for(lambda: catalog()['sessions'] and len(latest()['documents']) == 4,
+             'all sources covered at 10 MiB', timeout=30)
+    fingerprint = hashlib.sha256(data).hexdigest()
+    assert all(d['source_sha256'] == fingerprint for d in latest()['documents'][:3])
+    settings(1, 'document-mib', SCHEMA)
+    wait_for(lambda: [d['source_uri'] for d in latest()['documents']] == [small.absolute().as_uri()],
+             'size limit lowered to 1 MiB', timeout=30)
+
+    for path, command in zip(files, ['Control_L+s', 'Control_L+Shift_L+l', None]):
+        wait_for(lambda: path.name in windows()[0], 'select previously covered file')
+        keys('Control_L+Home', 'x')
+        if command is None:
+            break
+        keys(command)
+        wait_for(lambda: path.stat().st_size == len(data) + 1 and not windows()[0].startswith('*'),
+                 f'ordinary save after lowering limit via {command}', timeout=10)
+        assert path.read_bytes() == b'x' + data
+        keys('Control_L+Alt_L+Page_Down')
+
+    # A change in the last chunk must block replacement even with identical
+    # size and timestamp. Restore the original before saving on close.
+    path = files[-1]
+    before = path.stat()
+    changed = data[:-2] + b'z\n'
+    path.write_bytes(changed)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    shot('lower-limit-changed')
+    assert path.read_bytes() == changed and windows()[0].startswith('*')
+    keys('Return')
+    path.write_bytes(data)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    keys('Control_L+q')
+    wait_for_dialog('', 2)
+    keys('Alt_L+s')
+    assert app.wait(timeout=15) == 0
+    assert path.read_bytes() == b'x' + data
+    assert not any((store / 'objects').iterdir())
+    settings(10, 'document-mib', SCHEMA)
+    print('privacy_lower_limit passed', flush=True)
+
+
 def privacy_move():
     fresh_store('privacy-move')
     settings(1, 'idle-seconds', SCHEMA)
@@ -3364,7 +3418,8 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--privacy']:
-            scenarios = ['privacy_live', 'privacy_aside', 'privacy_lease', 'privacy_limit', 'privacy_move']
+            scenarios = ['privacy_live', 'privacy_aside', 'privacy_lease', 'privacy_limit',
+                         'privacy_lower_limit', 'privacy_move']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
             scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',

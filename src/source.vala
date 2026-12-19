@@ -77,6 +77,38 @@ namespace SessionSaverPlugin {
                 status = "available";
             } catch (Error e) { status = "unreadable"; }
         }
+        // A previously covered source can exceed a newly lowered limit.
+        // Verify the original bytes for native Save without capturing or
+        // decoding the file, and reject a replacement during the read.
+        public static bool matches_source (Json.Object d) {
+            string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
+            string expected = str (d, "source_sha256");
+            if (path == null || expected == "") return false;
+            int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_NONBLOCK | Posix.O_CLOEXEC);
+            if (fd < 0) return false;
+            try {
+                Posix.Stat start, end;
+                if (Posix.fstat (fd, out start) != 0 || !Posix.S_ISREG (start.st_mode) ||
+                    (d.has_member ("source_size") && start.st_size != num (d, "source_size"))) return false;
+                var hash = new Checksum (ChecksumType.SHA256);
+                var block = new uint8[64 * 1024];
+                int64 total = 0;
+                while (true) {
+                    ssize_t n = Posix.read (fd, block, block.length);
+                    if (n < 0 && Posix.errno == Posix.EINTR) continue;
+                    if (n < 0 || total + n > start.st_size) return false;
+                    if (n == 0) break;
+                    total += n;
+                    hash.update (block, (size_t) n);
+                }
+                if (total != start.st_size || hash.get_string () != expected) return false;
+                if (Posix.stat (path, out end) != 0) return false;
+                return start.st_dev == end.st_dev &&
+                    start.st_ino == end.st_ino && start.st_size == end.st_size &&
+                    start.st_ctim.tv_sec == end.st_ctim.tv_sec && start.st_ctim.tv_nsec == end.st_ctim.tv_nsec;
+            } finally { Posix.close (fd); }
+        }
+
         // Pin the parent before the final check. A disappearing mount cannot
         // redirect exclusive creation into its newly exposed mount directory.
         public void write_original (Json.Object d, string[] filters, uint8[] bytes,

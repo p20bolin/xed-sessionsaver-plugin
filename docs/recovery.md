@@ -173,6 +173,8 @@ Recovery includes ordinary local files on the root filesystem, home (including l
 
 **Maximum document size (MiB)** defaults to 10 and accepts 1–1024. Both the source bytes and the editor’s UTF-8 text must fit. A tab marked **Over size limit — edits not recovered** needs a normal save. The last eligible draft can still be recovered, but newer edits are outside that checkpoint. Closing asks what to do with those edits. Shrink a scratchpad or use Save As for a smaller file to restore coverage. For a clean oversized file, open its named layout to reopen the file. Automatic resume skips it.
 
+If you lower the limit while editing a previously covered file, Save still checks the original against its recorded fingerprint. An unchanged original can be saved normally. If the check fails, review the disk file or use **Save As…** to keep a separate copy.
+
 ### Excluding a directory after saving
 
 When you add a rule, review the counts for matching files, sessions and stored draft versions. The scan includes named layouts, automatic sets, set-aside originals and earlier versions in both catalogs.
@@ -196,6 +198,8 @@ The current and previous manifests are `catalog.json` and `catalog.previous.json
 ### Group I verification
 
 The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. Physical FAT and NTFS mounts and the daily-use defaults still need maintainer testing.
+
+Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.
 
 ## Troubleshooting and rollback
 
