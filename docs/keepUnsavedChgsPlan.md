@@ -627,7 +627,7 @@ For a normal window close or Ctrl+Q with recovery enabled, use the following seq
 1. Check for loading, saving, printing or another unsafe state. Separate covered edits and drafts from uncovered dirty tabs. Capture a consistent revision and prevent changes while finalizing.
 2. Durably checkpoint every covered edit, untitled draft and final view position **before** asking about uncovered files. Keep the lease and leave `closed_at` unset during the decision. Do not rotate unchanged draft history.
 3. List **only uncovered dirty tabs** by name and offer **Save**, **Close without Saving** and **Cancel**. If Xed cannot limit its prompt to those tabs, use a plugin dialog. Never hand a mixed window to a blanket discard prompt.
-4. **Save** waits for successful native saves of the listed tabs. **Close without Saving** discards only those uncovered edits. **Cancel**, a failed save or a changed revision leaves the window open and the covered checkpoint intact. Recheck coverage after Save As.
+4. **Save** waits for successful native saves of the listed tabs. **Close without Saving** discards only those uncovered edits. **Cancel**, a failed save or a changed revision leaves the window open and the covered checkpoint intact. Recheck coverage after Save As. If only the saved tabs’ coverage checks are still pending after 2.5 seconds, show **Checking Recovery** with **Keep Window Open**. Unless canceled, finish closing when the checks complete and the revisions still match. If other activity blocks closing, explain that the files were saved and the user can retry.
 5. For a confirmed exit, verify final revisions, commit any remaining changes and set `closed_at` before releasing ownership. Leave the covered set resumable. Tab destruction during shutdown must never be mistaken for an explicit discard. A timestamp-only close leaves `saved_at` unchanged.
 6. On checkpoint failure keep the window open. Offer **Retry**, **Save Normally** and **Cancel**. Saving normally can write files the user explicitly selects. It cannot bypass protection of remaining covered drafts or silently authorize discard.
 
@@ -662,7 +662,7 @@ Combine restored files and drafts, waiting windows and skipped files in **one di
 
 When the plugin or automatic recovery is disabled for a live window, checkpoint its covered working state and mark the set `tracking_stopped` before relinquishing the lease. If persistence fails, report the failure and retain the last good record. Stopping tracking is separate from normal close and crash detection. Do not automatically reopen, announce or offer this set by name. Label it **Tracking stopped** in the manager and allow explicit inspection or resume.
 
-Native saves and discards while the plugin is disabled can make the recorded text stale. Re-enabling in the same live window reconciles against the current tabs, reuses the window identity, clears the flag and checkpoints the live state. Do not replay the stopped checkpoint over the live buffers. A later launch after a native close leaves the old set available only through the manager.
+Native saves and discards while the plugin is disabled can make the recorded text stale. Re-enabling in the same live window reconciles against the current tabs, clears the flag and checkpoints the live state. Recheck the stopped record and claim the lease under the catalog writer lock. Keep the window identity and any renamed title. After deletion allocate a new automatic session ID. If the original identity is in use, belongs to another set or has independent edits, assign fresh window and session IDs to the live tabs and preserve the other set. Do not replay the stopped checkpoint over the live buffers. A later launch after a native close leaves the old set available only through the manager.
 
 ### 7.6 Restore decision table
 
@@ -987,21 +987,23 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 - [x] Preserve the trial implementation, tests, installer and original plan on `local/keep-unsaved-changes` in [fork PR #1](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1). Source revisions are in the [baseline report](recovery.md).
 - [x] Establish the isolated Xed 3.4.3 GUI harness. Exercise ordinary startup, Ctrl+Q, Alt+F4, canceled close, failed persistence and forced termination.
 - [x] Maintainer review of the design and trial defaults in §§10.6–10.7. The remaining lifecycle checks below still require evidence.
-- [ ] Verify the physical window close control, Cinnamon logout and restart, canceled logout and SIGTERM under a disposable Cinnamon login. Record observed warnings and the last restored revision for each route.
+- [x] Exercise title-bar close, mixed close, disabling and re-enabling tracking, delayed clipboard callbacks, cancellation, disk failure and SIGTERM in isolated Xed profiles.
+- [ ] Verify actual Cinnamon logout, canceled logout and restart under a disposable login. Record observed warnings and the last restored revision for each route. See the [desktop acceptance steps](recovery.md#desktop-shutdown).
 - [ ] Verify orderly shutdown for all supported paths or document each remaining limitation for maintainer acceptance.
 
 **Evidence for R5–R7 and R17** — The following distinguishes the baseline test results from proposed behavior. Xed source references use 3.4.3 commit `1e5c857`.
 
 | Route | Evidence so far | Remaining acceptance |
 |---|---|---|
-| Ctrl+Q | `tests/gui.py` smoke and multi-window tests reopened committed edits without changing originals. The write-denial case kept Xed open | Repeat with boot disks, mixed exclusions and final view state |
-| Alt+F4 | The smoke, multiple-window and reactivation cases exercised window deletion and recovery | Verify normal-close marker and one commit per exit |
-| Window close button | Source inspection of `window_delete_event()` confirms the native path converges on quit | Exercise the actual button separately, including cancellation and write failure |
-| Ctrl+W and Close All | The explicit-save GUI case checks Ctrl+W cancel and discard | Verify Close All and mixed covered/excluded windows separately |
-| Forced kill | The crash case killed Xed after a checkpoint and recovered its text | Include multiple windows and an idle window |
-| Cinnamon logout | Source inspection confirms Xed’s logout inhibitor. No desktop test recorded | Observe warning, cancellation, forced continuation and recovery |
-| Restart | No actual restart test recorded | Restart a disposable Cinnamon system with dirty documents and verify recovered revisions |
-| SIGTERM | Teardown of a test process is not evidence of a checkpoint | Deliver SIGTERM during editing and during a write. Check bounded exit and last durable state |
+| Ctrl+Q | The mixed close test committed a modified file and scratchpad before the excluded-file decision. Cancel retained both, Save wrote only the listed file, and discard left both original files intact. Write denial kept the window open | Repeat on the maintainer’s boot disks |
+| Alt+F4 | Independent closes, final selections, close timestamps and clearing on resume passed. The mixed prompt preserved the original checkpoint time on discard | Confirm with the desktop theme in use |
+| Window close button | XTest clicked Metacity’s actual close control on the second window. Both independent drafts survived in the correct sets | Check Cinnamon decorations, cancellation and failure |
+| Ctrl+W and Close All | Native cancel and discard passed. Close All removed automatic tabs and left the named snapshot intact | Check with everyday files |
+| Tracking stopped | Disabling the extension or automatic recovery committed the final edits and released the lease. Re-enabling used native saves, preserved the ID and skipped stopped rows on subsequent startup or named Open | Inspect manually resumed stopped rows |
+| Forced kill | The crash test recovered a completed checkpoint. A private session service exercised two windows, including one left idle after cancellation | Verify with a disposable desktop session |
+| Cinnamon logout | The isolated D-Bus service observed both GTK inhibitors, query and end responses, and retained leases on cancel. The source stayed unchanged and the scratchpad advanced from `a` to `ab` before forced exit and recovery | Observe the actual desktop warning, cancellation, forced continuation and recovery |
+| Restart | The same end-session protocol is handled without a normal-close marker. No machine reboot was performed | Restart a disposable Cinnamon system and verify recovered revisions |
+| SIGTERM | Real signals preserved two newly edited windows, an unchanged idle checkpoint and the previous draft when the writer was locked. The blocked process exited in about 1.8 seconds. No normal-close marker appeared | Repeat under desktop load |
 
 **Exit criterion** — Every route has test evidence or an explicitly reviewed limitation. A retained desktop warning is acceptable only with documentation and recovery of the last completed checkpoint.
 
@@ -1097,7 +1099,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
 | L1 | Close two windows in reverse order using Ctrl+Q, Alt+F4 and the physical close button. Verify independent IDs, final revisions, persisted close times and cleared markers on resume | R4, R7, R17 |
-| L2 | Test Ctrl+W, Close All, cancellation and failed final writes. Quit with one covered dirty file, one untitled draft and one excluded dirty file. Confirm only the excluded item is listed and Close without Saving preserves both covered versions across restart. Disable the plugin, save or discard natively and close. Verify no automatic restore, offer or crash notice. Re-enable in the same window and check the live state, flag reset, single handlers and unchanged file-browser preferences | R2, R4–R7, R15, R17, R23 |
+| L2 | Test Ctrl+W, Close All, cancellation and failed final writes. Quit with one covered dirty file, one untitled draft and one excluded dirty file. Confirm only the excluded item is listed and Close without Saving preserves both covered versions across restart. Repeat with a dirty 11 MiB file, choose Save and verify the window closes without a second quit request. During a slow check, choose Keep Window Open and confirm editing can continue. Disable the plugin, save or discard natively and close. Verify no automatic restore, offer or crash notice. Re-enable in the same window and check the live state, flag reset, single handlers and unchanged file-browser preferences. Repeat after renaming, deleting or claiming the stopped row. Verify the live drafts checkpoint and close successfully without undoing another window’s work | R2, R4–R7, R15, R17, R23 |
 | L3 | Log out of Cinnamon with unsaved files and scratchpads in several windows. Record inhibitor behavior. Cancel once, then proceed. Recover at least the last completed revisions with no normal-close marker | R2, R7, R17 |
 | L4 | Repeat with Cinnamon restart, including an idle window. Compare the stored and recovered revisions after reboot and document any warning | R5, R7, R17 |
 | L5 | Send SIGTERM while idle, editing and writing a checkpoint. Check exit time and last complete revisions. Repeat with forced kill. No partial commit or fabricated normal close | R7, R14, R17 |

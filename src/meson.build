@@ -20,6 +20,7 @@ sources = files(
     'source.vala',
     'mounts.vala',
     'coordinator.vala',
+    'lifecycle.vala',
 )
 
 libsessionsaver = library(

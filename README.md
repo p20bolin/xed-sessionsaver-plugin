@@ -8,7 +8,7 @@ Read the [user guide and test report](docs/recovery.md) and the [implementation 
 
 ## Build and test
 
-**Start version 2 in a fresh private folder.** The normal build includes the combined Group C and D changes. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files while the remaining [Phase 1 work](docs/keepUnsavedChgsPlan.md#9-phases-and-tasks) is under review.
+**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files while the remaining [Phase 1 work](docs/keepUnsavedChgsPlan.md#9-phases-and-tasks) is under review.
 
 Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. The bundled Xed bindings target the GTK 3 plugin API.
 
@@ -19,9 +19,10 @@ meson test -C build --print-errorlogs
 /usr/bin/python3 tests/gui.py
 /usr/bin/python3 tests/gui.py --layouts
 /usr/bin/python3 tests/gui.py --resume
+/usr/bin/python3 tests/gui.py --lifecycle
 ```
 
-The three GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts) and [resume and ownership](docs/recovery.md#opening-a-layout) with the same plugin. The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
+The GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts), [resume and ownership](docs/recovery.md#opening-a-layout) and [window close and shutdown](docs/recovery.md#what-closes-and-what-survives). The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. The lifecycle tests also use `python3-dbus` and `python3-gi` to simulate the Cinnamon session service. They never log out or reboot the host. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
 
 The Meson storage tests use simulated mount tables and can run with a tmpfs `/tmp`. The GUI suite checks real mount coverage and the recovery folder's privacy rules before launching Xed. Use a private checkout on a covered disk, such as a login-mounted home. A checkout under `/tmp` works when it shares the root filesystem and the checkout is inside a directory you own (mode `0700`). A separate tmpfs or a group-writable directory above the test folder can block GUI recovery. The check names the failing directory.
 

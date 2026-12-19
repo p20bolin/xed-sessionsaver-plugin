@@ -15,10 +15,12 @@ namespace SessionSaverPlugin {
     public class SessionSaverApp : Peas.ExtensionBase, Xed.AppActivatable {
         public Xed.App app { owned get; construct; }
         internal static Coordinator core;
+        private Lifecycle lifecycle;
         private ulong chooser_hook;
         private uint subscription;
         public void activate () {
             if (core == null) core = new Coordinator (app);
+            lifecycle = new Lifecycle (app);
             var bus = app.get_dbus_connection ();
             if (bus != null)
                 subscription = bus.signal_subscribe (null, OWNER_BUS, "Present", OWNER_PATH, null,
@@ -30,6 +32,7 @@ namespace SessionSaverPlugin {
                                                       guard_save_dialog);
         }
         public void deactivate () {
+            lifecycle.stop ();
             if (chooser_hook != 0)
                 Signal.remove_emission_hook (Signal.lookup ("parent-set", typeof (Gtk.Widget)), chooser_hook);
             chooser_hook = 0;
@@ -56,15 +59,16 @@ namespace SessionSaverPlugin {
         }
     }
 
-    // Kept on a live Xed window while the extension is disabled. A window
-    // that closes while paused releases the same lease on finalization.
+    // Keep the stopped metadata, without a lease or text payloads. A quick
+    // re-enable waits for the previous writer before reclaiming this set.
     internal class Parked : Object {
         public string wid;
         public string id;
         public string opened;
         public string current;
         public int64 generation;
-        public Lease? lease;
+        public Json.Object? stopped;
+        public bool pending;
     }
 
     public class SessionSaverWindow : Peas.ExtensionBase, Xed.WindowActivatable {
@@ -86,6 +90,8 @@ namespace SessionSaverPlugin {
         private bool named_pending;
         private bool closing;
         private bool closing_native;
+        private Cancellable? finalizing;
+        private Parked? paused_state;
         private bool startup;
         private weak Xed.Tab? first_tab;
         private Gtk.InfoBar? summary_bar;
@@ -143,12 +149,18 @@ namespace SessionSaverPlugin {
                 opened = parked.opened;
                 current_session_id = parked.current;
                 generation = parked.generation;
-                lease = parked.lease;
+                paused_state = parked;
             }
             startup = core.first && parked == null;
             core.first = false;
             window.set_data<SessionSaverWindow> ("sessionsaver-owner", this);
             var ui = window.get_ui_manager ();
+            // Xed's clipboard callback holds a window reference but borrows
+            // the EditPaste group from the UI manager, which dies earlier.
+            // Let even a delayed TARGETS reply find the group until finalize.
+            foreach (var group in ui.get_action_groups ())
+                if (group.get_action ("EditPaste") != null)
+                    window.set_data<Gtk.ActionGroup> ("recovery-paste-group", group);
             menu = new Gtk.ActionGroup ("SessionSaver");
             merge = ui.new_merge_id ();
             ui.insert_action_group (menu, -1);
@@ -196,12 +208,17 @@ namespace SessionSaverPlugin {
             if (key == "automatic" || key == "exclude" || key == "directory") {
                 publishing_layout?.cancel ();
                 accepting?.cancel ();
+                finalizing?.cancel ();
             }
             core.store.retention = prefs.get_int ("retain");
             if (key == "exclude" || key == "directory") {
                 foreach (var d in window.get_documents ()) tracked (d).probe.begin ();
             }
-            if (key == "automatic" || key == "idle-seconds" || key == "max-seconds") {
+            if (key == "automatic") {
+                cancel_timers ();
+                if (!prefs.get_boolean ("automatic")) pause_tracking ();
+                else reconcile.begin ();
+            } else if (key == "idle-seconds" || key == "max-seconds") {
                 cancel_timers ();
                 changed ();
             }
@@ -217,7 +234,8 @@ namespace SessionSaverPlugin {
                 }
                 if (core.problem != null) notice (window, "Recovery failed. " + core.problem);
                 else if (core.catalog.fallback) notice (window, "Damaged catalog. Using the previous generation.");
-                if (startup && automatic () && prefs.get_boolean ("resume") && untouched () && first_tab == window.get_active_tab ())
+                if (paused_state != null && automatic ()) reconcile.begin ();
+                else if (startup && automatic () && prefs.get_boolean ("resume") && untouched () && first_tab == window.get_active_tab ())
                     open_session.begin (null, false);
                 else changed ();
                 return false;
@@ -309,19 +327,15 @@ namespace SessionSaverPlugin {
         public void update_state () {}
         public void deactivate () {
             publishing_layout?.cancel ();
-            alive = false;
+            finalizing?.cancel ();
             accepting?.cancel ();
-            if (summary_bar != null) { summary_bar.destroy (); summary_bar = null; }
-            if (!closing && window.get_visible ()) {
-                var parked = new Parked ();
-                parked.id = auto_id;
-                parked.wid = wid;
-                parked.opened = opened;
-                parked.current = current_session_id;
-                parked.lease = lease;
-                parked.generation = generation;
-                window.set_data<Parked> ("recovery-paused", parked);
+            if (window.get_visible () && !window.in_destruction () && !closing_native) {
+                if (automatic () && (!closing || finalizing != null)) pause_tracking ();
+                if (paused_state == null) paused_state = park_identity ();
+                window.set_data<Parked> ("recovery-paused", paused_state);
             }
+            alive = false;
+            if (summary_bar != null) { summary_bar.destroy (); summary_bar = null; }
             cancel_timers ();
             if (removed_timer != 0) Source.remove (removed_timer);
             if (init_handler != 0) core.disconnect (init_handler);
@@ -343,7 +357,7 @@ namespace SessionSaverPlugin {
             window.get_ui_manager ().remove_action_group (menu);
             menu = null;
             window.steal_data<SessionSaverWindow> ("sessionsaver-owner");
-            lease = null;
+            if (paused_state == null || !paused_state.pending) lease = null;
         }
         private void cancel_timers () {
             if (idle_timer != 0) Source.remove (idle_timer);
@@ -352,6 +366,7 @@ namespace SessionSaverPlugin {
         }
         internal void changed () {
             // Only an unsolicited startup restore can be superseded by typing.
+            finalizing?.cancel ();
             if (accepting_launch) accepting?.cancel ();
             publishing_layout?.cancel ();
             revision++;
@@ -373,23 +388,26 @@ namespace SessionSaverPlugin {
                 return false;
             });
         }
-        private bool busy (bool own_save = false) {
-            if (!ready || !alive || core.moving || restoring || writing || (!own_save && named_pending) || loads != 0) return true;
+        private bool busy (bool own_save = false, Gee.List<Tracked>? saved = null) {
+            if (!ready || !alive || core.moving || restoring || writing || (paused_state != null && paused_state.pending) ||
+                (!own_save && named_pending) || loads != 0) return true;
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
                 var state = t.tab.get_state ();
-                if (t.probing || t.checking || t.pending_load ||
+                if ((t.probing && (saved == null || !saved.contains (t))) || t.checking || t.pending_load ||
                     (state != Xed.TabState.STATE_NORMAL && state != Xed.TabState.STATE_EXTERNALLY_MODIFIED_NOTIFICATION))
                     return true;
             }
             return false;
         }
-        private bool excluded_dirty () {
+        private Gee.ArrayList<Tracked> dirty_tabs (bool uncovered) {
+            var tabs = new Gee.ArrayList<Tracked> ();
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
-                if (d.get_modified () && (t.excluded || t.opted_out || t.over_limit ())) return true;
+                if (d.get_modified () && (!uncovered || t.excluded || t.opted_out || t.over_limit ()))
+                    tabs.add (t);
             }
-            return false;
+            return tabs;
         }
         private Json.Object working_record () {
             var s = session (wid);
@@ -417,18 +435,39 @@ namespace SessionSaverPlugin {
             }
             return snap;
         }
-        private async void persist () throws Error {
-            var snap = capture ();
+        // Keep the parked state until a successful claim. This also covers
+        // retries, an immediate quit and an immediate paired layout save.
+        private async void reclaim (Json.Object working) throws Error {
+            var p = paused_state;
+            if (p == null || p.pending) return;
+            var store = core.store;
+            Lease? held = null;
+            int64 expected = 0;
+            writing = true;
+            try {
+                yield core.run (() => {
+                    expected = store.reclaim (working, p.generation, p.stopped, out held);
+                });
+                if (!automatic () || paused_state != p || core.moving || core.store != store)
+                    throw new IOError.CANCELLED ("Recovery settings changed during reactivation.");
+                lease = held;
+                generation = expected;
+                auto_id = str (working, "session_id");
+                wid = str (working, "window_id");
+                custom_title = str (working, "name");
+                paused_state = null;
+            } finally { writing = false; }
+        }
+
+        private async void persist (Snapshot snap, Checkpoint mode = Checkpoint.PERIODIC,
+                                    Cancellable? guard = null) throws Error {
+            if (paused_state != null && !paused_state.pending) yield reclaim (snap.record);
             if (generation == 0 && docs (snap.record).get_length () == 0) return;
-            // GTK can collapse the active selection when disabling the window.
-            // Capture it first, then freeze edits before yielding to the worker.
-            if (closing) window.sensitive = false;
             writing = true;
             int64 expected = generation;
             var filters = core.exclusions ();
             var active = lease;
             var id = wid;
-            bool final_view = closing;
             Catalog updated = null;
             try {
                 yield core.run (() => {
@@ -451,9 +490,9 @@ namespace SessionSaverPlugin {
                             d.set_boolean_member ("detached", true);
                         } else location.remember (d);
                     }
-                    updated = store.commit (snap, expected, final_view);
+                    updated = store.checkpoint (snap, expected, mode, guard);
                 });
-                if (alive) lease = active;
+                if (alive || (paused_state != null && paused_state.pending)) lease = active;
                 var committed = updated.lookup (auto_id);
                 generation = committed == null ? 0 : num (committed, "generation");
                 core.publish (updated);
@@ -461,6 +500,107 @@ namespace SessionSaverPlugin {
                 alerted = false;
             } finally { writing = false; }
         }
+        private Parked park_identity () {
+            var p = new Parked ();
+            p.id = auto_id;
+            p.wid = wid;
+            p.opened = opened;
+            p.current = current_session_id;
+            p.generation = generation;
+            return p;
+        }
+
+        private void pause_tracking () {
+            if (!ready || core.incompatible || suspended || (paused_state != null && paused_state.pending)) return;
+            var p = park_identity ();
+            paused_state = p;
+            p.pending = true;
+            stop_tracking.begin (p);
+        }
+
+        private async void stop_tracking (Parked p) {
+            // Capture before libpeas detaches the document handlers. Keep
+            // the process running if the user immediately closes natively.
+            var app = window.application;
+            app.hold ();
+            try {
+                Snapshot? snap = null;
+                if (!restoring && loads == 0 && !core.moving) {
+                    bool safe = true;
+                    foreach (var d in window.get_documents ()) {
+                        var t = tracked (d);
+                        if (t.probing || t.pending_load || t.tab.get_state () != Xed.TabState.STATE_NORMAL)
+                            safe = false;
+                    }
+                    if (safe) snap = capture ();
+                }
+                while (writing) {
+                    Timeout.add (20, stop_tracking.callback);
+                    yield;
+                }
+                if (snap == null) throw new IOError.PENDING ("A document or recovery operation was still busy.");
+                snap.record.set_boolean_member ("tracking_stopped", true);
+                yield persist (snap, Checkpoint.VIEW);
+            } catch (Error e) {
+                // A failed draft write must not turn a native discard into
+                // a crash offer. Try to mark just the last good checkpoint.
+                if (generation != 0 && lease != null) {
+                    try {
+                        var id = auto_id;
+                        var expected = generation;
+                        Catalog result = null;
+                        yield core.run (() => { result = core.store.stop_previous (id, expected); });
+                        var row = result.lookup (id);
+                        if (row != null) generation = num (row, "generation");
+                        core.publish (result);
+                    } catch (Error ignored) { /* Even metadata could not be written. */ }
+                }
+                if (window.get_visible ())
+                    notice (window, "Could not checkpoint before stopping recovery. " + e.message +
+                            "\nThe last checkpoint may still be offered. Check Manage Sessions.");
+            } finally {
+                var last = core.catalog.lookup (p.id);
+                if (last != null && num (last, "generation") == generation) p.stopped = last;
+                lease = null;
+                p.generation = generation;
+                p.current = current_session_id;
+                p.pending = false;
+                app.release ();
+            }
+        }
+
+        private async void reconcile () {
+            var p = paused_state;
+            while (automatic () && p != null && p.pending) {
+                Timeout.add (20, reconcile.callback);
+                yield;
+            }
+            if (!automatic () || paused_state != p) return;
+            // Rebuild from the tabs that are still open. Native saves and
+            // discards made while tracking was off supersede the old text.
+            while (automatic () && !closing && busy ()) {
+                Timeout.add (50, reconcile.callback);
+                yield;
+            }
+            if (automatic () && !closing) yield checkpoint ();
+        }
+
+        internal async void end_session (Cancellable guard) {
+            // A previous timer may be in the worker. Re-read the live
+            // revision after it finishes, without creating a normal close.
+            while (automatic () && !closing && !guard.is_cancelled ()) {
+                if (busy ()) {
+                    Timeout.add (20, end_session.callback);
+                    yield;
+                    continue;
+                }
+                int64 before = revision;
+                try { yield persist (capture (), Checkpoint.VIEW, guard); }
+                catch (Error e) { return; } // Never block termination on a dialog.
+                if (revision == before) break;
+            }
+        }
+
         private async void checkpoint () {
             cancel_timers ();
             if (!automatic () || closing) return;
@@ -471,7 +611,7 @@ namespace SessionSaverPlugin {
                 return;
             }
             if (busy ()) { schedule_checkpoint (); return; }
-            try { yield persist (); }
+            try { yield persist (capture ()); }
             catch (Error e) {
                 core.problem = e.message;
                 if (alive && !alerted) { alerted = true; notice (window, "Checkpoint failed. " + e.message); }
@@ -570,6 +710,13 @@ namespace SessionSaverPlugin {
                     s.set_string_member ("active_document_id", str (entry.info, "document_id"));
             }
 
+            if (plan.automatic && paused_state != null) {
+                int64 before = revision;
+                yield reclaim (working.record);
+                if (revision != before || !automatic ())
+                    throw new IOError.BUSY ("The window changed. Review the layout again.");
+                s.set_string_member ("window_id", wid);
+            }
             var store = core.store;
             var held = lease;
             var id = wid;
@@ -592,8 +739,8 @@ namespace SessionSaverPlugin {
                             guard.set_error_if_cancelled ();
                         });
                 });
-                if (alive) {
-                    lease = held;
+                if (alive || (paused_state != null && paused_state.pending)) {
+                    if (plan.automatic) lease = held;
                     current_session_id = str (s, "session_id");
                     if (plan.automatic) generation = num (working.record, "generation");
                 }
@@ -683,6 +830,87 @@ namespace SessionSaverPlugin {
             window.close ();
             Idle.add (() => { closing_native = false; return false; });
         }
+        private void stay_open () {
+            finalizing = null;
+            closing = false;
+            if (!alive) return;
+            window.sensitive = true;
+            window.get_active_view ()?.grab_focus ();
+            changed ();
+        }
+
+        // Saving starts a new coverage probe, even when the path did not
+        // change. Only those probes can extend the normal close grace period.
+        private async bool wait_for_saved_checks (Gee.List<Tracked> saved) {
+            int64 deadline = get_monotonic_time () + 2500 * TimeSpan.MILLISECOND;
+            Gtk.MessageDialog? progress = null;
+            bool canceled = false;
+            try {
+                while (automatic () && !canceled && busy ()) {
+                    if (get_monotonic_time () >= deadline) {
+                        if (busy (false, saved)) {
+                            progress?.hide ();
+                            notice (window, "Files saved. Recovery is busy or a document needs attention. Try closing again when it is ready.");
+                            return false;
+                        }
+                        if (progress == null) {
+                            progress = new Gtk.MessageDialog (window, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+                                Gtk.MessageType.INFO, Gtk.ButtonsType.NONE, "Files saved. Checking recovery coverage before closing…");
+                            progress.title = "Checking Recovery";
+                            progress.add_button ("_Keep Window Open", Gtk.ResponseType.CANCEL);
+                            progress.response.connect (() => { canceled = true; });
+                            progress.show_all ();
+                        }
+                    }
+                    Timeout.add (50, wait_for_saved_checks.callback);
+                    yield;
+                }
+                return automatic () && !canceled;
+            } finally { progress?.destroy (); }
+        }
+
+        private async bool save_listed (Gee.ArrayList<Tracked> tabs) {
+            var active = window.get_active_tab ();
+            var originals = new Gee.ArrayList<Tracked> ();
+            var versions = new Gee.ArrayList<int> ();
+            foreach (var d in window.get_documents ()) {
+                var t = tracked (d);
+                originals.add (t);
+                versions.add (t.revision);
+            }
+            foreach (var t in tabs) {
+                if (!automatic () || t.owner != this || t.doc == null || !t.doc.get_modified () ||
+                    versions[originals.index_of (t)] != t.revision) return false;
+                window.set_active_tab (t.tab);
+                yield t.retry (true, true, null, true);
+                if (!alive || t.owner != this || t.doc == null || t.native_save_failed ||
+                    t.doc.get_modified () || t.tab.get_state () != Xed.TabState.STATE_NORMAL) return false;
+            }
+            if (active != null && active.get_parent () != null) window.set_active_tab (active);
+            if (!(yield wait_for_saved_checks (tabs))) return false;
+            int index = 0;
+            foreach (var d in window.get_documents ()) {
+                if (index >= originals.size || originals[index].doc != d ||
+                    originals[index].revision != versions[index]) return false;
+                index++;
+            }
+            return index == originals.size && dirty_tabs (true).is_empty;
+        }
+
+        private async void save_normally () {
+            // Never delegate a failed checkpoint to a blanket discard dialog.
+            foreach (var t in dirty_tabs (false)) {
+                if (!alive || t.owner != this || t.doc == null) return;
+                int answer = ask (window, "Save “" + t.doc.get_short_name_for_display () +
+                    "” to a file? The window will stay open.", {"_Save", "S_kip", "_Cancel"});
+                if (answer == 1) continue;
+                if (answer != 0 || !alive || t.owner != this) return;
+                window.set_active_tab (t.tab);
+                yield t.retry (true, true, null, true);
+                if (t.native_save_failed) return;
+            }
+        }
+
         private async void exit_window () {
             if (suspended || !prefs.get_boolean ("automatic") || core.incompatible) { native_close (); return; }
             cancel_timers ();
@@ -692,43 +920,72 @@ namespace SessionSaverPlugin {
                 yield;
             }
             if (!alive) return;
-            if (busy () || excluded_dirty ()) {
-                window.sensitive = true;
-                closing = false;
-                changed ();
-                if (busy ()) notice (window, "Recovery is busy or a document needs attention. Finish the operation before closing.");
-                else native_close ();
+            if (busy () || !automatic ()) {
+                stay_open ();
+                notice (window, "Recovery is busy or a document needs attention. Finish the operation before closing.");
                 return;
             }
-            int64 final_revision = revision;
             try {
-                yield persist ();
+                var uncovered = dirty_tabs (true);
+                var guard = new Cancellable ();
+                finalizing = guard;
+                // Capture before disabling the editor can collapse selections.
+                var snap = capture ();
+                window.sensitive = false;
+                yield persist (snap, uncovered.is_empty ? Checkpoint.CLOSE : Checkpoint.VIEW, guard);
                 if (!alive) return;
-                if (revision != final_revision || busy ()) throw new IOError.BUSY ("The window changed during the checkpoint.");
+                guard.set_error_if_cancelled ();
+                if (!uncovered.is_empty) {
+                    var labels = new Gee.ArrayList<string> ();
+                    foreach (var t in uncovered)
+                        labels.add (t.doc.get_short_name_for_display ());
+                    int choice = ask (window, "Save changes to these documents outside recovery?\n\n" +
+                        string.joinv ("\n", labels.to_array ()) +
+                        "\n\nClose without Saving discards only the changes listed here.",
+                        {"_Save", "Close _without Saving", "_Cancel"});
+                    if (!alive) return;
+                    if (choice != 0 && choice != 1) { stay_open (); return; }
+                    guard.set_error_if_cancelled ();
+                    if (choice == 0) {
+                        finalizing = null;
+                        window.sensitive = true;
+                        if (!(yield save_listed (uncovered))) { stay_open (); return; }
+                        guard = new Cancellable ();
+                        finalizing = guard;
+                        snap = capture ();
+                        window.sensitive = false;
+                        yield persist (snap, Checkpoint.CLOSE, guard);
+                    } else if (generation != 0) {
+                        var id = auto_id;
+                        var expected = generation;
+                        Catalog closed = null;
+                        yield core.run (() => { closed = core.store.finish_close (id, expected, guard); });
+                        var row = closed.lookup (id);
+                        generation = row == null ? 0 : num (row, "generation");
+                        core.publish (closed);
+                    }
+                }
+                if (!alive) return;
+                guard.set_error_if_cancelled ();
+                if (busy () || !automatic ()) throw new IOError.BUSY ("The window changed during the checkpoint.");
+                finalizing = null;
                 window.close_all_tabs ();
-                // Closing several tabs queues Xed clipboard callbacks for
-                // EditPaste. Dispatch pending X events before destroying
-                // their action group. A new open request can arrive meanwhile.
+                // Drain queued display events before destruction. A new open
+                // request can arrive in the meantime.
                 window.get_display ().sync ();
                 Idle.add (() => {
                     if (!alive) return false;
                     if (window.get_documents () == null) window.destroy ();
-                    else {
-                        closing = false;
-                        window.sensitive = true;
-                        changed ();
-                    }
+                    else stay_open ();
                     return false;
                 }, Priority.LOW);
             } catch (Error e) {
                 if (!alive) return;
-                window.sensitive = true;
-                closing = false;
-                changed ();
+                stay_open ();
                 int choice = ask (window, "Could not preserve this window.\n" + e.message,
                                   {"Retry", "Save Normally", "Cancel"});
                 if (choice == 0) quit_requested ();
-                else if (choice == 1) native_close ();
+                else if (choice == 1) yield save_normally ();
             }
         }
 
@@ -850,6 +1107,7 @@ namespace SessionSaverPlugin {
                                Json.Object? working, Lease? held) {
             var s = plan.snapshot.record;
             if (working != null) {
+                paused_state = null;
                 lease = held;
                 wid = str (working, "window_id");
                 auto_id = str (working, "session_id");
@@ -876,7 +1134,8 @@ namespace SessionSaverPlugin {
         }
 
         internal async void open_session (Json.Object? selected, bool append, bool separate = false) {
-            if (restoring || closing || suspended || writing || core.moving || core.incompatible) return;
+            if (restoring || closing || suspended || writing || core.moving || core.incompatible ||
+                (paused_state != null && paused_state.pending)) return;
             bool launch = selected == null;
             var starter = !append && untouched () ? window.get_active_tab () : null;
             var store = core.store;

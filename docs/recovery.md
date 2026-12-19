@@ -2,7 +2,7 @@
 
 This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
 
-**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. Mixed-window shutdown, tracking changes and desktop logout are still under review.
+**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. Test desktop logout and restart in a disposable login before relying on them.
 
 ## Named layouts
 
@@ -44,7 +44,7 @@ The `--layouts` cases exercise immediate process termination, cancellation, nati
 
 The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
 
-With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate shutdown assertion reproduced in the shared-file scenario on 3.4.3. A debugger trace identified Xed’s asynchronous `EditPaste` lookup after its action group was destroyed. The plugin now lets pending display events run between closing tabs and destroying the window. Keep checking `view_state` and `fallback` in Group E. Unexpected diagnostics still fail the suite.
+With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate shutdown assertion reproduced in the shared-file scenario on 3.4.3. A debugger trace identified Xed’s asynchronous `EditPaste` lookup after its action group was destroyed. The `late_clipboard` test deliberately withholds clipboard replies until after the second window closes. It reproduced the GTK assertion on the Group D build even after pending display events had drained. The window now retains the action group until the last reference is released. The delayed replies, `shared`, `view_state` and `fallback` passed with the fix. Unexpected diagnostics still fail the suite.
 
 ## First run
 
@@ -73,9 +73,23 @@ Opening an explicit file, starting Xed with options, receiving standard input, c
 | Ctrl+S | Check the source and save explicitly. Detached drafts may require a decision first. |
 | Ctrl+Shift+S | Xed opens Save As. A successful save establishes a new source. |
 | Crash or power interruption | Resume the last completed checkpoint. Later keystrokes can be lost. |
-| Disabled recovery or modified excluded tabs | Xed handles normal close prompts for the window. |
+| Uncovered edits during window close | Checkpoint covered work first. Prompt only about dirty tabs outside recovery. |
+| Recovery disabled | Xed handles ordinary close prompts. |
+| Logout, restart or SIGTERM | Attempt a final checkpoint without recording a normal close. If interrupted, only the last completed checkpoint is available. |
 
-If saving recovery data fails, the window stays open. **Retry** attempts another checkpoint. **Save Normally** delegates closing to Xed. **Cancel** leaves the documents open. If Xed is busy loading, saving or displaying a file error, finish that operation before trying again.
+If a window has both covered and uncovered edits, read the list before deciding. **Save** runs the native save for each listed tab and rechecks coverage, including any new location chosen through Save As. If those checks take longer than 2.5 seconds, Xed shows **Checking Recovery**. Let the checks finish to close automatically, or choose **Keep Window Open** to continue editing. Files already saved stay on disk. **Close without Saving** discards only the listed edits. Covered files and scratchpads remain recoverable. **Cancel** or a failed save leaves the window open. Use **Close All** only when you intend to save or discard the tabs themselves.
+
+If saving recovery data fails, **Retry** attempts another checkpoint. **Save Normally** offers to save dirty tabs individually and leaves the window open. Skip a tab to keep its edits in memory. **Cancel** leaves the documents open. Resolve any outstanding file errors before trying to quit again.
+
+Turning off automatic recovery or disabling the plugin checkpoints covered work, marks the row **Tracking stopped** and releases the lease. A stopped row stays available in **Manage Sessions…** and is skipped at startup and when opening a name. Native saves or discards while tracking is off can make that checkpoint stale. Re-enabling checkpoints the live tabs. If you renamed the stopped row, it keeps the new name. If you deleted it, the next checkpoint creates a new row for those tabs. If another window claimed or independently edited the set, the live tabs get a separate recovery identity so both versions survive. To inspect an older stopped row after closing that window, enable recovery and open the row directly. If stopping fails, check the last recorded version and its status before relying on it.
+
+#### Desktop shutdown
+
+The plugin leaves Xed’s logout inhibitor in place. Cinnamon may warn that there are unsaved documents. Cancel to keep editing or save uncovered work before proceeding. On a compatible session bus the plugin requests a checkpoint on the session query and again when the session ends. Its response budgets are 650 ms and 1.5 seconds respectively. SIGTERM allows up to 1.8 seconds on the main loop before delivery resumes. A stalled main loop, disk failure, forced kill or power cut can lose edits since the most recent completed checkpoint.
+
+The isolated `--lifecycle` tests use Xvfb and Metacity. They click the title-bar close button, exercise mixed windows and tracking changes, deny writes and deliver real SIGTERM to disposable Xed processes. The `large_save` case saves an 11 MiB file on quit and verifies that the covered file’s edits survive without a second quit request. A private session service observed two “There are unsaved documents” inhibitors and no release on cancellation. Both windows stayed modified and retained their leases. The simulated end request preserved edits made after cancellation. These tests do not exercise Cinnamon’s actual confirmation dialog or reboot a computer.
+
+For desktop acceptance, use a disposable Cinnamon login with an isolated version 2 folder. Edit a local file and a scratchpad in separate windows. Note each checkpoint and add a distinct final character. Cancel logout once and confirm the tabs remain editable. Continue logout, then compare the restored texts, source files and unset `closed_at` fields before closing a window normally. Repeat for restart with one window idle. Record the warning, whether logout proceeded and the last recovered character in each window.
 
 Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
 
