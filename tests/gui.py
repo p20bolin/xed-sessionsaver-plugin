@@ -1687,12 +1687,21 @@ def live_mount():
         keys('Escape', 'Control_L+Shift_L+s')
         wait_for(lambda: len(windows()) == 2, 'save a detached tab elsewhere')
         keys('Control_L+a', 'c', 'o', 'p', 'y', 'Return')
-        wait_for(lambda: Path('copy').exists(), 'copy saved')
+        # Save As creates the file before it writes the text. Quitting then
+        # can correctly trigger the busy warning on a slow filesystem.
+        copy = Path('copy')
+        copy_uri = copy.resolve().as_uri()
+
+        def copy_checkpointed():
+            doc = latest()['documents'][0]
+            return doc.get('source_uri') == copy_uri and not doc.get('detached') and not doc['modified']
+
+        wait_for(copy_checkpointed, 'clean Save As checkpoint for copy', timeout=15)
         quit_app(app)
-        assert Path('copy').read_text().rstrip() == 'basez'
+        assert copy.read_text().rstrip() == 'basez'
         assert other.read_text() == 'unrelated\n' and (original / 'live.txt').read_text() == 'base\n'
         saved = latest()['documents'][0]
-        assert not saved.get('detached') and saved['source_uri'] == Path('copy').resolve().as_uri()
+        assert not saved.get('detached') and saved['source_uri'] == copy_uri and not saved['modified']
     print('live_mount passed', flush=True)
 
 
