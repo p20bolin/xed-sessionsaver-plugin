@@ -139,6 +139,7 @@ Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsave
 
 - Readable files with a verified editing base start checked. **Conflict · Use disk version** replaces the working text with the current disk version, even for a detached conflict. Clear the check to keep your edits.
 - An unavailable, unreadable, missing or unverified source has a disabled checkbox. The draft and its original location stay together.
+- Files and scratchpads outside recovery by your choice show **Excluded from recovery**. They stay open and cannot be checked. When no row is eligible, Xed explains why in a message instead of opening the checklist.
 - Untitled drafts start unchecked. Checking **Discard draft** closes that tab and removes the draft from automatic recovery. A scratchpad previously saved in a named layout stays there.
 
 The button counts the files and drafts selected. **Cancel** keeps everything. Xed loads each selected file before dropping its working version. If loading fails, the file changes during review or another edit arrives, Xed keeps the working version and identifies the problem. Review that tab again. Successful reloads keep their tab positions and establish new editing bases. Recovery checkpoints the resulting window when automatic recovery is enabled. This command never writes the source files or updates a named layout.
@@ -176,6 +177,10 @@ Recovery includes ordinary local files on the root filesystem, home (including l
 ## Privacy and maintenance
 
 **Recovery data is plaintext.** Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
+
+Turning recovery off for one tab immediately starts removing that tab’s automatic record, including its base and previous draft, from both catalogs. You can keep editing. Save the tab normally before closing it, or turn recovery back on to resume checkpoints. Other windows, separately saved layouts and other copies of the same file keep their records. Only objects no longer needed by either catalog are removed.
+
+If cleanup fails, the tab stays excluded and Xed warns that earlier data may remain. Check the storage permissions and available space. Use **Clean Unused Objects** for unreferenced data. For a file that is still listed, review the directory exclusion options below. Previous stores, backups and exported files are separate copies.
 
 ### Document size
 

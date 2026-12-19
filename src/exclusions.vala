@@ -43,7 +43,6 @@ namespace SessionSaverPlugin {
             foreach (var id in ids) {
                 var s = c.lookup (id);
                 var keep = new Json.Array ();
-                bool active_removed = false;
                 for (uint i = 0; i < docs (s).get_length (); i++) {
                     var d = docs (s).get_object_element (i);
                     string uri = str (d, "source_uri");
@@ -59,7 +58,6 @@ namespace SessionSaverPlugin {
                     count_version (d, safe);
                     if (d.has_member ("previous_draft"))
                         count_version (d.get_object_member ("previous_draft"), safe);
-                    if (str (s, "active_document_id") == str (d, "document_id")) active_removed = true;
                 }
                 if (keep.get_length () == docs (s).get_length ()) continue;
                 sessions.add (id);
@@ -77,19 +75,7 @@ namespace SessionSaverPlugin {
                 changed = true;
                 // Keep a live automatic reservation even when its last draft
                 // is removed. Its next checkpoint must advance from this edit.
-                if (keep.get_length () == 0 && (named (s) || !local)) {
-                    c.drop (id);
-                    continue;
-                }
-                s.set_array_member ("documents", keep);
-                foreach (var key in new string[] {"preview", "preview_name", "preview_uri"})
-                    s.remove_member (key);
-                if (active_removed) {
-                    if (keep.get_length () > 0)
-                        s.set_string_member ("active_document_id", str (keep.get_object_element (0), "document_id"));
-                    else s.set_null_member ("active_document_id");
-                }
-                c.put (s, num (s, "generation"), false);
+                c.retain_documents (s, keep, local);
             }
             if (changed) c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             return changed;

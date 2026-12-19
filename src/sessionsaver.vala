@@ -91,6 +91,7 @@ namespace SessionSaverPlugin {
         private bool restoring;
         private bool checkpoint_deferred;
         private bool writing;
+        private bool forgetting_tab;
         private bool named_pending;
         private bool closing;
         private bool closing_native;
@@ -343,11 +344,54 @@ namespace SessionSaverPlugin {
         }
         private void toggle () {
             if (window.get_active_document () == null) return;
+            if (forgetting_tab || closing || reverting || core.moving || (paused_state != null && paused_state.pending)) {
+                notice (window, "Recovery is busy. Retry the tab toggle when the current operation finishes.");
+                return;
+            }
             var t = tracked (window.get_active_document ());
             accepting?.cancel ();
             t.opted_out = !t.opted_out;
-            t.probe.begin ();
             changed ();
+            if (t.opted_out && ready && !core.incompatible)
+                forget_tab.begin (str (t.meta, "document_id"));
+            t.probe.begin ();
+        }
+
+        private async void forget_tab (string doc_id) {
+            var app = window.application;
+            app.hold ();
+            forgetting_tab = true;
+            string? incomplete = null;
+            try {
+                // A capture already in the FIFO must finish before we take
+                // the generation and lease. New captures skip the tab.
+                while (writing || core.moving) {
+                    Timeout.add (20, forget_tab.callback);
+                    yield;
+                }
+                var store = core.store;
+                var id = auto_id;
+                var owner = wid;
+                var held = lease;
+                var expected = generation;
+                Catalog cleaned = null;
+                yield core.run (() => {
+                    cleaned = store.forget_tab (id, owner, doc_id, expected, held, out incomplete);
+                });
+                var row = cleaned.lookup (id);
+                generation = row == null ? 0 : num (row, "generation");
+                if (paused_state != null && !paused_state.pending) {
+                    paused_state.generation = generation;
+                    paused_state.stopped = row;
+                }
+                core.publish (cleaned);
+            } catch (Error e) { incomplete = e.message; }
+            finally {
+                forgetting_tab = false;
+                app.release ();
+            }
+            if (incomplete != null && alive)
+                notice (window, "This tab is excluded, but earlier recovery data may remain.\n" + incomplete);
         }
         public void update_state () {}
         public void deactivate () {
@@ -418,7 +462,8 @@ namespace SessionSaverPlugin {
             });
         }
         private bool busy (bool own_save = false, Gee.List<Tracked>? saved = null) {
-            if (!ready || !alive || core.moving || restoring || reverting || writing || (paused_state != null && paused_state.pending) ||
+            if (!ready || !alive || core.moving || restoring || reverting || writing || forgetting_tab ||
+                (paused_state != null && paused_state.pending) ||
                 (!own_save && named_pending) || loads != 0) return true;
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
@@ -558,12 +603,13 @@ namespace SessionSaverPlugin {
                     bool safe = true;
                     foreach (var d in window.get_documents ()) {
                         var t = tracked (d);
+                        if (t.opted_out) continue;
                         if (t.probing || t.pending_load || t.tab.get_state () != Xed.TabState.STATE_NORMAL)
                             safe = false;
                     }
                     if (safe) snap = capture ();
                 }
-                while (writing) {
+                while (writing || forgetting_tab) {
                     Timeout.add (20, stop_tracking.callback);
                     yield;
                 }
@@ -1411,12 +1457,12 @@ namespace SessionSaverPlugin {
                 // this request once, using the normal restore cancellation
                 // and timer rules, rather than silently losing the action.
                 int64 deadline = get_monotonic_time () + 2500 * TimeSpan.MILLISECOND;
-                while (writing && alive && !guard.is_cancelled () && get_monotonic_time () < deadline) {
+                while ((writing || forgetting_tab) && alive && !guard.is_cancelled () && get_monotonic_time () < deadline) {
                     Timeout.add (25, open_session.callback);
                     yield;
                 }
                 if (!alive || closing || guard.is_cancelled ()) return;
-                if (writing || core.moving || store != core.store || named_pending)
+                if (writing || forgetting_tab || core.moving || store != core.store || named_pending)
                     throw new IOError.BUSY ("A checkpoint or update is still running. Retry from Manage Sessions.");
                 Json.Object? target = selected;
                 if (!append) {

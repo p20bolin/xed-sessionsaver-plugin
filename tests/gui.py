@@ -1893,6 +1893,39 @@ def privacy_move():
     print('privacy_move passed', flush=True)
 
 
+def privacy_opt_out():
+    # Toggle while an automatic capture is already queued. It must finish
+    # before either generation can be cleaned. The named copy is independent.
+    fresh_store('private-scratchpad')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('a', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('p', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'saved scratchpad')
+    layout_id = catalog()['named_save_history'][0]['session_id']
+    layout = catalog()['sessions'][layout_id]
+    sid = latest()['session_id']
+    writer = store / 'locks/writer'
+    with writer.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys('b')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'automatic capture waiting at writer lock')
+        keys('Alt_L+t', 'End', 'Return')
+    previous = store / 'catalog.previous.json'
+    wait_for(lambda: not catalog()['sessions'][sid]['documents'] and
+             not json.loads(previous.read_text())['sessions'][sid]['documents'] and
+             len(list((store / 'objects').iterdir())) == 1, 'scratchpad opt-out after queued capture')
+    assert catalog()['sessions'][layout_id] == layout and payload(layout['documents'][0]) == 'a'
+    keys('Control_L+Alt_L+r')
+    wait_for_dialog('', 2)
+    keys('Return', 'Alt_L+t', 'End', 'Return')
+    quit_app(app)
+    assert payload(catalog()['sessions'][sid]['documents'][0]) == 'ab'
+    print('privacy_opt_out passed', flush=True)
+
+
 def privacy_live():
     fresh_store('privacy-live')
     settings([], 'exclude', SCHEMA)
@@ -2064,6 +2097,55 @@ def privacy_aside():
 def show_revert(shortcut='Control_L+Alt_L+r'):
     keys(shortcut)
     wait_for_dialog('Revert Unsaved Files', 2)
+
+
+def revert_excluded():
+    for kind in ('rule', 'tab'):
+        fresh_store('revert-excluded-' + kind)
+        folder = Path('private-' + kind).resolve()
+        folder.mkdir()
+        hidden = folder / 'hidden.txt'
+        ordinary = Path('ordinary.txt').resolve()
+        hidden.write_text('private-base\n')
+        ordinary.write_text('ordinary\n')
+        settings([str(folder)] if kind == 'rule' else [], 'exclude', SCHEMA)
+        settings(1, 'idle-seconds', SCHEMA)
+        app = start(str(hidden), str(ordinary))
+        keys('End', 'x', 'Control_L+Alt_L+Page_Down', 'End', 'y', 'Control_L+Alt_L+Page_Up')
+        wait_for(lambda: catalog()['sessions'] and latest()['documents'][-1].get('draft_object'),
+                 'covered edits checkpointed')
+        if kind == 'tab':
+            keys('End', 'z')
+            wait_for(lambda: 'previous_draft' in latest()['documents'][0], 'two private versions')
+            assert payload(latest()['documents'][0]) == 'private-basexz'
+            settings(120, 'idle-seconds', SCHEMA)
+            keys('Alt_L+t', 'End', 'Return')  # Tools → Toggle Recovery for This Tab
+        # No further edits or timer checkpoint should be necessary.
+        catalogs = [store / name for name in ('catalog.json', 'catalog.previous.json')]
+        wait_for(lambda: all(hidden.name not in f.read_text() for f in catalogs) and
+                 len(list((store / 'objects').iterdir())) == 2, 'private tab and its objects removed')
+        assert {p.read_text() for p in (store / 'objects').iterdir()} == {'ordinary', 'ordinaryy'}
+        assert [d['source_uri'] for d in latest()['documents']] == [ordinary.as_uri()]
+        show_revert()
+        shot('excluded-mixed-' + kind)
+        keys('Home', 'space', 'Alt_L+r')  # The first row stays disabled.
+        wait_for(lambda: not latest()['documents'][0]['modified'], 'ordinary file reverted')
+        wait_for_focused_xed(1, lambda title: hidden.name in title and title.startswith('*'), 'excluded edits kept')
+        keys('Control_L+Alt_L+r')
+        wait_for_dialog('', 2)  # Explanation, never an all-disabled checklist.
+        shot('excluded-only-' + kind)
+        keys('Return')
+        wait_for(lambda: len(windows()) == 1, 'explanation closed')
+        assert hidden.read_text() == 'private-base\n' and ordinary.read_text() == 'ordinary\n'
+        if kind == 'tab':
+            keys('Alt_L+t', 'End', 'Return')
+            quit_app(app)
+            assert payload(latest()['documents'][0]) == 'private-basexz'
+        else:
+            app.kill()
+            app.wait(timeout=5)
+    settings([], 'exclude', SCHEMA)
+    print('revert_excluded passed', flush=True)
 
 
 def revert_mixed():
@@ -3513,11 +3595,11 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--privacy']:
-            scenarios = ['privacy_live', 'privacy_aside', 'privacy_lease', 'privacy_limit',
+            scenarios = ['privacy_live', 'privacy_opt_out', 'privacy_aside', 'privacy_lease', 'privacy_limit',
                          'privacy_lower_limit', 'privacy_move']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
-            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',
+            scenarios = ['revert_mixed', 'revert_excluded', 'revert_choice', 'revert_changed', 'revert_bom',
                          'revert_lines', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:

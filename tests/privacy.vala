@@ -110,6 +110,61 @@ private void transfer_checks (string path) throws Error {
     assert (owner.owns (path + "/locks/" + wid));
 }
 
+private void forget_one_tab (string path) throws Error {
+    var store = new PrivacyStore (path);
+    var wid = uuid ();
+    var owner = store.claim (wid);
+    var first = make_snapshot (wid, "", "private");
+    var id = str (first.record, "session_id");
+    var d = docs (first.record).get_object_element (0);
+    var tab = str (d, "document_id");
+    var uri = str (d, "source_uri");
+    // The same path can appear twice after Append, and the layout has
+    // its own reference to the very same document ID.
+    var sibling = document (uri, "other copy");
+    sibling.set_boolean_member ("modified", true);
+    first.add (sibling, "original", "shared");
+    first.record.set_string_member ("active_document_id", tab);
+    first.record.set_string_member ("preview_name", "private");
+    var layout = new Snapshot (session (wid, "Layout"));
+    var lid = str (layout.record, "session_id");
+    var reference = document (uri, "test");
+    reference.set_string_member ("document_id", tab);
+    layout.add (reference, null, null);
+    var saved = store.commit_layout (layout, 0, first, 0, owner, () => {});
+    var expected = num (saved.lookup (id), "generation");
+    string object_path = path + "/objects/" + str (d, "draft_object");
+    var other = make_snapshot (uuid (), "", "shared", null, tab);
+    store.commit (other, 0); // Force the private version into both catalogs.
+    string? warning;
+    bool rejected = false;
+    try { store.forget_tab (id, wid, tab, expected, null, out warning); }
+    catch (IOError.BUSY e) { rejected = true; }
+    assert (rejected);
+    rejected = false;
+    try { store.forget_tab (id, wid, tab, expected + 1, owner, out warning); }
+    catch (IOError.BUSY e) { rejected = true; }
+    assert (rejected && regular (object_path));
+
+    store.interrupt = path + "/catalog.json";
+    var partial = store.forget_tab (id, wid, tab, expected, owner, out warning);
+    assert (warning != null && regular (object_path) && docs (partial.lookup (id)).get_length () == 2);
+    store.interrupt = null;
+    var cleaned = store.forget_tab (id, wid, tab, expected, owner, out warning);
+    var row = cleaned.lookup (id);
+    assert (warning == null && !regular (object_path) && !row.has_member ("preview_name"));
+    assert (docs (row).get_length () == 1 && str (row, "active_document_id") == str (sibling, "document_id"));
+    assert (store.payload (docs (row).get_object_element (0), "draft") == "shared");
+    assert (store.payload (docs (row).get_object_element (0), "base") == "original");
+    assert (encode (cleaned.lookup (lid)) == encode (saved.lookup (lid)) && cleaned.events.get_length () == 1);
+    assert (docs (cleaned.lookup (str (other.record, "session_id"))).get_length () == 1);
+    assert (!read_text (path + "/catalog.previous.json").contains (str (d, "draft_object")));
+    rejected = false;
+    try { store.commit (make_snapshot (wid, "", "private", id, tab), expected); }
+    catch (IOError.BUSY e) { rejected = true; }
+    assert (rejected);
+}
+
 private void remove_records (string path) throws Error {
     var store = new PrivacyStore (path);
     var mine = new Gee.ArrayList<Lease> ();
@@ -213,6 +268,7 @@ internal void privacy_tests (string path, Mounts mounts) throws Error {
     private_modes (path + "-modes");
     limit_boundaries (path + "-limit", mounts);
     transfer_checks (path + "-move");
+    forget_one_tab (path + "-tab");
     remove_records (path + "-cleanup");
     queued_policy (path + "-policy");
 }

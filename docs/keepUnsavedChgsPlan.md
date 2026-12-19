@@ -896,6 +896,7 @@ Phase 1 requires the association data and latest-save display. The expanded hist
 | Modified file with readable original | Checked | Reload from disk, establish a new base and keep the tab open |
 | Conflicting file with readable original | Checked | Apply **Use Disk Version** even when detached. Keep the tab open |
 | Missing, unavailable, unverified or unreadable original | Disabled | Preserve the draft and association |
+| File or scratchpad excluded by directory or per-tab choice | Disabled, labelled **Excluded from recovery** | Keep the live edits. If every row is disabled, explain the reasons without opening the checklist |
 | Untitled draft | Unchecked, labelled **Discard draft** | Close the tab and remove only its automatic draft |
 
 Update the confirmation button as checks change, for example **Revert 3 Files** or **Revert 3 Files and Discard 1 Draft**. Disable it when nothing is selected. Cancel has no effect. Recheck the source and working revision before discarding. If a file can no longer be loaded, retain its working version and identify the failure. Checkpoint the resulting window without altering any named session.
@@ -903,6 +904,8 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 ### 7.9 Preferences and privacy
 
 **R12, R14, R26 · Finding 7 recommendations.** Provide controls for automatic recovery and resume, position restoration, idle and maximum intervals, clean-set retention, recovery folder, excluded directories, per-tab exclusion, manager grouping/filtering/sorting and storage usage and cleanup.
+
+**Per-tab opt-out ([#18](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/18)).** Skip the tab in new captures and remove its automatic recovery record from both catalogs without waiting for another edit. Match by window, automatic session and document ID. Preserve the open buffer, named layouts, independent copies and objects still referenced by either generation. Wait for an in-flight checkpoint and check the lease and generation before removal. Report incomplete cleanup. Directory exclusions retain the separate choices in §7.9.1.
 
 - **Sensitive references.** Recovery Preferences and the user guide should both say “Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.” Repeat this line in the save dialog only under §7.3.1. Exclusions apply to both named layouts and automatic recovery. Match both local and remote prefixes on path boundaries. Apply exclusions to future writes. Offer a separate choice for existing records (§7.9.1).
 - **Document size.** Start with a configurable 10 MiB limit per text document (§10.7). Check source size before a full read and buffer size as it grows, before making additional full snapshots. Show **Over size limit — edits not recovered** in the tab. Keep only the named reference for a sourced file. An oversized untitled draft has no reference to keep. Warn the user and include it in §7.5.1’s uncovered-tab confirmation. Never silently evict a previous valid checkpoint or claim that newer text is covered. Re-evaluate after shrinking or Save As.
@@ -1107,6 +1110,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M5 | Disable Open and Append for This window. Verify its scratchpads stay single and appending an independent layout still copies its drafts. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
+| M7 · Exclusions | Revert a covered file alongside a tab excluded by directory or per-tab choice. Check that only the covered edit is lost. Repeat with only excluded edits and verify the explanation | R2, R12, R25 |
 
 ### 10.5 Lifecycle, waiting windows and privacy
 
@@ -1132,6 +1136,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | P5 | Exclude a directory with a named reference, a pending draft and a fallback, including an alias. Test Keep, Cancel, declining draft disposal and confirmed removal. For unique test content, verify no matching path, filename or text survives in either catalog or the object store after removal. Preserve open edits, unrelated sessions and shared objects. Repeat with a lease held by another process and an interrupted cleanup, then retry | R12, R14, R15, R26, NFR4 |
 | P5 · Set-aside original | Choose **Keep Them** when excluding a directory, then partially resume an unnamed window that skips an edited file there. Verify cleanup finds the set-aside original. Confirm removal and check both catalogs and the object store for any remaining draft, path or filename for that file. Open the original directly and retrieve its other tabs | R4, R14, R15, R26, NFR4 |
 | P5 · Open dirty tab | Checkpoint an edit and keep the tab open while excluding its directory and confirming removal. Verify the stored draft is gone. Edit again and trigger a checkpoint with a covered tab. Verify neither version of the excluded draft appears in storage and the buffer still contains all edits and is marked modified. Close the tab, cancel the ordinary save prompt, then close the window and verify the prompt again | R2, R7, R12, R15, R17, R26, NFR4 |
+| P5 · Per-tab opt-out | Opt out after two checkpoints and during a queued write. Check both generations and unreferenced objects without another edit. Keep a separately saved scratchpad, a second copy of the same file and other windows intact. Re-enable and recover the latest live text | R2, R12, R14, R15, NFR4 |
 
 ### 10.6 Agreed directions from the December 17 review
 

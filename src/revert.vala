@@ -30,11 +30,13 @@ namespace SessionSaverPlugin {
             // Two appended versions may have the same pathname.
             label = "Tab %d · ".printf (number) + (flag (info, "appended_copy") ? "Appended copy · " : "") + label;
             scratch = uri == "" && str (info, "origin") == "untitled" && t.doc.get_location () == null;
-            if (scratch) {
+            if (t.opted_out || t.excluded) {
+                action = "Excluded from recovery";
+            } else if (scratch) {
                 enabled = true;
                 action = "Discard draft";
             } else {
-                verified = uri != "" && !t.opted_out && !t.excluded && info.has_member ("uncertain") &&
+                verified = uri != "" && info.has_member ("uncertain") &&
                     !flag (info, "uncertain") && t.original != null && str (info, "source_sha256") != "";
             }
         }
@@ -43,7 +45,7 @@ namespace SessionSaverPlugin {
             if (!verified) return;
             var disk = new Disk (info, filters, mounts, limit);
             if (!disk.allowed || disk.status != "available") {
-                action = "Source " + disk.status;
+                action = disk.allowed ? "Source " + disk.status : "Excluded from recovery";
                 return;
             }
             hash = disk.raw_hash;
@@ -71,13 +73,13 @@ namespace SessionSaverPlugin {
 
         public bool current (SessionSaverWindow owner) {
             if (tab.owner != owner || tab.doc == null || tab.meta != token || tab.revision != revision ||
-                tab.checking || tab.pending_load || tab.probing || !tab.has_draft ()) return false;
+                tab.checking || tab.pending_load || tab.probing || tab.excluded || tab.opted_out ||
+                !tab.has_draft ()) return false;
             var state = tab.tab.get_state ();
             if (state != Xed.TabState.STATE_NORMAL && state != Xed.TabState.STATE_EXTERNALLY_MODIFIED_NOTIFICATION)
                 return false;
             var location = tab.doc.get_location ();
-            return scratch ? location == null : !tab.excluded && !tab.opted_out &&
-                str (token, "source_uri") == str (info, "source_uri") &&
+            return scratch ? location == null : str (token, "source_uri") == str (info, "source_uri") &&
                 (location == null || location.get_uri () == str (info, "source_uri"));
         }
     }
@@ -99,6 +101,16 @@ namespace SessionSaverPlugin {
     }
 
     internal bool confirm_revert (Gtk.Window parent, Gee.List<RevertItem> rows) {
+        var reasons = new Gee.TreeSet<string> ();
+        foreach (var row in rows) {
+            if (row.enabled) { reasons.clear (); break; }
+            reasons.add (row.action);
+        }
+        if (!reasons.is_empty) {
+            notice (parent, "None of the unsaved changes can be reverted here.\n\n" +
+                    string.joinv ("\n", reasons.to_array ()));
+            return false;
+        }
         var dialog = new Gtk.Dialog.with_buttons ("Revert Unsaved Files", parent,
             Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, "_Cancel", Gtk.ResponseType.CANCEL);
         var confirm = (Gtk.Button) dialog.add_button ("_Revert", Gtk.ResponseType.ACCEPT);
