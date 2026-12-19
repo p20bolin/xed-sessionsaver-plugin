@@ -65,6 +65,12 @@ namespace SessionSaverPlugin {
         }
         return n;
     }
+    internal int64 last_use (Json.Object s) {
+        return int64.max (num (s, "saved_at"), num (s, "closed_at"));
+    }
+    internal string tab_count (uint n) {
+        return n == 1 ? "1 tab" : "%u tabs".printf (n);
+    }
     internal string title (Json.Object s) {
         if (str (s, "name") != "") return str (s, "name");
         var a = docs (s);
@@ -98,6 +104,28 @@ namespace SessionSaverPlugin {
                     return e;
             }
             return null;
+        }
+        // A named layout owns a copy of each saved scratchpad. Reopening
+        // creates new document IDs, so consume one matching hash per tab.
+        // Keep GTK's modified flag and the actual drafts intact.
+        public int pending_count (Json.Object s) {
+            var layout = lookup (str (s, "current_session_id"));
+            if (layout == null || !named (layout) || num (root, "version") != 2) return count (s);
+            var saved = new Gee.HashMultiSet<string> ();
+            for (uint i = 0; i < docs (layout).get_length (); i++) {
+                var d = docs (layout).get_object_element (i);
+                string hash = str (d, "draft_sha256");
+                if (str (d, "origin") == "untitled" && hash != "" && str (d, "draft_object") != "")
+                    saved.add (hash);
+            }
+            int pending = 0;
+            for (uint i = 0; i < docs (s).get_length (); i++) {
+                var d = docs (s).get_object_element (i);
+                if (!flag (d, "modified")) continue;
+                if (str (d, "source_uri") != "" || str (d, "origin") != "untitled" ||
+                    !saved.remove (str (d, "draft_sha256"))) pending++;
+            }
+            return pending;
         }
         public bool associated (string wid, Json.Object s) {
             return str (s, "window_id") == wid || latest (wid, str (s, "session_id")) != null;

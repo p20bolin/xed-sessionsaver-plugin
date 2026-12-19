@@ -2,13 +2,13 @@
 
 This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
 
-**Test Group C only in the isolated GUI harness.** The normal build and the version 1 instructions below retain the trial behavior. Earlier version 1 builds can discard history during cleanup or omit it during a move. Leave the installed plugin and recovery folder unchanged until Groups C and D ship together.
+**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. Mixed-window shutdown, tracking changes and desktop logout are still under review.
 
-## Group C named layout trial
+## Named layouts
 
-The [additional test build](../README.md#build-and-test) exercises the version 2 writer. Use a fresh folder. If Xed encounters a version 1 trial, cancel or select a different empty private directory. Both catalogs and all existing drafts stay in the original folder. There is no automatic conversion.
+The [normal build](../README.md#build-and-test) now saves version 2 layouts. If Xed encounters a version 1 trial, cancel or select a different empty private directory. Both catalogs and all existing drafts stay in the original folder. There is no automatic conversion.
 
-**Save Session As…** keeps ordered file locations, the active tab, view positions for covered files and eligible untitled drafts. A file with a missing original still counts as a file. Its edits and editing base belong to the window’s automatic recovery set. Group D will add routing from a name to that pending work. During the Group C trial inspect the automatic set directly.
+**Save Session As…** keeps ordered file locations, the active tab, view positions for covered files and eligible untitled drafts. A file with a missing original still counts as a file. Its edits and editing base belong to the window’s automatic recovery set. A named layout alone cannot back up edits to an existing file.
 
 | Choice | Effect |
 |---|---|
@@ -18,29 +18,49 @@ The [additional test build](../README.md#build-and-test) exercises the version 2
 
 **Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** USB drives, network shares, vaults and files over the trial’s 10 MiB limit can leave a location in a name. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. Earlier snapshots can still contain it. Existing-record cleanup and configurable size limits are scheduled for Group I.
 
-The staged writer records reference-only tabs. Group D will reopen them from named layouts and show unavailable files inline. A reference alone does not put a layout in **Unresolved / Error**. During this trial a clean file over the size limit is absent from automatic resume, even on a covered disk.
+Xed opens accessible references from their original locations. Inaccessible ones get read-only placeholders with **Retry** and **Locate Original…**. A reference alone does not put a layout in **Unresolved / Error**. Reopen the name to see these tabs again. Automatic resume currently skips files over the size limit, even clean ones on a covered disk.
 
 **Update Named Session…** asks before replacing the current layout. A window can open one name and save under another. The current name changes on open or successful save. The last named save is historical. Deleting the current name preserves its working drafts and makes the next update offer Save Session As. If a name is already taken, Save Session As lets you edit it and retry. To choose a replacement explicitly, select it in the manager and use **Update…**. To save a layout from an automatic set, open it first.
 
-The Group C GUI cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
+## Opening a layout
+
+In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelated work stays open. If you type while Xed prepares an explicit **Open**, the requested session opens in a separate window. Typing during automatic startup recovery cancels that restore.
+
+1. If a window is already working on that name, Xed switches to it. The current window takes priority when several match. Otherwise choose an owner. If the desktop blocks activation, look for the matching window ID beside **In use** in the manager. The live window keeps its lease.
+2. If the name has pending edits, Xed offers the newest eligible working set, including its time and counts. **Resume Unsaved Work** continues that window, including newer scratchpad text. **Open Saved Version** opens the layout with current disk files and its saved scratchpads. It marks only the offered set **Set aside**. **Cancel** leaves the offered recovery set and ownership untouched. If a checkpoint for the original window comes due during the offer, Xed runs it when the operation finishes, even after Cancel or when the project opens in another window.
+3. With no pending work, Xed opens the saved layout directly. Different names can share files. They don't acquire each other’s recovery sets.
+
+Xed counts pending changes against the current layout. An unchanged scratchpad still appears modified in the editor because it has no filename on disk. Its saved copy already holds the same text, so opening the name skips the offer. New or edited scratchpads and modified files still trigger it. Each saved copy covers one tab, even if several tabs have identical text.
+
+If exclusions or damage prevent a complete resume, Xed saves the recoverable tabs in a new working set linked to the same layout. The original stays in **Automatic** as **Set aside**. Reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
+
+To retrieve work you set aside, open that automatic row directly with recovery enabled. This restores its window identity and makes it eligible for automatic resume again. Other pending sets remain available separately. The dismissible window bar summarizes recovered edits, drafts and skipped or unavailable tabs. Source warnings stay in their tabs.
+
+## Isolated tests
+
+The [test commands](../README.md#build-and-test) run against the same plugin in fresh profiles. The `--resume` suite covers unchanged and edited scratchpads, unchanged closes, opening the manager while a large background file loads, saved and pending versions, partial recovery after exclusions or damage, typing during Open, shared files, owner activation, a separate lease holder that cannot be focused, reference-only tabs, source return and explicit launch requests. The reference checks use a separate local mount and an unavailable remote URI. The live mount check redirects a symlink to a different filesystem and verifies that editing and Save As leave both sources untouched. Real network providers, vaults and cross-desktop focus policies still need manual testing.
+
+The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 
 The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
 
-With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate intermittent GTK action-group assertion during shutdown still fails the suite. It occurred in both `view_state` and `fallback` and needs investigation in Group E.
+With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate shutdown assertion reproduced in the shared-file scenario on 3.4.3. A debugger trace identified Xed’s asynchronous `EditPaste` lookup after its action group was destroyed. The plugin now lets pending display events run between closing tabs and destroying the window. Keep checking `view_state` and `fallback` in Group E. Unexpected diagnostics still fail the suite.
 
-## Version 1 trial first run
+## First run
 
 Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
 
-The plugin keeps the original GSettings session lists intact. It imports eligible local URIs once per new store, including missing local files. The original Restore Tabs schema must be installed for its URI list to be visible. Empty entries are ignored. Legacy entries contain no unsaved text. Remote and excluded entries remain in the old settings.
+The plugin keeps the original GSettings session lists intact. It imports eligible local URIs once per new store, including missing local files. The original Restore Tabs schema must be installed for its URI list to be visible. Empty entries are ignored. Legacy entries contain no unsaved text. Imported named layouts can include sanitized, reference-only locations. Excluded entries remain only in the old settings.
 
 ### Try recovery
 
 1. Type a distinctive line in a new unsaved document. Open a disposable text file, change it and leave it unsaved.
-2. Choose **Tools → Save Session As…** and enter a name. Add another line after saving the snapshot.
+2. Choose **Tools → Save Session As…** and enter a name. Add another line after saving the layout.
 3. Quit with Ctrl+Q. Check the original file using another viewer. It should be unchanged.
-4. Launch Xed without a filename. The latest working text should return. Use **Tools → Manage Sessions…** to compare the named snapshot with the automatic one.
+4. Launch Xed without a filename. The latest working text should return. Use **Tools → Manage Sessions…** to compare the layout with the automatic working set.
 5. Try a second window. Quit each separately. Reopen either recovery set from the manager.
+
+A plain start resumes the eligible window with the most recent checkpoint or normal close, whichever came later. An unchanged close leaves the checkpoint timestamp alone. Opening a name still ranks pending work by checkpoint time.
 
 Opening an explicit file, starting Xed with options, receiving standard input, creating another window or pressing Ctrl+N bypasses blank-launch recovery. A plain launch checks the initial process arguments and the untouched startup tab. It leaves a startup tab alone if it changes during the check.
 
@@ -59,21 +79,21 @@ If saving recovery data fails, the window stays open. **Retry** attempts another
 
 Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
 
-## Named snapshots and automatic recovery
+## Managing layouts and automatic recovery
 
-**Save Session As…** (Ctrl+Alt+S) creates a named snapshot. **Update Named Session…** offers the latest surviving save from this window. The manager's **Update…** button targets the selected named session. Replacements require explicit confirmation. Each successful save appends a sequenced event. Opening or renaming a session and automatic checkpoints leave that order unchanged. Deleting a name removes its associations and reveals the previous surviving save.
+**Save Session As…** (Ctrl+Alt+S) creates a named layout. **Update Named Session…** targets the current name. The manager's **Update…** button targets the selected named session. Replacements require explicit confirmation. Each successful save appends a sequenced event. Opening or renaming a session and automatic checkpoints leave that order unchanged. Deleting a name removes its associations and reveals the previous surviving save.
 
-**Manage Sessions…** (Ctrl+Alt+M) shows the last named save, automatic status and the snapshot a window was opened from. A session can be named, associated with this window and unresolved at once. Each appears once in the grouped list, in priority order of unresolved, current window, named, automatic. The filters match all applicable records. Click a heading to sort by type, timestamp, name or tab count. Click again to reverse. Disable grouping for a global sort.
+**Manage Sessions…** (Ctrl+Alt+M) shows the current name, last named save, automatic status and the layout a window was opened from. A session can be named, associated with this window and unresolved at once. Each appears once in the grouped list, in priority order of unresolved, current window, named, automatic. The filters match all applicable records. Click a heading to sort by type, timestamp, name or tab count. Click again to reverse. Disable grouping for a global sort.
 
-**Open** protects existing work by using a new window when needed. **Append** opens an independent copy in the current window. A live window holds a lease on its automatic session. Use **Preserve As…** to keep a named copy and **Delete** to remove a closed set or named session. The default limit of 20 closed clean windows excludes named snapshots and unresolved or modified recovery sets.
+**Open** protects existing work by using a new window when needed. **Append** opens an independent copy in the current window. A live window holds a lease on its automatic session. To keep a named layout, resume a set and use **Save Session As…**. **Delete** removes a closed set or named session. The default limit of 20 closed clean windows includes windows whose scratchpads already match their layout. It excludes named layouts, pending changes, unresolved work, live windows and sets marked **Set aside** or **Tracking stopped**.
 
-Named snapshots keep full text for unsaved work. Clean file entries reopen the current disk version. A named session is therefore unsuitable as a backup of a whole project.
+When windows share a file, Xed may show its usual **Edit Anyway** bar. A save in one window can trigger Xed’s disk-change warning in the other. Saving competing edits there runs the conflict check. Opening either window does not start a series of conflict dialogs.
 
 If an automatic checkpoint starts while you enter or confirm a session name, Xed waits briefly for it to finish. If recovery remains busy, a message tells you the session was not saved. Retry when the window is ready.
 
 ### Recovering an earlier draft
 
-Each automatic session keeps the preceding distinct draft for each modified tab, together with its own editing base, encoding and source identity. Named sessions keep this fallback for untitled tabs. The trial's existing named snapshots of sourced files retain their current behavior until Groups C and D change the format.
+Each automatic session keeps the preceding distinct draft for each modified tab, together with its own editing base, encoding and source identity. Named sessions keep this fallback for untitled tabs.
 
 A successful save, **File → Revert** or reload from disk starts a new draft history. Even if you type immediately, the next successful checkpoint retires the old edits from active recovery. A checkpoint that records a clean file or a discarded tab also retires its automatic history.
 
@@ -81,9 +101,9 @@ If the newest draft or base fails verification, Xed names the affected tab and s
 
 ## Missing files and independent edits
 
-A detached draft retains its original URI and editing base. The tab names the problem and the warning bar provides **Retry**, **Locate Original…**, **Save As…** and **Details**. Monitoring the parent directory, focus changes and saving can detect a returning source. A matching original can be reattached with edits pending. A file that already contains the draft can reopen clean. Confirm reassociation when identity is uncertain. When the expected volume is present and the file alone is missing, **Recreate Original…** asks for confirmation and uses exclusive creation. If the volume is absent or has changed, the tab shows **Source unavailable**. The plugin keeps the base and draft. Reconnect the expected volume and choose **Retry**, or use **Save As…** on a different volume. A missing clean file has no cached text and is represented by a placeholder.
+A detached draft retains its original URI and editing base. The tab names the problem and the warning bar provides **Retry**, **Locate Original…**, **Save As…** and **Details**. Monitoring the parent directory, focus changes and saving can detect a returning source. A matching original can be reattached with edits pending. When a file has a recovered draft, Xed marks it clean only if the text it actually loads matches that draft. If the file changes or disappears during loading, recovery keeps the draft and its editing base. Confirm reassociation when identity is uncertain. When the expected volume is present and the file alone is missing, **Recreate Original…** asks for confirmation and uses exclusive creation. If the volume is absent or has changed, the tab shows **Source unavailable**. The plugin keeps the base and draft. Reconnect the expected volume and choose **Retry**, or use **Save As…** on a different volume. If the volume disappears while you have the file open, the loaded text stays editable and **Save As…** can copy it elsewhere. Editing starts a draft against the loaded text. If the file is still unavailable on a later launch and no draft was saved, only a read-only placeholder can be shown.
 
-When a source has changed independently, **Decide Later** is the default. **Use Disk Version** requires confirmation to discard the working draft. **Recover My Changes** keeps the draft editable. To deliberately replace conflicting text, use Ctrl+S, choose **Recover My Changes** and confirm replacement. A fresh comparison and conditional write protect against a further disk edit. Ordinary Save As uses Xed’s filename and overwrite prompts.
+When a source has changed independently, its editable draft shows **Conflict**. Choose **Resolve…** or press Ctrl+S to compare versions. **Decide Later** is the default. **Use Disk Version** requires confirmation to discard the working draft. **Recover My Changes** keeps the draft editable. To deliberately replace conflicting text, use Ctrl+S, choose **Recover My Changes** and confirm replacement. A fresh comparison and conditional write protect against a further disk edit. Ordinary Save As uses Xed’s filename and overwrite prompts.
 
 **Prepare Merge…** writes private UTF-8 text files ending in `.base`, `.recovered` and `.current` in a separate `merge-<uuid>` folder and opens the default file manager. The dialog reports when the original editing base is unavailable, such as activation after editing has already begun. Compare and merge externally. Remove the exported folder manually after finishing. The files contain editor text, which may omit an implicit final newline.
 
@@ -96,7 +116,6 @@ Recovery includes ordinary local files on the root filesystem, home (including l
 - USB and removable media, network filesystems, remote URIs, vaults, other FUSE mounts, `noauto` and `_netdev` entries stay outside content recovery. Additional mounts defined only by systemd units are outside this stage. Explicitly save edits to uncovered tabs before quitting.
 - A mapped volume such as LVM or dm-crypt stays outside recovery if any backing disk is USB or removable, or if the plugin cannot inspect the backing devices. If `/etc/fstab` is missing or unreadable, only the usual system and home locations qualify. Xed can still save ordinary files on other mounted disks.
 - A writable folder left behind by a missing `nofail` mount cannot stand in for the volume. The plugin checks the mount root, relative path and filesystem UUID where available. On a stacked home it can use the backing volume’s UUID. Without a stable identifier, compare the source carefully when reconnecting. File contents still determine conflicts.
-- Group A adds optional fields to version 1 records without converting the store. Older records can lack identity information until the next verified capture. Keep a backup of the recovery folder before testing.
 
 ## Privacy and maintenance
 

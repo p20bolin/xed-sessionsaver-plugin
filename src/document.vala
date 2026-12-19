@@ -27,7 +27,9 @@ namespace SessionSaverPlugin {
         public bool pending_load;
         public bool paused;
         public bool checking;
-        public bool dirty_placeholder;
+        private bool passive_check;
+        public bool placeholder;
+        public bool reattaching;
         private bool stopped_autosave;
         private Gtk.InfoBar? bar;
         private FileMonitor? monitor;
@@ -98,7 +100,7 @@ namespace SessionSaverPlugin {
         private void edited () {
             revision++;
             cached = null;
-            dirty_placeholder = false;
+            placeholder = false;
             modified ();
         }
         public string text () {
@@ -109,7 +111,6 @@ namespace SessionSaverPlugin {
             return cached;
         }
         public bool over_limit () {
-            if (owner.core.store.version != 2) return false;
             int chars = doc.get_char_count ();
             return num (meta, "source_size") > LAYOUT_LIMIT || chars > LAYOUT_LIMIT ||
                 (chars > LAYOUT_LIMIT / 4 && text ().length > LAYOUT_LIMIT);
@@ -135,6 +136,7 @@ namespace SessionSaverPlugin {
             stop_watch ();
             remove_bar ();
             recovered = false;
+            placeholder = false;
             if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
             var previous = expected ?? meta;
             meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
@@ -167,7 +169,7 @@ namespace SessionSaverPlugin {
                 excluded = !disk.allowed;
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
-                if (disk.mount.blocked && disk.allowed) indicate ("unavailable");
+                if (disk.mount.blocked && disk.allowed) mount_lost (initial);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (!detached) {
                     remove_bar ();
@@ -177,11 +179,16 @@ namespace SessionSaverPlugin {
             } catch (Error e) { excluded = true; }
             finally { if (meta == initial) probing = false; }
         }
+        public bool has_draft () {
+            if (placeholder) return false;
+            // A live detached buffer can still hold its unmodified base.
+            // Keep recovered drafts even if GTK resets the modified flag.
+            if (detached && recovered) return true;
+            return doc.get_modified () && (original == null || original != text ());
+        }
         public void capture (Snapshot snap) {
             var d = duplicate (meta);
-            bool dirty = doc.get_modified () && !dirty_placeholder;
-            if (detached && !dirty_placeholder) dirty = true;
-            if (dirty && original != null && !detached && original == text ()) dirty = false;
+            bool dirty = has_draft ();
             d.set_boolean_member ("modified", dirty);
             if (!detached) d.remove_member ("detached");
             if (str (d, "origin") == "untitled") d.set_string_member ("display_name", doc.get_short_name_for_display ());
@@ -205,6 +212,9 @@ namespace SessionSaverPlugin {
             tab.get_view ().scroll_to_mark (doc.get_insert (), 0, false, 0, 0);
         }
         public void apply (Json.Object d, string? draft, string? base_text, string state) {
+            // Supersede any probe started for the native load. Its result
+            // belongs to the previous metadata and will be ignored.
+            probing = false;
             meta = duplicate (d);
             recovered = draft != null;
             if (recovered) inhibit_autosave ();
@@ -217,11 +227,12 @@ namespace SessionSaverPlugin {
                 doc.end_not_undoable_action ();
                 doc.set_modified (true);
             }
-            if (state != "none" && state != "available") {
-                dirty_placeholder = draft == null;
-                if (dirty_placeholder) {
-                    doc.set_modified (true);
+            if (state != "none") {
+                placeholder = draft == null;
+                if (placeholder) {
+                    doc.set_modified (false);
                     tab.get_view ().editable = false;
+                    excluded = flag (d, "reference_only");
                 }
                 indicate (state);
             } else {
@@ -246,9 +257,7 @@ namespace SessionSaverPlugin {
                     doc.set_modified (true);
                 } else {
                     // A second writer won the race between inspection and Xed's load.
-                    var other = owner.blank ();
-                    other.apply (d, draft, base_text, "conflict");
-                    other.retry.begin (false, true);
+                    apply (d, draft, base_text, "conflict");
                 }
             }
             position (d);
@@ -258,10 +267,12 @@ namespace SessionSaverPlugin {
             if (monitor != null) { monitor.cancel (); monitor = null; }
         }
         private void watch () {
-            if (monitor != null || owner == null) return;
+            if (monitor != null || owner == null || !str (meta, "source_uri").has_prefix ("file:///")) return;
             var f = File.new_for_uri (str (meta, "source_uri"));
             try {
-                monitor = f.get_parent ().monitor_directory (FileMonitorFlags.WATCH_MOVES);
+                var parent = f.get_parent ();
+                if (parent == null) return;
+                monitor = parent.monitor_directory (FileMonitorFlags.WATCH_MOVES);
                 monitor.changed.connect ((file, other, event) => {
                     if (!file.equal (f) && (other == null || !other.equal (f))) return;
                     if (retry_id != 0) Source.remove (retry_id);
@@ -286,16 +297,18 @@ namespace SessionSaverPlugin {
                 var layout = box.get_parent () as Gtk.Box;
                 if (layout != null) layout.orientation = Gtk.Orientation.VERTICAL;
                 label.xalign = 0;
-                bar.add_button ("Retry", 1);
+                string status = str (meta, "source_status");
+                bar.add_button (status == "conflict" ? "_Resolve…" :
+                    (status == "available" ? "_Reattach…" : "_Retry"), 1);
                 bar.add_button ("Locate Original…", 2);
-                bar.add_button ("Save As…", 3).sensitive = !dirty_placeholder;
+                bar.add_button ("Save As…", 3).sensitive = !placeholder;
                 bar.add_button ("Details", 4);
                 bar.response.connect ((id) => {
                     if (owner == null) return;
                     owner.window.set_active_tab (tab);
                     if (id == 1) retry.begin (false, true);
                     if (id == 2) locate ();
-                    if (id == 3 && !dirty_placeholder) owner.action ("FileSaveAs").activate ();
+                    if (id == 3 && !placeholder) owner.action ("FileSaveAs").activate ();
                     if (id == 4) notice (owner.window, message + "\nOriginal location retained.\n" +
                         (original == null ? "No base snapshot." : "The editing base is preserved."));
                 });
@@ -328,15 +341,19 @@ namespace SessionSaverPlugin {
             chooser.destroy ();
         }
         public bool needs_mount_check () {
-            if (owner == null || checking || probing || pending_load || excluded || opted_out) return false;
+            if (owner == null || checking || probing || pending_load || reattaching || opted_out) return false;
             if (detached) {
-                retry.begin ();
+                if (str (meta, "source_uri").has_prefix ("file:///")) retry.begin ();
                 return false;
             }
+            if (excluded) return false;
             return str (meta, "source_mount") != "";
         }
         public void mount_lost (Json.Object expected) {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
+            // A loaded document still has its text. Only apply() creates
+            // read-only placeholders for entries restored without a buffer.
+            if (!doc.get_modified () && original == null) original = text ();
             indicate ("unavailable");
         }
         private async void save_native (bool wait) {
@@ -354,8 +371,19 @@ namespace SessionSaverPlugin {
         }
         public async void retry (bool save = false, bool prompt = false, string? locate_uri = null,
                                  bool wait = false) {
-            if (owner == null || checking) return;
+            // An in-flight focus/monitor check must not swallow Ctrl+S.
+            // Recheck against the live text after that worker has returned.
+            while (owner != null && passive_check && (save || prompt)) {
+                Timeout.add (25, retry.callback);
+                yield;
+            }
+            if (owner == null || checking || reattaching) return;
             if (wait) native_save_failed = false;
+            if (placeholder && flag (meta, "reference_only")) {
+                yield retry_reference (locate_uri, prompt || save);
+                return;
+            }
+            if (placeholder && (excluded || opted_out)) return;
             if (str (meta, "source_uri") == "" || excluded || opted_out) {
                 if (save) {
                     // Exclusion stops recovery. It does not make a missing
@@ -378,6 +406,7 @@ namespace SessionSaverPlugin {
                 return;
             }
             checking = true;
+            passive_check = !prompt && !save;
             var initial = meta;
             var d = duplicate (meta);
             Json.Object? previous_location = null;
@@ -390,7 +419,7 @@ namespace SessionSaverPlugin {
             }
             var filters = owner.core.exclusions ();
             var before = revision;
-            string? draft = dirty_placeholder ? null : text ();
+            string? draft = placeholder || (detached && !save && !has_draft ()) ? null : text ();
             Disk disk = null;
             try {
                 yield owner.core.run (() => {
@@ -410,7 +439,11 @@ namespace SessionSaverPlugin {
                 string previous = str (meta, "source_status");
                 string status = state == "conflict" ? "conflict" : disk.status;
                 if (locate_uri == null && (status != previous || !detached)) indicate (status);
-                if (!prompt && !save && previous == status) return;
+                if (!prompt && !save) {
+                    if (detached && (state == "clean" || (state == "available" && draft == null)))
+                        owner.reattach (this, d, null, disk.text);
+                    return;
+                }
                 var parent = owner.window;
                 string path = File.new_for_uri (str (d, "source_uri")).get_parse_name ();
                 if (disk.status != "available") {
@@ -448,10 +481,28 @@ namespace SessionSaverPlugin {
                         yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
                         AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
                     }
-                } else if (confirm (parent, (disk.identity_changed ? "File identity has changed.\n" : "") +
+                } else if ((locate_uri == null && state != "modified") ||
+                    confirm (parent, (disk.identity_changed ? "File identity has changed.\n" : "") +
                     "Reattach " + path + (state == "modified" ? " with unsaved changes?" : " as a clean file?")))
                     owner.reattach (this, d, state == "modified" ? draft : null, disk.text);
-            } catch (Error e) { if (owner != null) notice (owner.window, e.message); }
+            } catch (Error e) { if (owner != null && (prompt || save)) notice (owner.window, e.message); }
+            finally { passive_check = false; checking = false; }
+        }
+        private async void retry_reference (string? location, bool prompt) {
+            checking = true;
+            var initial = meta;
+            string uri = location ?? str (initial, "source_uri");
+            var filters = owner.core.exclusions ();
+            string state = "unavailable";
+            try {
+                yield owner.core.run (() => { state = reference_status (uri, filters, new Mounts ()); });
+                if (owner == null || initial != meta) return;
+                if (state == "available") {
+                    var d = duplicate (meta);
+                    d.set_string_member ("source_uri", uri);
+                    owner.reattach (this, d, null, null);
+                } else if (prompt) notice (owner.window, "Cannot open the reference. Check the location and exclusions.");
+            } catch (Error e) { if (owner != null && prompt) notice (owner.window, e.message); }
             finally { checking = false; }
         }
         private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {

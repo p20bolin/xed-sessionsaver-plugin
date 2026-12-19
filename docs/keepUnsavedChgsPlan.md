@@ -1,6 +1,6 @@
 # Keep Unsaved Changes — Session Management and Recovery for Xed
 
-**Status — Maintainer review complete, 2026-12-17.** The [trial baseline, f9bbd7b](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1) is installed and has had an initial multi-window trial. The design below describes the intended changes. The [guide and test report](recovery.md) describe the baseline. Use disposable files until the data-loss and shared-window cases in §9 pass review and testing.
+**Status — Maintainer review complete, 2026-12-17.** The [trial baseline, f9bbd7b](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1) is installed and has had an initial multi-window trial. The design below describes the intended changes. The [guide and test report](recovery.md) cover the current development build. Use disposable files until the data-loss and shared-window cases in §9 pass review and testing.
 
 **Target** — Linux Mint Cinnamon and Xed 3.4.3. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
 
@@ -8,6 +8,7 @@
 
 - The [PR #2 review](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/2) settled the [design decisions](#106-agreed-directions-from-the-december-17-review) and [trial defaults](#107-maintainer-decisions-and-trial-defaults). The maintainer approved [cleanup after a new exclusion](#791-adding-an-exclusion-after-saving) and deferred conversion of [trial stores](#7101-existing-trial-stores).
 - The [proposed PR sequence](#proposed-pull-request-sequence) maps all eight findings to separate follow-up pull requests and acceptance tests. No finding is fixed by the baseline PR. Finding 6 corrects the documented lock order to match the implementation.
+- [Group C](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/7) staged the version 2 writer. Group D activates it with [resume and owner routing](recovery.md#opening-a-layout). Start with a fresh recovery folder and preserve trial stores.
 - The [protected and offline recovery plan](protectedRecoveryPlan.md) carries the Phase 2 design. Its implementation waits for Phase 1 acceptance in daily use.
 
 ## Table of Contents
@@ -236,7 +237,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#group-c-named-layout-trial).
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#isolated-tests).
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 
@@ -617,7 +618,7 @@ The session manager displays the same status. For a conflict the tab offers **Re
 
 Xed 3.4.3 shows a window before it finishes opening documents. A plain launch requires **no command-line arguments beyond the executable** and **stdin that is neither a pipe nor a regular file**. When detection is uncertain, preserve the launch request. Defer resume until initial opening settles. Recheck that the first window still contains only the very same untouched startup tab. Never close the next arbitrary untitled tab.
 
-When resume is enabled, choose the newest eligible nonempty automatic set. Skip set-aside sets, stopped tracking records and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
+When resume is enabled, choose the newest eligible nonempty automatic set by the later of `saved_at` and `closed_at`, breaking ties by session UUID. This includes a recently resumed window closed without changes. Named offers and the reference checkpoint for §7.5.3 still use `saved_at`. Skip set-aside sets, stopped tracking records and live leases. Explicit launches keep requested files, stdin, `--wait` and new-document behavior. §7.5.3 governs the one possible notice independently of whether a set was automatically opened.
 
 Ctrl+Q invokes `FileQuit`. The close button and Alt+F4 reach `window_delete_event()`, which in Xed 3.4.3 checks busy states and calls the same `_xed_cmd_file_quit()`. Cover both entry points and guard against duplicate commits.
 
@@ -675,7 +676,13 @@ Native saves and discards while the plugin is disabled can make the recorded tex
 
 If another process owns the set, request activation using the desktop’s supported interfaces. If focus cannot move, identify the owning window in the manager and leave its lease intact. Recheck ownership before claiming a set. All other matching records remain available in the manager.
 
-**Resume Unsaved Work** claims the existing set and its window ID, clears the flags in §7.5.1 and restores the working versions, including newer untitled text. **Open Saved Version** retains the matched set and marks it set aside. Exclude it from automatic resume and subsequent offers until the user explicitly resumes its row. Give the saved layout its own working set. **Cancel** leaves ownership and stored state untouched. Opening an automatic row resumes it directly. Opening Project does not search for work belonging to Project2.
+**Resume Unsaved Work** claims the existing set and its window ID, clears the flags in §7.5.1 and restores the working versions, including newer untitled text. **Open Saved Version** retains the matched set and marks it set aside. Exclude it from automatic resume and subsequent offers until the user explicitly resumes its row. Give the saved layout its own working set. **Cancel** leaves the offered set and ownership untouched. An unrelated checkpoint due in the invoking window runs after the dialog and restore finish, including on Cancel. Opening an automatic row resumes it directly. Opening Project does not search for work belonging to Project2.
+
+**Partial resume.** When exclusions or damage require a copy of an automatic set associated with a named layout, publish the verified tabs under a fresh window ID. Carry over `current_session_id` and `opened_from` without recording a named save. Mark the original set aside in the same transaction and retain all its data for direct access. Leave the original unchanged on cancellation, failed publication or an empty result. Append keeps the destination’s associations.
+
+Typing in the invoking window supersedes automatic startup restore. During an explicit Open, keep the edits and open the requested session in another window. A change to exclusions or the recovery store cancels the pending request.
+
+**What counts as pending work.** Every modified sourced file counts. Compare untitled drafts with the current named layout by content hash, matching each saved copy at most once. A draft with no matching copy counts as pending. A matching scratchpad still opens as modified in Xed. It needs no resume offer or waiting notification by itself. A closed set with no pending or unresolved work is subject to clean retention unless set aside or tracking stopped.
 
 **Then resolve each document.** The named-session offer is a single response to an explicit open. Do not show per-file plugin popups on open or resume. Validate storage and source identity before treating a file as available.
 
@@ -696,6 +703,8 @@ If another process owns the set, request activation using the desktop’s suppor
 | Any sourced entry | Expected mount present, stable identifier unavailable | Apply D9 and compare contents. Preserve any uncertain editing base for explicit review. Lack of a UUID alone does not imply a mismatch |
 | Any draft | Damaged object | Attempt that document’s previous distinct draft, report damage and preserve healthy siblings |
 | File open in another window | Any content | Apply the same comparisons. Open normally with its own draft where applicable. Leave Xed’s existing cross-window bar and Edit Anyway choice to Xed |
+
+If a verified mount disappears under a live tab, keep the loaded text editable and allow Save As elsewhere. Leave a clean tab clean until edited, then keep its loaded base with the draft. Reserve read-only placeholders for entries restored without text.
 
 A second window is not a conflict. Apply §7.8.4 when appending to a window that already has edits. If two projects independently edit one file, the first ordinary save succeeds against the base. On focus the other attached tab gets Xed’s normal disk-change bar. If still dirty, its save rechecks the source and shows one conflict dialog if required. Suspend automatic source writes for unresolved drafts.
 
@@ -1064,9 +1073,9 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | N3 | With recovery off, save dirty files and a named layout without enabling recovery. Verify untitled drafts, no automatic write and a disabled Save Session Only with an offer to enable recovery while sourced edits remain. With recovery on, choose Save Session Only after warnings naming excluded and oversize files. Check that edits stay open, excluded paths are omitted, oversize references survive and all covered edits and drafts commit atomically | R3, R12, R22, R26 |
 | N4 | Save A, B, A, then checkpoint, rename A and delete it. Events retain their order across equal timestamps. B becomes the last surviving save. Deletion preserves automatic work. Check concurrent windows and stale named updates | R4, R14, R20 |
 | N5 | Import URI-only sessions twice, ignoring empty entries. Select a version 1 store with and without optional A and B fields. Verify that both catalogs and all objects stay unchanged. Cancel or choose a fresh destination. Check version 2 activation at D, rejection by the old reader and no C-only rollout | R3, R13, R14, R24 |
-| N6 | Save Project with edit B, then save later text C to disk normally. Reopen and read C without a stale conflict. Repeat with newer unsaved edits and Ctrl+Q. Opening Project offers Resume Unsaved Work and restores its window ID | R3, R8, R23 |
+| N6 | Save Project with edit B, then save later text C to disk normally. Reopen and read C without a stale conflict. Repeat with newer unsaved edits and Ctrl+Q. Opening Project offers Resume Unsaved Work and restores its window ID. Repeat with an excluded tab or a damaged sibling. Edit the recovered copy and verify the next offer contains those edits. Fail publication and verify the original is still offered. Type in a blank or edited window while an explicit Open waits for the catalog lock. Verify both the caller’s edits and the requested project in a separate window. | R3, R8, R23 |
 | N7 | Open Project in a fresh window and update it. Save as Project2, edit and quit. Only Project2 offers those edits. Reopen Project in the same logical window and check Update targets Project even if Project2 was the last named save. Delete the current name and verify the picker or Save Session As, never a fallback overwrite | R20, R22, R23 |
-| N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves all records unchanged | R15, R23 |
+| N8 | Choose Open Saved Version, quit, then open the name again. The bypassed set stays listed without another offer. Explicit resume clears set-aside state. Cancel leaves the offer unchanged. Let a checkpoint fall due in the invoking window during the offer. Cancel or resume elsewhere and verify that the original edits reach disk without further typing. Reopen an unchanged named scratchpad repeatedly without offers or extra set-aside sets. Editing it triggers the offer | R15, R23 |
 | N9 | A newer clean or set-aside set cannot hide an older pending set. A newer closed set cannot hide an older idle live owner. Include untitled-only work, multiple pending sets and competing processes. Switch to a live owner first, otherwise offer the newest eligible pending set. Deny focus transfer and verify that the manager identifies the owner without taking its lease | R4, R20, R23 |
 
 ### 10.4 Session manager and selective revert

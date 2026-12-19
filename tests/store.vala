@@ -153,6 +153,7 @@ int main (string[] args) {
         publication_tests (folder + "/publication");
         var local = local_test_mounts (folder);
         layout_tests (folder + "/layouts", local);
+        routing_tests (folder + "/routes");
         decisions (folder, local);
         mounts (folder);
         stdout.printf ("Recovery tests passed\n");
