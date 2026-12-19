@@ -1,5 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
+    // Later windows must neither enter the count nor shift the cutoff
+    // while the first window is loading.
+    internal class WaitingNotice : Object {
+        private const int64 RELATED_CLOSE_WINDOW = TimeSpan.DAY;
+        private bool plain;
+        private int64? startup_cutoff;
+        private Gee.ArrayList<string> candidates = new Gee.ArrayList<string> ();
+        public bool has_others (Json.Object? restored) {
+            return !candidates.is_empty && (candidates.size > 1 || restored == null ||
+                candidates[0] != str (restored, "session_id"));
+        }
+
+        public WaitingNotice (Store store, Catalog initial, bool plain) throws Error {
+            this.plain = plain;
+            foreach (var id in initial.sessions.get_members ())
+                if (eligible (initial, initial.lookup (id))) candidates.add (id);
+            if (plain && !candidates.is_empty) {
+                // With resume off, even a clean window can set the reference.
+                var reference = new Route (store, initial, "").target;
+                if (reference != null)
+                    startup_cutoff = num (reference, "saved_at") - RELATED_CLOSE_WINDOW;
+            }
+        }
+
+        private bool eligible (Catalog c, Json.Object s) {
+            return !named (s) && !flag (s, "announced") && !flag (s, "set_aside") &&
+                !flag (s, "tracking_stopped") && (plain || num (s, "closed_at") == 0) &&
+                c.pending_count (s) > 0;
+        }
+
+        // Called only under the writer lock. Use the pre-resume snapshot
+        // even when the recovered tabs now belong to a partial copy.
+        public int mark (Store store, Catalog c, Json.Object? restored) throws Error {
+            int64? cutoff = startup_cutoff;
+            if (restored != null) cutoff = num (restored, "saved_at") - RELATED_CLOSE_WINDOW;
+            int windows = 0;
+            foreach (var id in candidates) {
+                if (restored != null && id == str (restored, "session_id")) continue;
+                var s = c.lookup (id);
+                if (s == null || !eligible (c, s)) continue;
+                int64 closed = num (s, "closed_at");
+                if (closed > 0 && (cutoff == null || closed < cutoff)) continue;
+                if (store.in_use (s)) continue;
+                s.set_boolean_member ("announced", true);
+                c.put (s, num (s, "generation"), false);
+                windows++;
+            }
+            return windows;
+        }
+    }
+
     // A decision is a preview, never a reservation. Recompute it while
     // holding the writer lock after the dialog and the source checks.
     internal class Route : Object {

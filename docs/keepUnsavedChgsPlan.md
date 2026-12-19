@@ -468,7 +468,7 @@ For a reference-only tab, retain its position and a credential-free location suf
 | `current_session_id` | Set on opening or successfully saving a name. Clear on deletion of that name. No inference from file overlap |
 | `opened_from` | Record the starting named session separately from later saves |
 | `closed_at` | Set only on committed normal window close. Clear on resume. A missing value needs a lease check before classifying a crash |
-| `set_aside` | Set when choosing Open Saved Version. Clear when the user resumes this set |
+| `set_aside` | Set when choosing Open Saved Version or publishing a partial recovery copy. Clear when the user resumes this set |
 | `announced` | Mark when included in the one-time notice. Reset on resume, never on mere catalog refresh |
 | `tracking_stopped` | Set when the plugin or automatic recovery is disabled. Preserve the last covered checkpoint for manual inspection. Clear after explicit resume or re-enabling in the same live window (§7.5.5) |
 | `saved_at` | Last successful working checkpoint. A normal close with no changed work or view state updates only `closed_at`. Notice, rename, tracking and set-aside metadata writes leave `saved_at` unchanged |
@@ -678,7 +678,7 @@ If another process owns the set, request activation using the desktop’s suppor
 
 **Resume Unsaved Work** claims the existing set and its window ID, clears the flags in §7.5.1 and restores the working versions, including newer untitled text. **Open Saved Version** retains the matched set and marks it set aside. Exclude it from automatic resume and subsequent offers until the user explicitly resumes its row. Give the saved layout its own working set. **Cancel** leaves the offered set and ownership untouched. An unrelated checkpoint due in the invoking window runs after the dialog and restore finish, including on Cancel. Opening an automatic row resumes it directly. Opening Project does not search for work belonging to Project2.
 
-**Partial resume.** When exclusions or damage require a copy of an automatic set associated with a named layout, publish the verified tabs under a fresh window ID. Carry over `current_session_id` and `opened_from` without recording a named save. Mark the original set aside in the same transaction and retain all its data for direct access. Leave the original unchanged on cancellation, failed publication or an empty result. Append keeps the destination’s associations.
+**Partial resume.** When exclusions or damage require a copy of an automatic set associated with a named layout, publish the verified tabs under a fresh window ID. Apply the same rule to an unnamed window when some tabs are skipped, so the next launch does not announce the original as another waiting window. Carry over `current_session_id` and `opened_from` when present without recording a named save. Mark the original set aside in the same transaction and retain all its data for direct access. Leave the original unchanged on cancellation, failed publication or an empty result. Append keeps the destination’s associations.
 
 Typing in the invoking window supersedes automatic startup restore. During an explicit Open, keep the edits and open the requested session in another window. A change to exclusions or the recovery store cancels the pending request.
 
@@ -911,7 +911,7 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 
 **Approved for the trial.** Keep retroactive cleanup in one optional operation that previews matching records and applies the confirmed removal through the existing store transaction. Future captures always respect the exclusion, even if the cleanup option is later withdrawn.
 
-When adding an exclusion, check named layouts, automatic sets and per-document fallbacks in both catalogs. Match location prefixes and known aliases, including detached documents’ original locations. Show how many files, sessions and drafts are affected. If matches exist, offer these choices before applying the change.
+When adding an exclusion, check named layouts, automatic sets and per-document fallbacks in both catalogs. Include originals set aside during partial resume (§7.6), even for unnamed windows. A skipped draft can remain in the original after its other tabs reopen in a new working set. Match location prefixes and known aliases, including detached documents’ original locations. Show how many files, sessions and drafts are affected. If matches exist, offer these choices before applying the change.
 
 | Choice | Effect |
 |---|---|
@@ -919,7 +919,9 @@ When adding an exclusion, check named layouts, automatic sets and per-document f
 | **Remove Stored Records** | Apply the exclusion and remove matching records from the active store. List any unsaved versions by file and require separate confirmation before discarding them |
 | **Cancel** | Leave the exclusion list and stored records unchanged. Canceling the draft confirmation also returns without deleting anything |
 
-Leave open buffers untouched. A newly excluded dirty tab still needs a save or discard decision on close (§7.5.1). Keep the exclusion rule in preferences, separate from recovery records. Explain that the rule itself can reveal the directory name. Skip records owned by a live window in another Xed process. Identify those windows and offer to retry after they close. Do not report a complete cleanup while any match remains.
+After **Keep Them**, allow the user to run the same cleanup later without lifting the exclusion. Remove only matching records. Keep the other tabs in a set-aside original retrievable. For a dirty tab open in this process, confirmed removal deletes its stored draft and leaves the buffer and its modified state intact. Subsequent checkpoints must respect the exclusion. Closing the tab or window still requires Xed’s ordinary save or discard decision (§7.5.1).
+
+Keep the exclusion rule in preferences, separate from recovery records. Explain that the rule itself can reveal the directory name. Skip records owned by a live window in another Xed process. Identify those windows and offer to retry after they close. Do not report a complete cleanup while any match remains.
 
 Follow §7.3. Collect decisions outside the writer lock. Under the lock, recheck leases, revisions and the exclusion policy. Ask again if the removal scope changed. Reject stale checkpoints that could reintroduce excluded records. Publish and verify a cleaned current catalog and a valid cleaned `catalog.previous.json`. Preserve unrelated sessions, remove derived previews and collect only objects no longer reachable from either catalog. An interrupted cleanup must leave a usable catalog. Report incomplete cleanup and allow a retry, including when only the previous catalog or unreferenced objects still need cleaning.
 
@@ -1000,6 +1002,8 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 | Window close button | XTest clicked Metacity’s actual close control on the second window. Both independent drafts survived in the correct sets | Check Cinnamon decorations, cancellation and failure |
 | Ctrl+W and Close All | Native cancel and discard passed. Close All removed automatic tabs and left the named snapshot intact | Check with everyday files |
 | Tracking stopped | Disabling the extension or automatic recovery committed the final edits and released the lease. Re-enabling used native saves, preserved the ID and skipped stopped rows on subsequent startup or named Open | Inspect manually resumed stopped rows |
+| First window after interruption | Three dirty windows were killed together. A plain launch resumed one and announced two, including an idle draft. A file launch preserved the requested file and announced all three. A second launch skipped announced sets | Check the wording during daily use |
+| Related normal closes | The weekend fixture reported one related window. Storage tests included a close exactly 24 hours before the reference and excluded one a microsecond earlier. Xed renumbering an untitled tab no longer changes the checkpoint time | Confirm the trial interval |
 | Forced kill | The crash test recovered a completed checkpoint. A private session service exercised two windows, including one left idle after cancellation | Verify with a disposable desktop session |
 | Cinnamon logout | The isolated D-Bus service observed both GTK inhibitors, query and end responses, and retained leases on cancel. The source stayed unchanged and the scratchpad advanced from `a` to `ab` before forced exit and recovery | Observe the actual desktop warning, cancellation, forced continuation and recovery |
 | Restart | The same end-session protocol is handled without a normal-close marker. No machine reboot was performed | Restart a disposable Cinnamon system and verify recovered revisions |
@@ -1017,7 +1021,8 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
 - [ ] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
-- [ ] **1D** — Verify orderly shutdown, first-window notices, revised named workflow, manager and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
+- [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
+- [ ] **1D** — Verify orderly shutdown, revised named workflow, manager and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
 
 #### Proposed pull request sequence
 
@@ -1084,13 +1089,15 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 
 **Group G follow-up for M5.** In the Group B trial, holding the catalog writer lock until the destination’s checkpoint was waiting caused **Append** to close the manager without adding the selected tab or displaying a message. The same steps with the lock free added the tab. Test **Open** separately when it targets an existing window. Opening in a new window uses a different destination.
 
+The Group F trial also reproduced a lost **Open** request in the `shared` scenario on Xed 3.4.3. Hold the writer lock until the edited window’s checkpoint is waiting. Choose another named layout that shares its files and press Enter. The manager closed without a message and the second window never opened, even after the checkpoint finished. Selecting the same layout after the checkpoint completed opened it successfully. Include the invoking window in M5 even when the destination will be a new window.
+
 | ID | Exercise and expected result | Requirements |
 |---|---|---|
 | M1 | Open a current named project with multiple pending sets. Show one independent row per dirty set and none for clean sets. Collapsing the name leaves pending rows visible. Automatic and All still expose clean records | R21, R23 |
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
 | M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
-| M5 | Disable Open for This window. Resume a pending row directly. While a checkpoint is writing in the destination window, try Open and Append. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
+| M5 | Disable Open for This window. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
 
@@ -1110,12 +1117,14 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 | W5 | Repeat W4 starting by opening a file. Open only that file and announce all three crash sets | R5, R6 |
 | W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
 | W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress sets that are live, clean, set aside or marked `tracking_stopped` | R4, R5, R23 |
-| W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs | R5, R24, R25 |
+| W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs. Resume an unnamed window with an excluded draft. Relaunch and verify no second notice for its original, the copy has the newer edits and the skipped draft survives in the set-aside original | R5, R24, R25 |
 | P1 | Open files below, at and above 10 MiB, then repeat with a custom limit. Compare blank-launch resume and reopening a named layout for a clean oversized local file (D9). Grow an untitled buffer past the limit. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
 | P2 | Simulate effective UID zero with a disposable user home. Verify no recovery directory, files, migrations or ownership changes | R26, NFR4 |
 | P3 | Select private and non-private stores, symlinks, FAT and NTFS without owner-only protection. Check outside-home warning and cancellation, permissions and absence of recovery paths from Recent Files | R12, R26, NFR4 |
 | P4 | Move a store with current and previous drafts successfully, then interrupt another migration. Verify checksums, leases and continued access to the last complete store | R14, R26 |
 | P5 | Exclude a directory with a named reference, a pending draft and a fallback, including an alias. Test Keep, Cancel, declining draft disposal and confirmed removal. For unique test content, verify no matching path, filename or text survives in either catalog or the object store after removal. Preserve open edits, unrelated sessions and shared objects. Repeat with a lease held by another process and an interrupted cleanup, then retry | R12, R14, R15, R26, NFR4 |
+| P5 · Set-aside original | Choose **Keep Them** when excluding a directory, then partially resume an unnamed window that skips an edited file there. Verify cleanup finds the set-aside original. Confirm removal and check both catalogs and the object store for any remaining draft, path or filename for that file. Open the original directly and retrieve its other tabs | R4, R14, R15, R26, NFR4 |
+| P5 · Open dirty tab | Checkpoint an edit and keep the tab open while excluding its directory and confirming removal. Verify the stored draft is gone. Edit again and trigger a checkpoint with a covered tab. Verify neither version of the excluded draft appears in storage and the buffer still contains all edits and is marked modified. Close the tab, cancel the ordinary save prompt, then close the window and verify the prompt again | R2, R7, R12, R15, R17, R26, NFR4 |
 
 ### 10.6 Agreed directions from the December 17 review
 

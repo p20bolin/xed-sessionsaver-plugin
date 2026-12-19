@@ -32,13 +32,15 @@ In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelat
 
 Xed counts pending changes against the current layout. An unchanged scratchpad still appears modified in the editor because it has no filename on disk. Its saved copy already holds the same text, so opening the name skips the offer. New or edited scratchpads and modified files still trigger it. Each saved copy covers one tab, even if several tabs have identical text.
 
-If exclusions or damage prevent a complete resume, Xed saves the recoverable tabs in a new working set linked to the same layout. The original stays in **Automatic** as **Set aside**. Reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
+When a resume skips some tabs because of exclusions or damage, Xed saves the recoverable tabs in a new working set. In the same step it marks the original **Set aside** in **Automatic**, even for an unnamed window. This keeps skipped drafts available without announcing the original as another waiting window on the next launch. If the window belonged to a named layout, reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
 
 To retrieve work you set aside, open that automatic row directly with recovery enabled. This restores its window identity and makes it eligible for automatic resume again. Other pending sets remain available separately. The dismissible window bar summarizes recovered edits, drafts and skipped or unavailable tabs. Source warnings stay in their tabs.
 
 ## Isolated tests
 
 The [test commands](../README.md#build-and-test) run against the same plugin in fresh profiles. The `--resume` suite covers unchanged and edited scratchpads, unchanged closes, opening the manager while a large background file loads, saved and pending versions, partial recovery after exclusions or damage, typing during Open, shared files, owner activation, a separate lease holder that cannot be focused, reference-only tabs, source return and explicit launch requests. The reference checks use a separate local mount and an unavailable remote URI. The live mount check redirects a symlink to a different filesystem and verifies that editing and Save As leave both sources untouched. Real network providers, vaults and cross-desktop focus policies still need manual testing.
+
+The `--waiting` suite uses three dirty windows and forced termination, then backdates disposable checkpoints to simulate an idle window and a weekend away. It checks file launches, ordinary closes, the resume preference, an external lease, later windows, plugin reactivation and a combined summary with an excluded file. Inspect the `waiting-*.png` screenshots. To check dismissal, click × on the bar and type into the active document. Quit and reopen the requested file. The edit should be in its automatic set and the original file should be unchanged. The storage tests also cover the exact 24-hour boundary, a later close, scratchpad matches, a competing launch, cancellation and failed notice publication.
 
 The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 
@@ -63,6 +65,16 @@ The plugin keeps the original GSettings session lists intact. It imports eligibl
 A plain start resumes the eligible window with the most recent checkpoint or normal close, whichever came later. An unchanged close leaves the checkpoint timestamp alone. Opening a name still ranks pending work by checkpoint time.
 
 Opening an explicit file, starting Xed with options, receiving standard input, creating another window or pressing Ctrl+N bypasses blank-launch recovery. A plain launch checks the initial process arguments and the untouched startup tab. It leaves a startup tab alone if it changes during the check.
+
+### Waiting windows
+
+With automatic recovery enabled, the first window of a new Xed process can report **“2 other windows have unsaved work.”** Use **Manage Sessions…** on the bar (Alt+M) to find the automatic sets. The same bar lists restored file edits and drafts, with **Details** for skipped tabs. Closing the bar returns focus to the document. Dismissal leaves the saved work and its eligibility for resume intact.
+
+- **After interruption**, unclaimed windows with pending edits count even if their last checkpoint was days ago. Starting Xed by opening a file can show this count while keeping your requested file active.
+- **After normal closes**, only a plain launch reports related windows. The trial includes windows closed from 24 hours before the newest eligible window’s last checkpoint onward. Taking the weekend off makes no difference. Closing a window without changes leaves its checkpoint time intact.
+- **With blank-launch resume disabled**, the first window can still report waiting work. Xed takes the 24-hour cutoff from the initial catalog, so another process closing a newer window during startup cannot hide related work. No saved tabs open automatically. Later windows in the same process stay quiet.
+
+A window already resumed, still open elsewhere, set aside or marked **Tracking stopped** is excluded. A scratchpad identical to its saved copy in the current layout does not count as pending. Each qualifying window is announced once. Resuming it and leaving pending work again makes it eligible for another notice. You can always check **Tools → Manage Sessions…** even when there is no notice.
 
 ### What closes and what survives
 

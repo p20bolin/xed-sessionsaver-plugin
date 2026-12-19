@@ -171,6 +171,18 @@ namespace SessionSaverPlugin {
             return new Route (this, latest (), id);
         }
 
+        public Catalog announce (WaitingNotice waiting, Json.Object? restored, Cancellable cancel,
+                                 out int windows) throws Error {
+            int marked = 0;
+            var result = publish ((c) => {
+                cancel.set_error_if_cancelled ();
+                marked = waiting.mark (this, c, restored);
+                return marked > 0;
+            }, () => cancel.set_error_if_cancelled ());
+            windows = marked;
+            return result;
+        }
+
         // Reserve a fresh layout's identity before showing any tabs. The empty
         // row lets a second process find its live owner before the first edit.
         public Catalog accept (Route preview, bool saved, Snapshot? fresh, out Lease? held,
@@ -187,11 +199,14 @@ namespace SessionSaverPlugin {
                     // from offers in a single transaction. Keep all of its
                     // tabs retrievable through the automatic row.
                     var copy = fresh.record;
-                    if (str (s, "current_session_id") == "" || named (copy) || docs (copy).get_length () == 0)
+                    string layout = str (s, "current_session_id");
+                    if (named (copy) || docs (copy).get_length () == 0 ||
+                        layout != str (preview.selected (saved), "current_session_id") ||
+                        (layout == "" && docs (copy).get_length () >= docs (s).get_length ()))
                         throw new IOError.BUSY ("The session changed. Open it again.");
                     source_guard = claim (str (s, "window_id"));
                     acquired = claim (str (copy, "window_id"));
-                    copy.set_string_member ("current_session_id", str (s, "current_session_id"));
+                    if (layout != "") copy.set_string_member ("current_session_id", layout);
                     if (str (s, "opened_from") != "")
                         copy.set_string_member ("opened_from", str (s, "opened_from"));
                     s.set_boolean_member ("set_aside", true);
@@ -292,6 +307,14 @@ namespace SessionSaverPlugin {
         public Catalog read () throws Error {
             var guard = writer ();
             return latest ();
+        }
+        public Catalog read_startup (bool plain, out WaitingNotice waiting) throws Error {
+            // Take the initial lease checks and the catalog snapshot under
+            // one lock. Announcement checks each candidate again later.
+            var guard = writer ();
+            var c = latest ();
+            waiting = new WaitingNotice (this, c, plain);
+            return c;
         }
         protected virtual void publish_file (string file, string data) throws Error {
             durable (file, data);
@@ -490,17 +513,20 @@ namespace SessionSaverPlugin {
             var copy = duplicate (s);
             foreach (string key in new string[] {"created", "saved_at", "generation", "closed_at"})
                 copy.remove_member (key);
-            if (!include_view) {
-                copy.remove_member ("active_document_id");
-                var tabs = new Json.Array ();
-                for (uint i = 0; i < docs (s).get_length (); i++) {
-                    var d = duplicate (docs (s).get_object_element (i));
+            if (!include_view) copy.remove_member ("active_document_id");
+            var tabs = new Json.Array ();
+            for (uint i = 0; i < docs (s).get_length (); i++) {
+                var d = duplicate (docs (s).get_object_element (i));
+                // Xed renumbers untitled tabs on restore. That alone must
+                // not advance the checkpoint used by the next launch.
+                if (str (d, "origin") == "untitled") d.remove_member ("display_name");
+                if (!include_view) {
                     d.remove_member ("cursor_offset");
                     d.remove_member ("selection_bound");
-                    tabs.add_object_element (d);
                 }
-                copy.set_array_member ("documents", tabs);
+                tabs.add_object_element (d);
             }
+            copy.set_array_member ("documents", tabs);
             return copy;
         }
         public Catalog commit (Snapshot snap, int64 expected, bool final_view = false) throws Error {

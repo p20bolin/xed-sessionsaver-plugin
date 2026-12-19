@@ -854,12 +854,8 @@ def mount_loss():
 
     def change_source(values):
         data = catalog()
-        data.pop('checksum')
         data['sessions'][session_id]['documents'][0].update(values)
-        def packed():
-            return json.dumps(data, ensure_ascii=False, separators=(',', ':'))
-        data['checksum'] = hashlib.sha256(packed().encode()).hexdigest()
-        (store / 'catalog.json').write_text(packed())
+        write_fixture(data)
 
     change_source(dict(source_mount=str(Path.cwd()), source_relative_path='ghost'))
     path.unlink()
@@ -1464,7 +1460,9 @@ def close_button():
     app = start()
     assert latest()['closed_at'] is None and latest()['window_id'] == first['window_id']
     quit_app(app)
-    assert latest()['closed_at'] and catalog()['sessions'][second['session_id']] == second
+    waiting = catalog()['sessions'][second['session_id']]
+    assert latest()['closed_at'] and waiting['generation'] > second['generation']
+    assert waiting == dict(second, announced=True, generation=waiting['generation'])
     print('close_button passed', flush=True)
 
 
@@ -1648,6 +1646,207 @@ def last_close():
     assert path.name in windows()[0] and windows()[0].startswith('*'), windows()
     quit_app(app)
     print('last_close passed', flush=True)
+
+
+def write_fixture(data):
+    # Only edit the isolated catalog while Xed is stopped.
+    data.pop('checksum')
+
+    def packed():
+        return json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+
+    data['checksum'] = hashlib.sha256(packed().encode()).hexdigest()
+    (store / 'catalog.json').write_text(packed())
+
+
+def crash_windows(folder):
+    fresh_store(folder)
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    for i, letter in enumerate('abc', 1):
+        if i > 1:
+            start('--new-window')
+        keys(letter)
+        wait_for(lambda: len(catalog()['sessions']) == i and
+                 payload(latest()['documents'][0]) == letter, 'dirty window ' + letter)
+    app.kill()
+    app.wait(timeout=5)
+    wait_for(lambda: not existing_xed(), 'crash exit')
+    data = catalog()
+    rows = sorted(data['sessions'].values(), key=lambda s: s['saved_at'])
+    assert all(s['closed_at'] is None for s in rows)
+    # One window was idle for days. Restart after a weekend.
+    day = 86_400_000_000
+    for row, days in zip(rows, [8, 4, 3]):
+        row['saved_at'] -= days * day
+    write_fixture(data)
+    settings(120, 'idle-seconds', SCHEMA)
+    return [s['session_id'] for s in rows]
+
+
+def announced():
+    return {key for key, row in catalog()['sessions'].items() if row.get('announced')}
+
+
+def waiting_crash():
+    a, b, c = crash_windows('waiting-crash')
+    before = catalog()['sessions']
+    app = start()
+    wait_for(lambda: announced() == {a, b}, 'both other crash sets, including idle work')
+    shot('waiting-crash')
+    keys('End', 'z')
+    quit_app(app)
+    rows = catalog()['sessions']
+    assert len(rows) == 3 and payload(rows[c]['documents'][0]) == 'cz'
+    for key in [a, b]:
+        assert rows[key]['saved_at'] == before[key]['saved_at']
+        assert rows[key]['documents'] == before[key]['documents'] and not rows[key]['set_aside']
+    print('waiting_crash passed', flush=True)
+
+
+def waiting_file():
+    a, b, c = crash_windows('waiting-file')
+    path = Path('requested.txt').resolve()
+    path.write_text('requested\n')
+    app = start(str(path))
+    wait_for(lambda: announced() == {a, b, c}, 'all crash sets on file launch')
+    assert len(windows()) == 1 and windows()[0].startswith(path.name), windows()
+    shot('waiting-file')
+    keys('Alt_L+m')
+    wait_for(lambda: 'Manage Sessions' in windows(), 'notice manager action')
+    keys('Escape')
+    wait_for(lambda: len(windows()) == 1, 'back to the waiting notice')
+    keys('End', 'v')
+    quit_app(app)
+    saved = latest()
+    assert len(saved['documents']) == 1 and payload(saved['documents'][0]) == 'requestedv'
+    assert saved['documents'][0]['source_uri'] == path.as_uri()
+    assert path.read_text() == 'requested\n' and announced() == {a, b, c}
+    before = catalog()
+    app = start(str(path))
+    shot('waiting-no-repeat')
+    assert catalog() == before
+    quit_app(app)
+    print('waiting_file passed', flush=True)
+
+
+def waiting_lease():
+    a, b, c = crash_windows('waiting-lease')
+    owned = catalog()['sessions'][a]
+    with (store / 'locks' / owned['window_id']).open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        app = start('--new-document')
+        wait_for(lambda: announced() == {b, c}, 'live owner skipped')
+    # A lease was released after launch. Neither another window nor
+    # re-enabling the extension may consume the newly available notice.
+    first = existing_xed()
+    start('--new-window')
+    shot('waiting-second-window')
+    keys('x', 'Control_L+q')
+    wait_for(lambda: existing_xed() == first, 'second window closed')
+    keys('y')
+    settings([])
+    wait_for(lambda: latest().get('tracking_stopped'), 'tracking stopped in first window')
+    settings(['sessionsaver'])
+    wait_for(lambda: not latest()['tracking_stopped'], 'tracking restarted')
+    quit_app(app)
+    assert catalog()['sessions'][a] == owned
+    app = start('--new-document')
+    wait_for(lambda: announced() == {a, b, c}, 'released lease on next launch')
+    shot('waiting-released')
+    quit_app(app)
+    print('waiting_lease passed', flush=True)
+
+
+def waiting_close():
+    fresh_store('waiting-close')
+    for letter in 'abc':
+        app = start('--new-document')
+        keys(letter)
+        quit_app(app)
+    data = catalog()
+    rows = sorted(data['sessions'].values(), key=lambda s: s['closed_at'])
+    day = 86_400_000_000
+    reference = rows[2]['saved_at'] - 3 * day
+    for row, ago in zip(rows, [2 * day, day // 24, 0]):
+        row['saved_at'] = reference - ago
+        row['closed_at'] = reference - ago + 1
+    write_fixture(data)
+    path = Path('normal-request.txt')
+    path.write_text('file\n')
+    app = start(str(path))
+    assert not announced() and path.name in windows()[0]
+    shot('waiting-normal-file')
+    # End this request before its first checkpoint so the next launch
+    # still sees the same three normally closed windows.
+    app.kill()
+    app.wait(timeout=5)
+    wait_for(lambda: not existing_xed(), 'file request exit')
+    assert catalog() == data
+    app = start()
+    wait_for(lambda: announced() == {rows[1]['session_id']}, 'only the related normal close')
+    shot('waiting-weekend')
+    quit_app(app)
+    newest = catalog()['sessions'][rows[2]['session_id']]
+    assert newest['closed_at'] and newest['saved_at'] == reference
+    # The notice is independent of the blank-launch resume preference.
+    settings('false', 'resume', SCHEMA)
+    app = start()
+    wait_for(lambda: announced() == {rows[1]['session_id'], rows[2]['session_id']},
+             'newest also waiting when resume is off')
+    assert not windows()[0].startswith('*')
+    assert catalog()['sessions'][newest['session_id']]['closed_at'] == newest['closed_at']
+    quit_app(app)
+    settings('true', 'resume', SCHEMA)
+    print('waiting_close passed', flush=True)
+
+
+def waiting_summary():
+    fresh_store('waiting-summary')
+    app = start('--new-document')
+    keys('a')
+    quit_app(app)
+    other = latest()
+    path = Path('summary.txt')
+    hidden = Path('hidden/omitted.txt').resolve()
+    hidden.parent.mkdir()
+    for f in (path, hidden):
+        f.write_text('base\n')
+    app = start(str(path), str(hidden))
+    wait_for(lambda: path.name in windows()[0], 'first file')
+    keys('End', 'x', 'Control_L+Alt_L+Page_Down')
+    wait_for(lambda: hidden.name in windows()[0], 'file to be excluded')
+    keys('End', 'h', 'Control_L+n', 'd')
+    quit_app(app)
+    saved = latest()
+    assert [payload(d) for d in saved['documents']] == ['basex', 'baseh', 'd']
+    settings([str(hidden.parent)], 'exclude', SCHEMA)
+    app = start()
+    wait_for(lambda: announced() == {other['session_id']}, 'one combined notification')
+    shot('waiting-summary')
+    # The copy and the flag must be durable before the first new edit.
+    original = catalog()['sessions'][saved['session_id']]
+    assert original == dict(saved, set_aside=True, generation=original['generation'])
+    assert latest()['generation'] == original['generation'] > saved['generation']
+    assert latest()['current_session_id'] is None and latest()['window_id'] != saved['window_id']
+    assert [payload(d) for d in latest()['documents']] == ['basex', 'd']
+    keys('End', 'y')
+    quit_app(app)
+    working = latest()
+    assert [payload(d) for d in working['documents']] == ['basex', 'dy']
+    app = start()
+    wait_for(lambda: catalog()['sessions'][working['session_id']]['closed_at'] is None,
+             'partial copy resumed')
+    shot('waiting-again')
+    keys('End', 'z')
+    quit_app(app)
+    assert announced() == {other['session_id']}, announced()
+    assert [payload(d) for d in latest()['documents']] == ['basex', 'dyz']
+    assert path.read_text() == hidden.read_text() == 'base\n'
+    assert catalog()['sessions'][saved['session_id']] == original
+    assert payload(original['documents'][1]) == 'baseh'
+    settings([], 'exclude', SCHEMA)
+    print('waiting_summary passed', flush=True)
 
 
 def live_mount():
@@ -1922,6 +2121,7 @@ def load_race():
     quit_app(app)
     restored = latest()
     assert restored['session_id'] != saved['session_id']
+    assert len(restored['documents']) == len(paths)
     by_uri = {d['source_uri']: d for d in restored['documents']}
     for path in (changed, gone):
         doc = by_uri[path.resolve().as_uri()]
@@ -1935,7 +2135,11 @@ def load_race():
     clean = by_uri[stable.resolve().as_uri()]
     assert not clean['modified'] and not clean.get('detached') and 'draft_object' not in clean
     assert changed.read_text() == 'external\n' and not gone.exists()
-    assert catalog()['sessions'][saved['session_id']] == saved
+    # Skipping the damaged sibling sets the original aside. Only the
+    # new working copy should reflect the changes during native loads.
+    original = catalog()['sessions'][saved['session_id']]
+    assert saved['generation'] < original['generation'] <= restored['generation']
+    assert original == dict(saved, set_aside=True, generation=original['generation'])
     print('load_race passed', flush=True)
 
 
@@ -2167,6 +2371,9 @@ if __name__ == '__main__':
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+            requested = requested[1:]
+        elif requested[:1] == ['--waiting']:
+            scenarios = ['waiting_crash', 'waiting_file', 'waiting_lease', 'waiting_close', 'waiting_summary']
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',
