@@ -798,7 +798,7 @@ namespace SessionSaverPlugin {
             var state = entry.state;
             if (copy) d.set_string_member ("document_id", uuid ());
             if (append && uri != "" && window.get_tab_from_location (File.new_for_uri (uri)) != null) {
-                if (entry.draft == null) return null;
+                if (!entry.pending_draft) return null;
                 state = "conflict";
             }
             // An open file in *another* window is handled by Xed itself.

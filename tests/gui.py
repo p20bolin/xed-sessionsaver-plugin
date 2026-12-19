@@ -1307,6 +1307,57 @@ def live_owner():
     print('live_owner passed', flush=True)
 
 
+def load_race():
+    fresh_store('load-race-store')
+    paths = [Path(name) for name in ('changed.txt', 'stable.txt', 'gone.txt', 'reverted.txt')]
+    changed, stable, gone, reverted = paths
+    for path in paths:
+        path.write_text(path.stem + '\n')
+    app = start(*(str(path) for path in paths))
+    for i, path in enumerate(paths):
+        if i:
+            keys('Control_L+Alt_L+Page_Down')
+        assert path.name in windows()[0]
+        keys('Control_L+End', 'x')
+    keys('Control_L+n', 'z')
+    quit_app(app)
+    saved = latest()
+    for path, doc in zip(paths, saved['documents']):
+        assert payload(doc) == path.stem + 'x'
+        path.write_text(payload(doc) + '\n')
+
+    # A damaged sibling produces a modal notice after inspection but
+    # before native loads. Use that boundary instead of racing a timer.
+    sibling = saved['documents'][-1]
+    assert payload(sibling) == 'z'
+    (store / 'objects' / sibling['draft_object']).write_text('damaged')
+    app = start()
+    wait_for(lambda: len(windows()) == 2, 'restore plan ready')
+    changed.write_text('external\n')
+    reverted.write_text('reverted\n')
+    gone.unlink()
+    keys('Return')
+    wait_for(lambda: len(windows()) == 1 and changed.name in windows()[0], 'first file loaded')
+    quit_app(app)
+    restored = latest()
+    assert restored['session_id'] != saved['session_id']
+    by_uri = {d['source_uri']: d for d in restored['documents']}
+    for path in (changed, gone):
+        doc = by_uri[path.resolve().as_uri()]
+        assert doc.get('detached') and doc['modified'], path.name
+        assert payload(doc, 'base') == path.stem and payload(doc) == path.stem + 'x'
+    assert by_uri[changed.resolve().as_uri()]['source_status'] == 'conflict'
+    modified = by_uri[reverted.resolve().as_uri()]
+    assert modified['modified'] and not modified.get('detached')
+    assert payload(modified, 'base') == 'reverted' and payload(modified) == 'revertedx'
+    assert reverted.read_text() == 'reverted\n'
+    clean = by_uri[stable.resolve().as_uri()]
+    assert not clean['modified'] and not clean.get('detached') and 'draft_object' not in clean
+    assert changed.read_text() == 'external\n' and not gone.exists()
+    assert catalog()['sessions'][saved['session_id']] == saved
+    print('load_race passed', flush=True)
+
+
 def source_returns():
     fresh_store('returns-store')
     path = Path('returns.txt')
@@ -1534,7 +1585,7 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',
-                         'scratchpad', 'last_close', 'live_mount', 'background_load']
+                         'scratchpad', 'last_close', 'live_mount', 'background_load', 'load_race']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')

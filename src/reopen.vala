@@ -33,6 +33,10 @@ namespace SessionSaverPlugin {
         public string? draft;
         public string? original;
         public string state;
+        // The summary and duplicate checks describe the initial inspection.
+        // Keep the actual draft for the later native load in either case.
+        public bool pending_draft { get { return draft != null && state != "clean"; } }
+
         public RestoreEntry (Json.Object d, Snapshot snap, string[] filters, Mounts mounts) {
             info = d;
             string uri = str (d, "source_uri");
@@ -54,9 +58,8 @@ namespace SessionSaverPlugin {
             var disk = new Disk (d, filters, mounts);
             if (!disk.allowed) { state = "omitted"; return; }
             state = disk.compare (d, original, draft);
-            if (state == "clean") draft = null;
-            // A returning base still needs the user's decision. Clean tabs
-            // and drafts already on disk can be reopened without a question.
+            // A disk match is provisional until native_loaded() verifies
+            // the buffer. A returning base still needs the user's decision.
             if (state == "modified" && flag (d, "detached")) state = "returned";
         }
     }
@@ -86,7 +89,7 @@ namespace SessionSaverPlugin {
                     continue;
                 }
                 if (entry.state == "none") drafts++;
-                else if (entry.draft != null) edits++;
+                else if (entry.pending_draft) edits++;
                 else if (entry.state != "available" && entry.state != "clean") unavailable++;
                 entries.add (entry);
             }
