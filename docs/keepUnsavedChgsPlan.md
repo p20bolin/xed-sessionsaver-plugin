@@ -851,7 +851,9 @@ Session                       Saved            Contents
 [Open] [Open in New Window] [Append] [Rename] [Delete]
 ```
 
-Use a tree model with separate expandable session and unsaved-set rows. Only files are children of those rows. Start collapsed. Provide **[+] / [−]**, **Expand All** and **Collapse All**. List every file with its folder and applicable state, such as unsaved, conflict, missing, unavailable or draft. File rows are view-only. Restore expansion and selection by stable IDs after checkpoints, resorting and catalog refreshes.
+Use a tree model with separate expandable session and unsaved-set rows. Only files are children of those rows. Start collapsed. Provide **[+] / [−]**, **Expand All** and **Collapse All**. List every file with its folder and applicable state, such as unsaved, conflict, missing, unavailable or draft. File rows support inspection and copying paths. Restore expansion and selection by stable IDs after checkpoints, resorting and catalog refreshes.
+
+For [#16](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/16), **Ctrl+C** and **Copy Path** copy the selected locations in list order. Include all files of a selected session, skip scratchpads and count each child row once. Keep session actions restricted to a single session row.
 
 | Action | Result |
 |---|---|
@@ -1098,7 +1100,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 |---|---|---|
 | M1 | Open a current named project with multiple pending sets. Show one independent row per dirty set and none for clean sets. Collapsing the name leaves pending rows visible. Automatic and All still expose clean records | R21, R23 |
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
-| M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
+| M3 | Expand every kind of row. Check names, folders, states, copying paths from files and sessions, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
 | M5 | Disable Open and Append for This window. Verify its scratchpads stay single and appending an independent layout still copies its drafts. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |

@@ -268,7 +268,7 @@ namespace SessionSaverPlugin {
         private Gee.HashSet<string> expanded = new Gee.HashSet<string> ();
         private Catalog data;
         private File home = File.new_for_path (Environment.get_home_dir ());
-        private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP, PAD }
+        private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP, PAD, URI }
 
         private string field (Gtk.TreeIter iter, Col key) {
             string result;
@@ -276,9 +276,59 @@ namespace SessionSaverPlugin {
             return result;
         }
         private string selected_id () {
+            var selection = view.get_selection ();
+            if (selection.count_selected_rows () != 1) return "";
             Gtk.TreeIter iter;
-            if (!view.get_selection ().get_selected (null, out iter) || field (iter, Col.DOC) != "") return "";
+            var paths = selection.get_selected_rows (null);
+            if (!rows.get_iter (out iter, paths.data) || field (iter, Col.DOC) != "") return "";
             return field (iter, Col.ID);
+        }
+        private string row_key (Gtk.TreeIter iter) {
+            string id = field (iter, Col.ID);
+            return id == "" ? "/" + field (iter, Col.TYPE) : id + "/" + field (iter, Col.DOC);
+        }
+        private void add_location (Gee.ArrayList<string> paths, Gtk.TreeIter file) {
+            string uri = field (file, Col.URI);
+            if (uri == "") return;
+            var safe = safe_location (uri);
+            if (safe == null) return;
+            // Preserve one line per file. Never copy credentials from a legacy URI.
+            var path = safe.has_prefix ("file:///") ? File.new_for_uri (safe).get_path () : null;
+            if (path != null && path.validate () && !path.contains ("\n") && !path.contains ("\r"))
+                paths.add (path);
+            else paths.add (safe);
+        }
+        private Gee.ArrayList<string> selected_locations () {
+            var paths = new Gee.ArrayList<string> ();
+            var selection = view.get_selection ();
+            selection.selected_foreach ((model, path, iter) => {
+                Gtk.TreeIter parent, child;
+                if (rows.iter_parent (out parent, iter)) {
+                    // A selected session already contributes all its children, even when collapsed.
+                    if (!selection.iter_is_selected (parent)) add_location (paths, iter);
+                } else if (rows.iter_children (out child, iter)) {
+                    do { add_location (paths, child); } while (rows.iter_next (ref child));
+                }
+            });
+            return paths;
+        }
+        private void copy_locations (Gee.ArrayList<string> paths) {
+            if (paths.size == 0) return;
+            view.get_clipboard (Gdk.SELECTION_CLIPBOARD).set_text (string.joinv ("\n", paths.to_array ()), -1);
+        }
+        private bool path_menu (uint button, uint32 time) {
+            var paths = selected_locations ();
+            var menu = new Gtk.Menu ();
+            menu.attach_to_widget (view, null);
+            var copy = new Gtk.MenuItem.with_label (paths.size > 1 ? "Copy Paths" : "Copy Path");
+            copy.sensitive = paths.size > 0;
+            copy.activate.connect (() => copy_locations (paths));
+            menu.append (copy);
+            menu.selection_done.connect ((shell) => shell.destroy ());
+            menu.show_all ();
+            // Keep compatibility with GTK 3.20.
+            menu.popup (null, null, null, button, time);
+            return true;
         }
         private void update_actions () {
             var id = selected_id ();
@@ -340,10 +390,19 @@ namespace SessionSaverPlugin {
             filter.changed.connect (() => { p.set_int ("filter", filter.active); refresh (); });
             filters.pack_end (filter, false, false);
             body.pack_start (filters, false, false);
-            rows = new Gtk.TreeStore (11, typeof (string), typeof (string), typeof (string), typeof (string),
+            rows = new Gtk.TreeStore (12, typeof (string), typeof (string), typeof (string), typeof (string),
                 typeof (string), typeof (string), typeof (int), typeof (string), typeof (string), typeof (string),
-                typeof (uint));
+                typeof (uint), typeof (string));
             view = new Gtk.TreeView.with_model (rows);
+            view.get_selection ().mode = Gtk.SelectionMode.MULTIPLE;
+            // GTK's multiple mode focuses the first row without selecting it on Tab.
+            view.focus_in_event.connect (() => {
+                Gtk.TreePath? path;
+                view.get_cursor (out path, null);
+                if (view.get_selection ().count_selected_rows () == 0 && rows.iter_n_children (null) > 0)
+                    view.set_cursor (path ?? new Gtk.TreePath.first (), null, false);
+                return false;
+            });
             view.set_search_column (Col.TITLE);
             view.tooltip_column = Col.TOOLTIP;
             view.show_expanders = false;
@@ -356,12 +415,18 @@ namespace SessionSaverPlugin {
             var toggle_col = new Gtk.TreeViewColumn.with_attributes ("", new Gtk.CellRendererText (), "text", Col.TOGGLE);
             toggle_col.min_width = 38;
             view.append_column (toggle_col);
+            view.popup_menu.connect (() => path_menu (0, Gtk.get_current_event_time ()));
             view.button_press_event.connect ((event) => {
-                if (event.window != view.get_bin_window () || event.button != 1) return false;
+                if (event.window != view.get_bin_window ()) return false;
                 Gtk.TreePath path;
                 unowned Gtk.TreeViewColumn col;
-                if (!view.get_path_at_pos ((int) event.x, (int) event.y, out path, out col, null, null) ||
-                    col != toggle_col) return false;
+                if (!view.get_path_at_pos ((int) event.x, (int) event.y, out path, out col, null, null)) return false;
+                if (event.triggers_context_menu ()) {
+                    view.grab_focus ();
+                    if (!view.get_selection ().path_is_selected (path)) view.set_cursor (path, null, false);
+                    return path_menu (event.button, event.time);
+                }
+                if (event.button != 1 || col != toggle_col || path.get_depth () != 1) return false;
                 if (event.type == Gdk.EventType.BUTTON_PRESS) {
                     view.grab_focus ();
                     view.set_cursor (path, null, false);
@@ -370,6 +435,11 @@ namespace SessionSaverPlugin {
                 return true;
             });
             view.key_press_event.connect ((event) => {
+                if (Gdk.keyval_to_lower (event.keyval) == Gdk.Key.c &&
+                    (event.state & Gtk.accelerator_get_default_mod_mask ()) == Gdk.ModifierType.CONTROL_MASK) {
+                    copy_locations (selected_locations ());
+                    return true;
+                }
                 Gtk.TreePath? path;
                 view.get_cursor (out path, null);
                 if (path == null) return false;
@@ -429,7 +499,6 @@ namespace SessionSaverPlugin {
         }
         private void refresh () {
             if (!open) return;
-            string keep = "";
             var last = data.latest (w.wid);
             var auto_set = data.lookup (w.auto_id);
             var from = data.lookup (w.opened);
@@ -457,15 +526,20 @@ namespace SessionSaverPlugin {
                 column.sort_indicator = i == list.order;
                 column.sort_order = list.descending ? Gtk.SortType.DESCENDING : Gtk.SortType.ASCENDING;
             }
-            string keep_doc = "";
-            Gtk.TreeIter selected;
-            if (view.get_selection ().get_selected (null, out selected)) {
-                keep = field (selected, Col.ID);
-                keep_doc = field (selected, Col.DOC);
-            }
+            var keep = new Gee.HashSet<string> ();
+            var selection = view.get_selection ();
+            Gtk.TreePath? cursor;
+            view.get_cursor (out cursor, null);
+            string focus = "";
+            selection.selected_foreach ((model, path, iter) => {
+                string key = row_key (iter);
+                keep.add (key);
+                if (cursor != null && cursor.compare (path) == 0) focus = key;
+            });
             rebuilding = true;
             rows.clear ();
-            Gtk.TreePath? selection = null;
+            cursor = null;
+            var selected = new Gee.ArrayList<Gtk.TreePath> ();
             var paths = new Gee.ArrayList<Gtk.TreePath> ();
             int group = -1;
             string[] groups = {"Unresolved / Error","Current Window","Named","Automatic"};
@@ -481,13 +555,19 @@ namespace SessionSaverPlugin {
                 foreach (var s in block.clean) add_row (list, s, true);
             }
             rows.foreach ((model, path, iter) => {
-                string id = field (iter, Col.ID);
-                if (path.get_depth () == 1 && expanded.contains (id)) paths.add (path.copy ());
-                if (keep != "" && keep == id && field (iter, Col.DOC) == keep_doc) selection = path.copy ();
+                if (path.get_depth () == 1 && expanded.contains (field (iter, Col.ID))) paths.add (path.copy ());
+                if (keep.is_empty) return false;
+                string key = row_key (iter);
+                if (keep.contains (key)) {
+                    selected.add (path.copy ());
+                    if (key == focus) cursor = path.copy ();
+                }
                 return false;
             });
             foreach (var path in paths) view.expand_row (path, false);
-            if (selection != null) view.set_cursor (selection, null, false);
+            // set_cursor clears other selections, so restore the remaining rows afterwards.
+            if (!selected.is_empty) view.set_cursor (cursor ?? selected[0], null, false);
+            foreach (var path in selected) selection.select_path (path);
             rebuilding = false;
             update_actions ();
         }
@@ -550,7 +630,7 @@ namespace SessionSaverPlugin {
                 string tip = name + (full == "" ? "" : "\n" + full) + "\n" + state;
                 Gtk.TreeIter child;
                 rows.append (out child, parent);
-                rows.set (child, Col.ID, id, Col.DOC, str (d, "document_id"), Col.TITLE, text,
+                rows.set (child, Col.ID, id, Col.DOC, str (d, "document_id"), Col.URI, uri, Col.TITLE, text,
                     Col.PAD, 34u, Col.STATE, state.strip (), Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (tip));
             }
         }

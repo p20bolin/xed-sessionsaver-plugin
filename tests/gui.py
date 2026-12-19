@@ -2646,6 +2646,66 @@ def manager_pair():
     print('manager_pair passed', flush=True)
 
 
+def manager_paths():
+    files = [Path(name).resolve() for name in ['café & notes.txt', 'second #2.txt', 'other.txt']]
+    for path in files:
+        path.write_text('example\n')
+    remote = 'sftp://user:password@example.invalid/file?secret=1'
+    fresh_store('paths-store', [['A', files[0].as_uri(), files[1].as_uri(), remote]])
+    settings(2, 'order', SCHEMA)
+    settings('false', 'descending', SCHEMA)
+    app = start(str(files[2]))
+    keys('Control_L+n', 'x', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('b', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'layout with scratchpad')
+    select_first()
+    root = screen.screen().root
+    reader = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    clipboard = screen.intern_atom('CLIPBOARD')
+    utf8 = screen.intern_atom('UTF8_STRING')
+
+    def check_paths(*paths):
+        reader.delete_property(utf8)
+        reader.convert_selection(clipboard, utf8, utf8, X.CurrentTime)
+        screen.sync()
+        wait_for(lambda: reader.get_full_property(utf8, utf8) is not None, 'clipboard text')
+        text = reader.get_full_property(utf8, utf8).value.decode()
+        assert text == '\n'.join(map(str, paths)), text
+
+    # Collapsed session, individual file, reverse range, parent plus child.
+    safe = 'sftp://example.invalid/file'
+    keys('Control_L+c')
+    check_paths(*files[:2], safe)
+    keys('Right', 'Down', 'Control_L+c')
+    check_paths(files[0])
+    keys('Down', 'Shift_L+Up', 'Control_L+c')
+    check_paths(*files[:2])
+    keys('Home', 'Shift_L+Down', 'Return', 'Alt_L+d', 'Control_L+c')
+    assert len(windows()) == 2 and 'Manage Sessions' in windows()
+    check_paths(*files[:2], safe)
+    keys('Home', 'Left', 'Shift_L+Down', 'Return', 'Control_L+c')
+    check_paths(*files[:2], safe, files[2])
+    keys('End', 'Right', 'Down', 'Control_L+c')
+    check_paths(files[2])
+    # A scratchpad without a location must leave the previous clipboard intact.
+    keys('Down', 'Control_L+c')
+    check_paths(files[2])
+    keys('Home', 'Right', 'Down', 'Down', 'Shift_L+F10', 'Down', 'Return')
+    check_paths(files[1])
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'back to scratchpad')
+    select_first(2)
+    keys('Control_L+c')
+    check_paths(files[2])
+    reader.destroy()
+    keys('Escape')
+    quit_app(app)
+    settings(1, 'order', SCHEMA)
+    settings('true', 'descending', SCHEMA)
+    print('manager_paths passed', flush=True)
+
+
 def manager_refresh():
     files = [Path(n).resolve() for n in ['first.txt', 'second.txt']]
     for path in files:
@@ -3432,7 +3492,7 @@ if __name__ == '__main__':
                          'revert_lines', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',
+            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_self', 'append_drafts',
                          'append_named', 'append_save_as', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:
