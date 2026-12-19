@@ -111,6 +111,8 @@ Moving the cursor, selecting text or switching tabs alone leaves the idle timer 
 
 **Save Session As…** (Ctrl+Alt+S) creates a named layout. **Update Named Session…** targets the current name. The manager's **Update…** button targets the selected named session. Replacements require explicit confirmation. Each successful save appends a sequenced event. Opening or renaming a session and automatic checkpoints leave that order unchanged. Deleting a name removes its associations and reveals the previous surviving save.
 
+If you press Ctrl+Alt+S again while Xed is writing a layout, it opens one fresh Save Session As dialog after the write succeeds. Repeated presses do not authorize another save. If you stop tracking while a named save finishes, the stopped set keeps the link to the last successfully saved layout.
+
 **Manage Sessions…** (Ctrl+Alt+M) shows the current name, last named save, automatic status and the layout a window was opened from. Use **[+]** and **[−]** or the right and left arrow keys to inspect a row’s files, folders and status. **Expand All** and **Collapse All** affect the file lists. The manager follows selected rows and expanded lists when a checkpoint, rename or sort moves them.
 
 **Copy Path** — Select a file and press **Ctrl+C**, or right-click it and choose **Copy Path**. **Shift+F10** opens the menu at the focused row. Use **Ctrl+Insert** if your keyboard layouts have no Latin C. Select a layout or recovery row to copy every file it lists, even when collapsed. Use Ctrl+click, Shift+click or Shift+arrow keys to select several rows.

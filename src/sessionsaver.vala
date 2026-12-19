@@ -82,6 +82,7 @@ namespace SessionSaverPlugin {
         internal string current_session_id = "";
         private Cancellable? publishing_layout;
         private bool reviewing_layout;
+        private bool repeat_save_as;
         private bool reviewing_revert;
         private bool reverting;
         internal bool alive;
@@ -567,6 +568,9 @@ namespace SessionSaverPlugin {
                     yield;
                 }
                 if (snap == null) throw new IOError.PENDING ("A document or recovery operation was still busy.");
+                // The buffers must be captured before deactivation, but a paired
+                // save can finish and establish a new layout while we wait.
+                snap.record.set_string_member ("current_session_id", current_session_id);
                 snap.record.set_boolean_member ("tracking_stopped", true);
                 yield persist (snap, Checkpoint.VIEW);
             } catch (Error e) {
@@ -789,7 +793,12 @@ namespace SessionSaverPlugin {
         }
 
         internal async void save_named (bool update, Json.Object? selected = null) {
-            if (reviewing_layout) return;
+            if (reviewing_layout) {
+                // Coalesce Save As presses during publication. Never repeat an
+                // update or carry an old confirmation into the next dialog.
+                if (!update && publishing_layout != null) repeat_save_as = true;
+                return;
+            }
             reviewing_layout = true;
             try {
                 var target = selected;
@@ -801,6 +810,7 @@ namespace SessionSaverPlugin {
                 bool name_taken = false;
                 while (alive) {
                     named_pending = false;
+                    repeat_save_as = false;
                     var shown = yield review ();
                     var choice = shown.prompt (window, target != null, ref name, name_taken);
                     name_taken = false;
@@ -823,6 +833,11 @@ namespace SessionSaverPlugin {
                     if (!checked_plan.automatic && checked_plan.files != 0) continue;
                     try {
                         yield publish_layout (checked_plan, name, target);
+                        if (repeat_save_as && alive && !closing && !suspended) {
+                            target = null;
+                            name = "";
+                            continue;
+                        }
                         return;
                     } catch (IOError.EXISTS e) {
                         if (target != null) throw e;
@@ -837,7 +852,7 @@ namespace SessionSaverPlugin {
                     }
                 }
             } catch (Error e) { if (alive) notice (window, "Session was not saved. " + e.message); }
-            finally { named_pending = false; reviewing_layout = false; }
+            finally { named_pending = false; reviewing_layout = false; repeat_save_as = false; }
         }
 
         private void save_requested () {

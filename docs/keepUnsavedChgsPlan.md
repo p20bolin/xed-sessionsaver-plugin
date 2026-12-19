@@ -662,6 +662,8 @@ Combine restored files and drafts, waiting windows and skipped files in **one di
 
 When the plugin or automatic recovery is disabled for a live window, checkpoint its covered working state and mark the set `tracking_stopped` before relinquishing the lease. If persistence fails, report the failure and retain the last good record. Stopping tracking is separate from normal close and crash detection. Do not automatically reopen, announce or offer this set by name. Label it **Tracking stopped** in the manager and allow explicit inspection or resume.
 
+Capture edits before detaching the document handlers. If a paired named save is still writing, wait for it to finish and apply the resulting current session ID to the stopped record before committing it.
+
 Native saves and discards while the plugin is disabled can make the recorded text stale. Re-enabling in the same live window reconciles against the current tabs, clears the flag and checkpoints the live state. Recheck the stopped record and claim the lease under the catalog writer lock. Keep the window identity and any renamed title. After deletion allocate a new automatic session ID. If the original identity is in use, belongs to another set or has independent edits, assign fresh window and session IDs to the live tabs and preserve the other set. Do not replay the stopped checkpoint over the live buffers. A later launch after a native close leaves the old set available only through the manager.
 
 ### 7.6 Restore decision table

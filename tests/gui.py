@@ -591,8 +591,14 @@ def layout_timers():
             wait_for(lambda: 'Save Session As' not in windows(), 'confirmed layout')
             wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
                      'named save at writer lock')
+            if name == 'i':
+                keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
             time.sleep(1.2)
         wait_for(lambda: len(catalog()['named_save_history']) == before + 1, timer + ' during save')
+        if name == 'i':
+            wait_for_dialog('Save Session As', 2)
+            keys('Escape')
+            wait_for_focused_xed(1, lambda title: title.startswith('*'), 'only one queued Save As')
         saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
         assert saved['name'] == name and latest()['generation'] == saved['generation']
         assert payload(saved['documents'][0]) == 'x'
@@ -1246,13 +1252,17 @@ def stopped_changes():
     for action in ['rename', 'delete', 'claim']:
         fresh_store('paused-' + action)
         app = start('--new-document')
-        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+        keys('a', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('p', 'Return')
         wait_for(lambda: catalog()['named_save_history'], 'name before stopping')
         keys('b')
         settings('false', 'automatic', SCHEMA)
         wait_for(lambda: latest()['tracking_stopped'], 'stopped before ' + action)
         old = latest()
         history = catalog()['named_save_history']
+        assert old['current_session_id'] == history[-1]['session_id']
+        assert payload(old['documents'][0]) == 'ab'
         sid = old['session_id']
         wid = old['window_id']
         with (store / 'locks' / wid).open() as lock:
@@ -2053,7 +2063,7 @@ def privacy_aside():
 
 def show_revert(shortcut='Control_L+Alt_L+r'):
     keys(shortcut)
-    wait_for(lambda: 'Revert Unsaved Files' in windows(), 'revert checklist')
+    wait_for_dialog('Revert Unsaved Files', 2)
 
 
 def revert_mixed():
@@ -2572,8 +2582,8 @@ def manager_busy():
                 open_first()
         if not append:
             wait_for_xed(caller)
-        wait_for(lambda: len(windows()) == (1 if append else 2) and any(path.name in t for t in windows()),
-                 'request completed after checkpoint')
+        wait_for_focused_xed(1 if append else 2, lambda title: path.name in title,
+                             'focus on requested file after ' + ('Append' if append else 'Open'))
         keys('End', 'y')
         if not append:
             keys('Control_L+q')
@@ -2581,7 +2591,8 @@ def manager_busy():
         quit_app(app)
         sessions = [s for s in catalog()['sessions'].values() if s['type'] == 'automatic']
         assert len(sessions) == (1 if append else 2)
-        assert sorted(payload(d) for s in sessions for d in s['documents']) == ['helloy', 'x']
+        drafts = sorted(payload(d) for s in sessions for d in s['documents'])
+        assert drafts == ['helloy', 'x'], ('Append' if append else 'Open', drafts)
         assert path.read_text() == 'hello\n'
     print('manager_busy passed', flush=True)
 
