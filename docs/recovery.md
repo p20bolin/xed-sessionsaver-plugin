@@ -72,7 +72,7 @@ With automatic recovery enabled, the first window of a new Xed process can repor
 
 - **After interruption**, unclaimed windows with pending edits count even if their last checkpoint was days ago. Starting Xed by opening a file can show this count while keeping your requested file active.
 - **After normal closes**, only a plain launch reports related windows. The trial includes windows closed from 24 hours before the newest eligible window’s last checkpoint onward. Taking the weekend off makes no difference. Closing a window without changes leaves its checkpoint time intact.
-- **With blank-launch resume disabled**, the first window can still report waiting work. No saved tabs open automatically. Later windows in the same process stay quiet.
+- **With blank-launch resume disabled**, the first window can still report waiting work. Xed takes the 24-hour cutoff from the initial catalog, so another process closing a newer window during startup cannot hide related work. No saved tabs open automatically. Later windows in the same process stay quiet.
 
 A window already resumed, still open elsewhere, set aside or marked **Tracking stopped** is excluded. A scratchpad identical to its saved copy in the current layout does not count as pending. Each qualifying window is announced once. Resuming it and leaving pending work again makes it eligible for another notice. You can always check **Tools → Manage Sessions…** even when there is no notice.
 

@@ -308,6 +308,14 @@ namespace SessionSaverPlugin {
             var guard = writer ();
             return latest ();
         }
+        public Catalog read_startup (bool plain, out WaitingNotice waiting) throws Error {
+            // Take the initial lease checks and the catalog snapshot under
+            // one lock. Announcement checks each candidate again later.
+            var guard = writer ();
+            var c = latest ();
+            waiting = new WaitingNotice (this, c, plain);
+            return c;
+        }
         protected virtual void publish_file (string file, string data) throws Error {
             durable (file, data);
         }

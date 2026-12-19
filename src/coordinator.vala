@@ -70,10 +70,10 @@ namespace SessionSaverPlugin {
             try {
                 Catalog c = null;
                 yield run (() => {
-                    c = store.read ();
+                    if (fresh) c = store.read_startup (plain, out waiting);
+                    else c = store.read ();
                     if (!flag (c.root, "imported"))
                         c = store.change ((data) => import_legacy (data, legacy, uris, excluded));
-                    if (fresh) waiting = new WaitingNotice (c, plain);
                 });
                 publish (c);
             } catch (IOError.NOT_SUPPORTED e) {

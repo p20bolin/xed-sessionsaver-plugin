@@ -25,6 +25,7 @@ private void reject_stale (Store store, Route old) throws Error {
 
 internal void routing_tests (string path) throws Error {
     waiting_tests (path + "-waiting");
+    waiting_without_resume (path + "-no-resume");
     scratchpad_routing (path + "-notes");
     partial_routing (path + "-partial");
     unnamed_partial (path + "-unnamed");
@@ -152,8 +153,9 @@ private void waiting_tests (string path) throws Error {
     });
     var preview = store.route ("");
     assert (str (preview.target, "session_id") == ids["reference"]);
-    var plain = new WaitingNotice (initial, true);
-    var explicit = new WaitingNotice (initial, false);
+    WaitingNotice plain, explicit;
+    store.read_startup (true, out plain);
+    store.read_startup (false, out explicit);
     // Change availability and ownership after preview. A window that
     // first appears during startup belongs to a future launch.
     var held = peer.claim (str (initial.lookup (ids["owned"]), "window_id"));
@@ -200,7 +202,8 @@ private void waiting_tests (string path) throws Error {
     held = null;
     // An explicit launch should count every unclaimed crash, irrespective
     // of age, but leave normally closed work eligible for a plain launch.
-    var files = new WaitingNotice (store.read (), false);
+    WaitingNotice files;
+    store.read_startup (false, out files);
     var other = peer.announce (files, null, guard, out windows);
     assert (windows == 2 && flag (other.lookup (recent), "announced") && flag (other.lookup (ids["owned"]), "announced"));
     assert (!flag (other.lookup (ids["older"]), "announced") && !flag (other.lookup (ids["reference"]), "announced"));
@@ -209,8 +212,39 @@ private void waiting_tests (string path) throws Error {
     var reset = store.accept (store.route (ids["idle"]), false, null, out again);
     assert (!flag (reset.lookup (ids["idle"]), "announced"));
     again = null;
-    after = peer.announce (new WaitingNotice (reset, false), null, guard, out windows);
+    store.read_startup (false, out files);
+    after = peer.announce (files, null, guard, out windows);
     assert (windows == 1 && flag (after.lookup (ids["idle"]), "announced"));
+}
+
+private void waiting_without_resume (string path) throws Error {
+    var store = new Store (path, 2);
+    var peer = new Store (path, 2);
+    var ids = new Gee.HashMap<string,string> ();
+    foreach (var note in new string[] {"boundary", "older", "claimed"})
+        ids[note] = str (project_set (store, "", note), "session_id");
+    // A clean set can define the cutoff without being a notice candidate.
+    string clean = str (project_set (store, ""), "session_id");
+    int64 reference = 10 * TimeSpan.DAY;
+    store.change ((c) => {
+        foreach (var id in c.sessions.get_members ()) {
+            var s = c.lookup (id);
+            s.set_int_member ("saved_at", id == clean ? reference : 1);
+            s.set_int_member ("closed_at", id == clean ? reference : reference - TimeSpan.DAY);
+        }
+        c.lookup (ids["older"]).set_int_member ("closed_at", reference - TimeSpan.DAY - 1);
+    });
+    WaitingNotice waiting;
+    var initial = store.read_startup (true, out waiting);
+    // A later close must neither enter the count nor move the cutoff.
+    var held = peer.claim (str (initial.lookup (ids["claimed"]), "window_id"));
+    string later = str (project_set (peer, "", "new"), "session_id");
+    assert (str (store.route ("").target, "session_id") == later);
+    int windows;
+    var after = store.announce (waiting, null, new Cancellable (), out windows);
+    assert (held != null && windows == 1 && flag (after.lookup (ids["boundary"]), "announced"));
+    foreach (var id in new string[] {ids["older"], ids["claimed"], clean, later})
+        assert (!flag (after.lookup (id), "announced"));
 }
 
 private void partial_routing (string path) throws Error {
@@ -295,11 +329,12 @@ private void scratchpad_routing (string path) throws Error {
     store.commit_layout (layout, 0, null, 0, held, () => {});
     var matching = project_set (store, id, "saved");
     assert (store.route (id).pending == null && count (matching) == 1);
-    var c = store.read ();
+    WaitingNotice waiting;
+    var c = store.read_startup (true, out waiting);
     var tab = docs (matching).get_object_element (0);
     assert (str (tab, "document_id") != str (note, "document_id"));
     assert (c.pending_count (matching) == 0);
-    assert (!new WaitingNotice (c, true).has_others (null));
+    assert (!waiting.has_others (null));
 
     // Compare one-to-one and only against untitled copies of this name.
     var extra = duplicate (tab);
