@@ -111,7 +111,15 @@ Moving the cursor, selecting text or switching tabs alone leaves the idle timer 
 
 **Save Session As…** (Ctrl+Alt+S) creates a named layout. **Update Named Session…** targets the current name. The manager's **Update…** button targets the selected named session. Replacements require explicit confirmation. Each successful save appends a sequenced event. Opening or renaming a session and automatic checkpoints leave that order unchanged. Deleting a name removes its associations and reveals the previous surviving save.
 
-**Manage Sessions…** (Ctrl+Alt+M) shows the current name, last named save, automatic status and the layout a window was opened from. Use **[+]** and **[−]** or the right and left arrow keys to inspect a row’s files, folders and status. **Expand All** and **Collapse All** affect the file lists. File rows are for inspection only. The manager follows the selected session and its expanded files when a checkpoint, rename or sort moves it.
+After you confirm a layout save, you can press Ctrl+Alt+S again even while Xed waits for an earlier checkpoint or checks which tabs to include. Repeated presses open one fresh Save Session As dialog after the save succeeds. They never authorize another save. If you stop tracking while a named save finishes, the stopped set keeps the link to the last successfully saved layout.
+
+**Manage Sessions…** (Ctrl+Alt+M) shows the current name, last named save, automatic status and the layout a window was opened from. Use **[+]** and **[−]** or the right and left arrow keys to inspect a row’s files, folders and status. **Expand All** and **Collapse All** affect the file lists. The manager follows selected rows and expanded lists when a checkpoint, rename or sort moves them.
+
+**Copy Path** — Select a file and press **Ctrl+C**, or right-click it and choose **Copy Path**. **Shift+F10** opens the menu at the focused row. Use **Ctrl+Insert** if your keyboard layouts have no Latin C. Select a layout or recovery row to copy every file it lists, even when collapsed. Use Ctrl+click, Shift+click or Shift+arrow keys to select several rows.
+
+Xed copies one full path per file row in list order. Selecting a file and its parent together includes the file once. If two selected sessions list the same file, its path appears once for each session. Session actions such as **Open**, **Rename** and **Delete** require a single session row.
+
+Scratchpads have no path. If the selection has no locations, your clipboard stays unchanged. Remote references use sanitized URIs. Local names containing line breaks or invalid UTF-8 use escaped file URIs to keep each entry on one line.
 
 With **Group by Type** and **All**, each named layout leads a block. Every associated recovery set with pending work has its own **Unsaved changes** row, newest checkpoint first. These rows remain visible when you collapse the layout. Clean sets follow them. An unresolved file moves the block into **Unresolved / Error**. The filters match individual records, including when a set and its layout appear under the same heading. **Current Window** includes the current name even if you never saved it yourself. Click Type, Saved, Session / File or Tabs to sort, then click again to reverse. Disable grouping for a global sort.
 
@@ -131,9 +139,12 @@ Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsave
 
 - Readable files with a verified editing base start checked. **Conflict · Use disk version** replaces the working text with the current disk version, even for a detached conflict. Clear the check to keep your edits.
 - An unavailable, unreadable, missing or unverified source has a disabled checkbox. The draft and its original location stay together.
+- Files and scratchpads outside recovery by your choice show **Excluded from recovery**. They stay open and cannot be checked. When no row is eligible, Xed explains why in a message instead of opening the checklist.
 - Untitled drafts start unchecked. Checking **Discard draft** closes that tab and removes the draft from automatic recovery. A scratchpad previously saved in a named layout stays there.
 
 The button counts the files and drafts selected. **Cancel** keeps everything. Xed loads each selected file before dropping its working version. If loading fails, the file changes during review or another edit arrives, Xed keeps the working version and identifies the problem. Review that tab again. Successful reloads keep their tab positions and establish new editing bases. Recovery checkpoints the resulting window when automatic recovery is enabled. This command never writes the source files or updates a named layout.
+
+If you press Ctrl+Alt+R again while the previous revert is finishing its checkpoint, Xed checks the current tabs once the checkpoint finishes. Repeated presses open at most one new checklist. Any new edits still require your confirmation before Xed discards them.
 
 With position restoration enabled, Revert keeps the cursor and each end of a selection on the same line and at the same character column when possible. If a line is shorter, the position stops before the line ending. If the line no longer exists, the position moves to the end of the document.
 
@@ -168,6 +179,10 @@ Recovery includes ordinary local files on the root filesystem, home (including l
 ## Privacy and maintenance
 
 **Recovery data is plaintext.** Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
+
+Turning recovery off for one tab immediately starts removing that tab’s automatic record, including its base and previous draft, from both catalogs. You can keep editing. Save the tab normally before closing it, or turn recovery back on to resume checkpoints. Other windows, separately saved layouts and other copies of the same file keep their records. Only objects no longer needed by either catalog are removed.
+
+If cleanup fails, the tab stays excluded and Xed warns that earlier data may remain. Check the storage permissions and available space. Use **Clean Unused Objects** for unreferenced data. For a file that is still listed, review the directory exclusion options below. Previous stores, backups and exported files are separate copies.
 
 ### Document size
 

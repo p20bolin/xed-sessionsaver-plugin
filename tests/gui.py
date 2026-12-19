@@ -591,8 +591,14 @@ def layout_timers():
             wait_for(lambda: 'Save Session As' not in windows(), 'confirmed layout')
             wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
                      'named save at writer lock')
+            if name == 'i':
+                keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
             time.sleep(1.2)
         wait_for(lambda: len(catalog()['named_save_history']) == before + 1, timer + ' during save')
+        if name == 'i':
+            wait_for_dialog('Save Session As', 2)
+            keys('Escape')
+            wait_for_focused_xed(1, lambda title: title.startswith('*'), 'only one queued Save As')
         saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
         assert saved['name'] == name and latest()['generation'] == saved['generation']
         assert payload(saved['documents'][0]) == 'x'
@@ -764,22 +770,33 @@ def explicit():
 def named_busy():
     settings(1, 'idle-seconds', SCHEMA)
     app = start('--new-document')
+    before = len(catalog()['named_save_history'])
     writer = (store / 'locks/writer').resolve()
     # Hold the real interprocess writer lock until the idle checkpoint has
     # opened it. Confirm the name while that checkpoint is still blocked.
     with writer.open('r') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        keys('x', 'Control_L+Alt_L+s', 'r', 'a', 'c', 'e')
+        keys('x', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('r', 'a', 'c', 'e')
         wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
                  'checkpoint to reach the writer lock')
         assert 'Save Session As' in windows()
         keys('Return')
-        wait_for(lambda: 'Save Session As' not in windows(), 'name dialog to close')
+        wait_for_focused_xed(1, lambda t: t.startswith('*'), 'name dialog closed')
+        # The confirmed layout is waiting for the earlier checkpoint.
+        # Publication cannot start until we release the writer.
+        keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
     def saved():
         return any(s['name'] == 'race' and payload(s['documents'][0]) == 'x'
                    for s in catalog()['sessions'].values() if s['type'] == 'named')
     wait_for(saved, 'confirmed named save after a busy checkpoint')
+    wait_for_dialog('Save Session As', 2)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda t: t.startswith('*'), 'one queued review before publication')
     quit_app(app)
+    history = catalog()['named_save_history']
+    assert len(history) == before + 1 and history[-1]['session_id'] == latest()['current_session_id']
     print('named_busy passed', flush=True)
 
 
@@ -1246,13 +1263,17 @@ def stopped_changes():
     for action in ['rename', 'delete', 'claim']:
         fresh_store('paused-' + action)
         app = start('--new-document')
-        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+        keys('a', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('p', 'Return')
         wait_for(lambda: catalog()['named_save_history'], 'name before stopping')
         keys('b')
         settings('false', 'automatic', SCHEMA)
         wait_for(lambda: latest()['tracking_stopped'], 'stopped before ' + action)
         old = latest()
         history = catalog()['named_save_history']
+        assert old['current_session_id'] == history[-1]['session_id']
+        assert payload(old['documents'][0]) == 'ab'
         sid = old['session_id']
         wid = old['window_id']
         with (store / 'locks' / wid).open() as lock:
@@ -1883,6 +1904,39 @@ def privacy_move():
     print('privacy_move passed', flush=True)
 
 
+def privacy_opt_out():
+    # Toggle while an automatic capture is already queued. It must finish
+    # before either generation can be cleaned. The named copy is independent.
+    fresh_store('private-scratchpad')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('a', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('p', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'saved scratchpad')
+    layout_id = catalog()['named_save_history'][0]['session_id']
+    layout = catalog()['sessions'][layout_id]
+    sid = latest()['session_id']
+    writer = store / 'locks/writer'
+    with writer.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys('b')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'automatic capture waiting at writer lock')
+        keys('Alt_L+t', 'End', 'Return')
+    previous = store / 'catalog.previous.json'
+    wait_for(lambda: not catalog()['sessions'][sid]['documents'] and
+             not json.loads(previous.read_text())['sessions'][sid]['documents'] and
+             len(list((store / 'objects').iterdir())) == 1, 'scratchpad opt-out after queued capture')
+    assert catalog()['sessions'][layout_id] == layout and payload(layout['documents'][0]) == 'a'
+    keys('Control_L+Alt_L+r')
+    wait_for_dialog('', 2)
+    keys('Return', 'Alt_L+t', 'End', 'Return')
+    quit_app(app)
+    assert payload(catalog()['sessions'][sid]['documents'][0]) == 'ab'
+    print('privacy_opt_out passed', flush=True)
+
+
 def privacy_live():
     fresh_store('privacy-live')
     settings([], 'exclude', SCHEMA)
@@ -2053,7 +2107,56 @@ def privacy_aside():
 
 def show_revert(shortcut='Control_L+Alt_L+r'):
     keys(shortcut)
-    wait_for(lambda: 'Revert Unsaved Files' in windows(), 'revert checklist')
+    wait_for_dialog('Revert Unsaved Files', 2)
+
+
+def revert_excluded():
+    for kind in ('rule', 'tab'):
+        fresh_store('revert-excluded-' + kind)
+        folder = Path('private-' + kind).resolve()
+        folder.mkdir()
+        hidden = folder / 'hidden.txt'
+        ordinary = Path('ordinary.txt').resolve()
+        hidden.write_text('private-base\n')
+        ordinary.write_text('ordinary\n')
+        settings([str(folder)] if kind == 'rule' else [], 'exclude', SCHEMA)
+        settings(1, 'idle-seconds', SCHEMA)
+        app = start(str(hidden), str(ordinary))
+        keys('End', 'x', 'Control_L+Alt_L+Page_Down', 'End', 'y', 'Control_L+Alt_L+Page_Up')
+        wait_for(lambda: catalog()['sessions'] and latest()['documents'][-1].get('draft_object'),
+                 'covered edits checkpointed')
+        if kind == 'tab':
+            keys('End', 'z')
+            wait_for(lambda: 'previous_draft' in latest()['documents'][0], 'two private versions')
+            assert payload(latest()['documents'][0]) == 'private-basexz'
+            settings(120, 'idle-seconds', SCHEMA)
+            keys('Alt_L+t', 'End', 'Return')  # Tools → Toggle Recovery for This Tab
+        # No further edits or timer checkpoint should be necessary.
+        catalogs = [store / name for name in ('catalog.json', 'catalog.previous.json')]
+        wait_for(lambda: all(hidden.name not in f.read_text() for f in catalogs) and
+                 len(list((store / 'objects').iterdir())) == 2, 'private tab and its objects removed')
+        assert {p.read_text() for p in (store / 'objects').iterdir()} == {'ordinary', 'ordinaryy'}
+        assert [d['source_uri'] for d in latest()['documents']] == [ordinary.as_uri()]
+        show_revert()
+        shot('excluded-mixed-' + kind)
+        keys('Home', 'space', 'Alt_L+r')  # The first row stays disabled.
+        wait_for(lambda: not latest()['documents'][0]['modified'], 'ordinary file reverted')
+        wait_for_focused_xed(1, lambda title: hidden.name in title and title.startswith('*'), 'excluded edits kept')
+        keys('Control_L+Alt_L+r')
+        wait_for_dialog('', 2)  # Explanation, never an all-disabled checklist.
+        shot('excluded-only-' + kind)
+        keys('Return')
+        wait_for(lambda: len(windows()) == 1, 'explanation closed')
+        assert hidden.read_text() == 'private-base\n' and ordinary.read_text() == 'ordinary\n'
+        if kind == 'tab':
+            keys('Alt_L+t', 'End', 'Return')
+            quit_app(app)
+            assert payload(latest()['documents'][0]) == 'private-basexz'
+        else:
+            app.kill()
+            app.wait(timeout=5)
+    settings([], 'exclude', SCHEMA)
+    print('revert_excluded passed', flush=True)
 
 
 def revert_mixed():
@@ -2247,6 +2350,43 @@ def revert_lines():
     print('revert_lines passed', flush=True)
 
 
+def revert_repeat():
+    fresh_store('revert-repeat')
+    path = Path('repeat.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x')
+    show_revert()
+    # Hold the final checkpoint while the reloaded tab is already editable.
+    writer = store / 'locks/writer'
+    with writer.open('r') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys('Alt_L+r')
+        wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'reloaded file')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'post-revert checkpoint at writer lock')
+        keys('Control_L+Alt_L+r', 'Control_L+Alt_L+r', 'End', 'y')
+        wait_for_focused_xed(1, lambda t: t.startswith('*'), 'edit after repeat requests')
+    wait_for_dialog('Revert Unsaved Files', 2)
+    # Both tab removal and reconciliation can commit. The second write
+    # may already include the new edit when the next checklist appears.
+    current = latest()
+    clean = current['documents'][0]
+    if clean['modified']:
+        assert payload(clean) == 'basey' and 'previous_draft' not in clean
+        previous = json.loads((store / 'catalog.previous.json').read_text())
+        clean = previous['sessions'][current['session_id']]['documents'][0]
+    assert not clean['modified'] and 'draft_object' not in clean
+    keys('Escape')
+    wait_for_focused_xed(1, lambda t: t.startswith('*'), 'one fresh review cancelled')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['document_id'] == clean['document_id']
+    assert payload(doc, 'base') == 'base' and payload(doc) == 'basey'
+    assert path.read_text() == 'base\n'
+    print('revert_repeat passed', flush=True)
+
+
 def revert_pending_edit():
     # Hold a paste request until the user has reviewed the scratchpad.
     fresh_store('revert-paste')
@@ -2289,7 +2429,9 @@ def revert_pending_edit():
     screen.sync()
     assert payload(latest()['documents'][0]) == 'abc'
     show_revert()
-    keys('space', 'Alt_L+d')
+    # Alt+D must work even before the next GTK idle after the label change.
+    send_key('space')
+    send_key('Alt_L+d')
     wait_for(lambda: not any(s['documents'] for s in catalog()['sessions'].values()), 'last draft removed')
     quit_app(app)
     print('revert_pending_edit passed', flush=True)
@@ -2572,8 +2714,8 @@ def manager_busy():
                 open_first()
         if not append:
             wait_for_xed(caller)
-        wait_for(lambda: len(windows()) == (1 if append else 2) and any(path.name in t for t in windows()),
-                 'request completed after checkpoint')
+        wait_for_focused_xed(1 if append else 2, lambda title: path.name in title,
+                             'focus on requested file after ' + ('Append' if append else 'Open'))
         keys('End', 'y')
         if not append:
             keys('Control_L+q')
@@ -2581,7 +2723,8 @@ def manager_busy():
         quit_app(app)
         sessions = [s for s in catalog()['sessions'].values() if s['type'] == 'automatic']
         assert len(sessions) == (1 if append else 2)
-        assert sorted(payload(d) for s in sessions for d in s['documents']) == ['helloy', 'x']
+        drafts = sorted(payload(d) for s in sessions for d in s['documents'])
+        assert drafts == ['helloy', 'x'], ('Append' if append else 'Open', drafts)
         assert path.read_text() == 'hello\n'
     print('manager_busy passed', flush=True)
 
@@ -2644,6 +2787,84 @@ def manager_pair():
     assert catalog()['sessions'][layout_id] == layout
     assert catalog()['sessions'][newer['session_id']] == newer
     print('manager_pair passed', flush=True)
+
+
+def manager_paths():
+    files = [Path(name).resolve() for name in ['café & notes.txt', 'second #2.txt', 'other.txt']]
+    for path in files:
+        path.write_text('example\n')
+    remote = 'sftp://user:password@example.invalid/file?secret=1'
+    fresh_store('paths-store', [['A', files[0].as_uri(), files[1].as_uri(), remote, files[2].as_uri()]])
+    settings(2, 'order', SCHEMA)
+    settings('false', 'descending', SCHEMA)
+    app = start(str(files[2]))
+    keys('Control_L+n', 'x', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('b', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'layout with scratchpad')
+    select_first()
+    root = screen.screen().root
+    reader = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    clipboard = screen.intern_atom('CLIPBOARD')
+    utf8 = screen.intern_atom('UTF8_STRING')
+
+    def check_paths(*paths):
+        reader.delete_property(utf8)
+        reader.convert_selection(clipboard, utf8, utf8, X.CurrentTime)
+        screen.sync()
+        wait_for(lambda: reader.get_full_property(utf8, utf8) is not None, 'clipboard text')
+        text = reader.get_full_property(utf8, utf8).value.decode()
+        assert text == '\n'.join(map(str, paths)), text
+
+    # Collapsed session, individual file, reverse range, parent plus child.
+    safe = 'sftp://example.invalid/file'
+    keys('Control_L+c')
+    check_paths(*files[:2], safe, files[2])
+    keys('Right', 'Down', 'Control_L+c')
+    check_paths(files[0])
+    keys('Down', 'Shift_L+Up', 'Control_L+c')
+    check_paths(*files[:2])
+    keys('Home', 'Shift_L+Down', 'Return', 'Alt_L+d', 'Control_L+c')
+    assert len(windows()) == 2 and 'Manage Sessions' in windows()
+    check_paths(*files[:2], safe, files[2])
+    # Two distinct file rows in different sessions can refer to the same path.
+    keys('Home', 'Left', 'Shift_L+Down', 'Return', 'Control_L+c')
+    check_paths(*files[:2], safe, files[2], files[2])
+    keys('End', 'Right', 'Down', 'Control_L+c')
+    check_paths(files[2])
+    # A scratchpad without a location must leave the previous clipboard intact.
+    keys('Down', 'Control_L+c')
+    check_paths(files[2])
+    xtest.fake_input(screen, X.MotionNotify, x=35, y=42)
+    keys('Home', 'Right', 'Down', 'Down', 'Shift_L+F10')
+    shot('keyboard-menu')
+    keys('Down', 'Return')
+    check_paths(files[1])
+    # On this private Xvfb display the same physical key now types Cyrillic es.
+    from Xlib.keysymdef.cyrillic import XK_Cyrillic_es
+    code = screen.keysym_to_keycode(XK.string_to_keysym('c'))
+    try:
+        subprocess.run(['setxkbmap', '-layout', 'ru,us'], check=True)
+        assert screen.get_keyboard_mapping(code, 1)[0][0] == XK_Cyrillic_es
+        keys('Up', 'Control_L+c')
+        check_paths(files[0])
+        subprocess.run(['setxkbmap', '-layout', 'ru'], check=True)
+        assert XK.string_to_keysym('c') not in screen.get_keyboard_mapping(code, 1)[0]
+        keys('Down', 'Control_L+Insert')
+        check_paths(files[1])
+    finally:
+        subprocess.run(['setxkbmap', '-layout', 'us'], check=True)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'back to scratchpad')
+    select_first(2)
+    keys('Control_L+c')
+    check_paths(files[2])
+    reader.destroy()
+    keys('Escape')
+    quit_app(app)
+    settings(1, 'order', SCHEMA)
+    settings('true', 'descending', SCHEMA)
+    print('manager_paths passed', flush=True)
 
 
 def manager_refresh():
@@ -2979,11 +3200,11 @@ def saved_version():
     open_first()
     wait_for(lambda: 'Unsaved Work' in windows(), 'saved layout choice')
     keys('Alt_L+s')
-    wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'saved layout')
-    assert not windows()[0].startswith('*')
+    wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'clean saved layout')
     quit_app(app)
     assert catalog()['sessions'][pending['session_id']]['set_aside']
     assert latest()['window_id'] != pending['window_id']
+    assert not latest()['documents'][0]['modified']
     app = start('--new-document')
     open_first()
     wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'no repeat offer')
@@ -3424,15 +3645,15 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--privacy']:
-            scenarios = ['privacy_live', 'privacy_aside', 'privacy_lease', 'privacy_limit',
+            scenarios = ['privacy_live', 'privacy_opt_out', 'privacy_aside', 'privacy_lease', 'privacy_limit',
                          'privacy_lower_limit', 'privacy_move']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
-            scenarios = ['revert_mixed', 'revert_choice', 'revert_changed', 'revert_bom',
-                         'revert_lines', 'revert_pending_edit']
+            scenarios = ['revert_mixed', 'revert_excluded', 'revert_choice', 'revert_changed', 'revert_bom',
+                         'revert_lines', 'revert_repeat', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'manager_self', 'append_drafts',
+            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_self', 'append_drafts',
                          'append_named', 'append_save_as', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:

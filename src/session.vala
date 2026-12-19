@@ -146,6 +146,29 @@ namespace SessionSaverPlugin {
         public bool associated (string wid, Json.Object s) {
             return str (s, "window_id") == wid || latest (wid, str (s, "session_id")) != null;
         }
+        // Both exclusion paths must remove previews and repair active-tab IDs
+        // without turning a privacy edit into a new save.
+        public void retain_documents (Json.Object s, Json.Array keep, bool local) throws Error {
+            if (keep.get_length () == 0 && (named (s) || !local)) {
+                drop (str (s, "session_id"));
+                return;
+            }
+            s.set_array_member ("documents", keep);
+            foreach (var key in new string[] {"preview", "preview_name", "preview_uri"})
+                s.remove_member (key);
+            string active = str (s, "active_document_id");
+            if (active != "") {
+                bool found = false;
+                for (uint i = 0; i < keep.get_length (); i++)
+                    if (str (keep.get_object_element (i), "document_id") == active) found = true;
+                if (!found) {
+                    if (keep.get_length () > 0)
+                        s.set_string_member ("active_document_id", str (keep.get_object_element (0), "document_id"));
+                    else s.set_null_member ("active_document_id");
+                }
+            }
+            put (s, num (s, "generation"), false);
+        }
         public void drop (string id) {
             sessions.remove_member (id);
             if (num (root, "version") == 2) {

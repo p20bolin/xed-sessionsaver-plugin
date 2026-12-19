@@ -662,6 +662,8 @@ Combine restored files and drafts, waiting windows and skipped files in **one di
 
 When the plugin or automatic recovery is disabled for a live window, checkpoint its covered working state and mark the set `tracking_stopped` before relinquishing the lease. If persistence fails, report the failure and retain the last good record. Stopping tracking is separate from normal close and crash detection. Do not automatically reopen, announce or offer this set by name. Label it **Tracking stopped** in the manager and allow explicit inspection or resume.
 
+Capture edits before detaching the document handlers. If a paired named save is still writing, wait for it to finish and apply the resulting current session ID to the stopped record before committing it.
+
 Native saves and discards while the plugin is disabled can make the recorded text stale. Re-enabling in the same live window reconciles against the current tabs, clears the flag and checkpoints the live state. Recheck the stopped record and claim the lease under the catalog writer lock. Keep the window identity and any renamed title. After deletion allocate a new automatic session ID. If the original identity is in use, belongs to another set or has independent edits, assign fresh window and session IDs to the live tabs and preserve the other set. Do not replay the stopped checkpoint over the live buffers. A later launch after a native close leaves the old set available only through the manager.
 
 ### 7.6 Restore decision table
@@ -851,7 +853,9 @@ Session                       Saved            Contents
 [Open] [Open in New Window] [Append] [Rename] [Delete]
 ```
 
-Use a tree model with separate expandable session and unsaved-set rows. Only files are children of those rows. Start collapsed. Provide **[+] / [−]**, **Expand All** and **Collapse All**. List every file with its folder and applicable state, such as unsaved, conflict, missing, unavailable or draft. File rows are view-only. Restore expansion and selection by stable IDs after checkpoints, resorting and catalog refreshes.
+Use a tree model with separate expandable session and unsaved-set rows. Only files are children of those rows. Start collapsed. Provide **[+] / [−]**, **Expand All** and **Collapse All**. List every file with its folder and applicable state, such as unsaved, conflict, missing, unavailable or draft. File rows support inspection and copying paths. Restore expansion and selection by stable IDs after checkpoints, resorting and catalog refreshes.
+
+For [#16](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/16), **Ctrl+C** and **Copy Path** copy the selected locations in list order. Include all files of a selected session, skip scratchpads and count each child row once. Keep session actions restricted to a single session row.
 
 | Action | Result |
 |---|---|
@@ -892,6 +896,7 @@ Phase 1 requires the association data and latest-save display. The expanded hist
 | Modified file with readable original | Checked | Reload from disk, establish a new base and keep the tab open |
 | Conflicting file with readable original | Checked | Apply **Use Disk Version** even when detached. Keep the tab open |
 | Missing, unavailable, unverified or unreadable original | Disabled | Preserve the draft and association |
+| File or scratchpad excluded by directory or per-tab choice | Disabled, labelled **Excluded from recovery** | Keep the live edits. If every row is disabled, explain the reasons without opening the checklist |
 | Untitled draft | Unchecked, labelled **Discard draft** | Close the tab and remove only its automatic draft |
 
 Update the confirmation button as checks change, for example **Revert 3 Files** or **Revert 3 Files and Discard 1 Draft**. Disable it when nothing is selected. Cancel has no effect. Recheck the source and working revision before discarding. If a file can no longer be loaded, retain its working version and identify the failure. Checkpoint the resulting window without altering any named session.
@@ -899,6 +904,8 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 ### 7.9 Preferences and privacy
 
 **R12, R14, R26 · Finding 7 recommendations.** Provide controls for automatic recovery and resume, position restoration, idle and maximum intervals, clean-set retention, recovery folder, excluded directories, per-tab exclusion, manager grouping/filtering/sorting and storage usage and cleanup.
+
+**Per-tab opt-out ([#18](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/18)).** Skip the tab in new captures and remove its automatic recovery record from both catalogs without waiting for another edit. Match by window, automatic session and document ID. Preserve the open buffer, named layouts, independent copies and objects still referenced by either generation. Wait for an in-flight checkpoint and check the lease and generation before removal. Report incomplete cleanup. Directory exclusions retain the separate choices in §7.9.1.
 
 - **Sensitive references.** Recovery Preferences and the user guide should both say “Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.” Repeat this line in the save dialog only under §7.3.1. Exclusions apply to both named layouts and automatic recovery. Match both local and remote prefixes on path boundaries. Apply exclusions to future writes. Offer a separate choice for existing records (§7.9.1).
 - **Document size.** Start with a configurable 10 MiB limit per text document (§10.7). Check source size before a full read and buffer size as it grows, before making additional full snapshots. Show **Over size limit — edits not recovered** in the tab. Keep only the named reference for a sourced file. An oversized untitled draft has no reference to keep. Warn the user and include it in §7.5.1’s uncovered-tab confirmation. Never silently evict a previous valid checkpoint or claim that newer text is covered. Re-evaluate after shrinking or Save As.
@@ -1080,6 +1087,7 @@ These are acceptance criteria for the revised design. The evidence table in §9 
 |---|---|---|
 | N1 | Save a layout with modified files and untitled drafts. Try all three choices. Only Save Files and Session writes originals. Cancel changes neither record. No named record retains sourced-file edits. On save and update, check that a covered layout shows no privacy note. Add a clean reference-only file, follow the note’s link and exclude it. The note disappears and the omission remains visible | R2, R3, R12, R22 |
 | N2 | Kill Xed immediately after a named save, before the timer fires. Open the name explicitly and resume every eligible edit and draft. Simulate checkpoint failure and verify that neither name, association nor history advanced | R4, R14, R20, R22 |
+| N2 · Repeat request | Confirm Save Session As while an earlier checkpoint holds up the save. Press Ctrl+Alt+S twice and release the writer lock. Check for exactly one successful save and one fresh dialog. Cancel it. Repeat while the named save itself is waiting for the lock | R3, R14, R20 |
 | N3 | With recovery off, save dirty files and a named layout without enabling recovery. Verify untitled drafts, no automatic write and a disabled Save Session Only with an offer to enable recovery while sourced edits remain. With recovery on, choose Save Session Only after warnings naming excluded and oversize files. Check that edits stay open, excluded paths are omitted, oversize references survive and all covered edits and drafts commit atomically | R3, R12, R22, R26 |
 | N4 | Save A, B, A, then checkpoint, rename A and delete it. Events retain their order across equal timestamps. B becomes the last surviving save. Deletion preserves automatic work. Check concurrent windows and stale named updates | R4, R14, R20 |
 | N5 | Import URI-only sessions twice, ignoring empty entries. Select a version 1 store with and without optional A and B fields. Verify that both catalogs and all objects stay unchanged. Cancel or choose a fresh destination. Check version 2 activation at D, rejection by the old reader and no C-only rollout | R3, R13, R14, R24 |
@@ -1098,11 +1106,14 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 |---|---|---|
 | M1 | Open a current named project with multiple pending sets. Show one independent row per dirty set and none for clean sets. Collapsing the name leaves pending rows visible. Automatic and All still expose clean records | R21, R23 |
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
-| M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
+| M3 | Expand every kind of row. Check names, folders, states, copying paths from files and sessions, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
 | M5 | Disable Open and Append for This window. Verify its scratchpads stay single and appending an independent layout still copies its drafts. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
+| M7 · Discard shortcut | Select an untitled draft with Space and press Alt+D immediately. Verify the new shortcut works without waiting for GTK to repaint. A paste delivered during the review must still prevent discard | R2, R15, R25 |
+| M7 · Exclusions | Revert a covered file alongside a tab excluded by directory or per-tab choice. Check that only the covered edit is lost. Repeat with only excluded edits and verify the explanation | R2, R12, R25 |
+| M7 · Repeat request | Hold the writer lock while confirming Revert. When the reloaded tab accepts input, press Ctrl+Alt+R twice and edit again. Release the lock. Verify one fresh checklist, cancel it and check that the new edit survives with its original document ID and the disk file is unchanged | R2, R9, R25 |
 
 ### 10.5 Lifecycle, waiting windows and privacy
 
@@ -1128,6 +1139,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | P5 | Exclude a directory with a named reference, a pending draft and a fallback, including an alias. Test Keep, Cancel, declining draft disposal and confirmed removal. For unique test content, verify no matching path, filename or text survives in either catalog or the object store after removal. Preserve open edits, unrelated sessions and shared objects. Repeat with a lease held by another process and an interrupted cleanup, then retry | R12, R14, R15, R26, NFR4 |
 | P5 · Set-aside original | Choose **Keep Them** when excluding a directory, then partially resume an unnamed window that skips an edited file there. Verify cleanup finds the set-aside original. Confirm removal and check both catalogs and the object store for any remaining draft, path or filename for that file. Open the original directly and retrieve its other tabs | R4, R14, R15, R26, NFR4 |
 | P5 · Open dirty tab | Checkpoint an edit and keep the tab open while excluding its directory and confirming removal. Verify the stored draft is gone. Edit again and trigger a checkpoint with a covered tab. Verify neither version of the excluded draft appears in storage and the buffer still contains all edits and is marked modified. Close the tab, cancel the ordinary save prompt, then close the window and verify the prompt again | R2, R7, R12, R15, R17, R26, NFR4 |
+| P5 · Per-tab opt-out | Opt out after two checkpoints and during a queued write. Check both generations and unreferenced objects without another edit. Keep a separately saved scratchpad, a second copy of the same file and other windows intact. Re-enable and recover the latest live text | R2, R12, R14, R15, NFR4 |
 
 ### 10.6 Agreed directions from the December 17 review
 

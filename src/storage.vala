@@ -777,6 +777,12 @@ namespace SessionSaverPlugin {
                 foreach (var rule in dirs)
                     if (!(rule in active)) throw new IOError.BUSY ("Exclusions changed. Review them again.");
             }
+            publish_cleanup (c, prior, changed, old_changed);
+            usage_locked (c, true);
+            return review;
+        }
+
+        private void publish_cleanup (Catalog c, Catalog? prior, bool changed, bool old_changed) throws Error {
             // Never rotate the unsanitized primary into the backup. A failed
             // first write leaves the primary intact. A later interruption can
             // be retried even when only unreferenced objects remain.
@@ -791,8 +797,67 @@ namespace SessionSaverPlugin {
                 if (encode (parse (current).root) != encode (c.root))
                     throw new IOError.INVALID_DATA ("Could not verify the current recovery catalog.");
             }
-            usage_locked (c, true);
-            return review;
+        }
+
+        private bool remove_tab (Catalog c, string id, string wid, string doc_id, bool live,
+                                 Gee.Map<string,string> removed) throws Error {
+            var s = c.lookup (id);
+            if (s == null) return false;
+            if (named (s) || str (s, "window_id") != wid)
+                throw new IOError.BUSY ("This recovery set belongs to another window.");
+            var keep = new Json.Array ();
+            for (uint i = 0; i < docs (s).get_length (); i++) {
+                var d = docs (s).get_object_element (i);
+                if (str (d, "document_id") != doc_id) {
+                    keep.add_object_element (d);
+                    continue;
+                }
+                include_objects (removed, d);
+                if (d.has_member ("previous_draft"))
+                    include_objects (removed, d.get_object_member ("previous_draft"));
+            }
+            if (keep.get_length () == docs (s).get_length ()) return false;
+            c.retain_documents (s, keep, live);
+            c.root.set_int_member ("generation", num (c.root, "generation") + 1);
+            return true;
+        }
+
+        // The same URI can belong to several independent drafts. A tab opt-out
+        // applies only to its document ID within this window's automatic set.
+        public Catalog forget_tab (string id, string wid, string doc_id, int64 expected, Lease? held,
+                                   out string? incomplete) throws Error {
+            incomplete = null;
+            var guard = writer ();
+            var c = latest ();
+            if (version != 2 || c.fallback)
+                throw new IOError.INVALID_DATA ("Repair the recovery catalog before removing records.");
+            var owner = held ?? claim (wid);
+            var s = c.lookup (id);
+            if (!owner.owns (path + "/locks/" + wid) || (s == null ? 0 : num (s, "generation")) != expected)
+                throw new IOError.BUSY ("The recovery set changed. Retry after checking Manage Sessions.");
+            Catalog? prior = regular (previous) ? parse (previous) : null;
+            var removed = new Gee.HashMap<string,string> ();
+            bool changed = remove_tab (c, id, wid, doc_id, held != null, removed);
+            bool old_changed = prior != null && remove_tab (prior, id, wid, doc_id, held != null, removed);
+            try {
+                publish_cleanup (c, prior, changed, old_changed);
+                if (!removed.is_empty) {
+                    var keep = references (c);
+                    if (prior != null) keep.set_all (references (prior));
+                    foreach (var key in removed.keys) {
+                        if (keep.has_key (key) || !Uuid.string_is_valid (key)) continue;
+                        string file = objects + "/" + key;
+                        if (regular (file) && FileUtils.unlink (file) != 0)
+                            throw new IOError.FAILED ("Could not remove unused recovery objects.");
+                    }
+                }
+                return c;
+            } catch (Error e) {
+                // Publication may have completed before object cleanup failed.
+                // Resume the live writer at the actual generation on disk.
+                incomplete = e.message;
+                return latest ();
+            }
         }
 
         public int64 usage (bool clean) throws Error {

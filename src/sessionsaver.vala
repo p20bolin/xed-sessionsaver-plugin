@@ -82,14 +82,17 @@ namespace SessionSaverPlugin {
         internal string current_session_id = "";
         private Cancellable? publishing_layout;
         private bool reviewing_layout;
-        private bool reviewing_revert;
-        private bool reverting;
+        private bool repeat_save_as;
+        private enum RevertPhase { IDLE, REVIEWING, APPLYING, CHECKPOINTING, REQUESTED }
+        private RevertPhase revert_phase = RevertPhase.IDLE;
+        private bool reverting { get { return revert_phase == RevertPhase.APPLYING; } }
         internal bool alive;
         private int64 generation;
         private int64 revision;
         private bool restoring;
         private bool checkpoint_deferred;
         private bool writing;
+        private bool forgetting_tab;
         private bool named_pending;
         private bool closing;
         private bool closing_native;
@@ -342,11 +345,54 @@ namespace SessionSaverPlugin {
         }
         private void toggle () {
             if (window.get_active_document () == null) return;
+            if (forgetting_tab || closing || reverting || core.moving || (paused_state != null && paused_state.pending)) {
+                notice (window, "Recovery is busy. Retry the tab toggle when the current operation finishes.");
+                return;
+            }
             var t = tracked (window.get_active_document ());
             accepting?.cancel ();
             t.opted_out = !t.opted_out;
-            t.probe.begin ();
             changed ();
+            if (t.opted_out && ready && !core.incompatible)
+                forget_tab.begin (str (t.meta, "document_id"));
+            t.probe.begin ();
+        }
+
+        private async void forget_tab (string doc_id) {
+            var app = window.application;
+            app.hold ();
+            forgetting_tab = true;
+            string? incomplete = null;
+            try {
+                // A capture already in the FIFO must finish before we take
+                // the generation and lease. New captures skip the tab.
+                while (writing || core.moving) {
+                    Timeout.add (20, forget_tab.callback);
+                    yield;
+                }
+                var store = core.store;
+                var id = auto_id;
+                var owner = wid;
+                var held = lease;
+                var expected = generation;
+                Catalog cleaned = null;
+                yield core.run (() => {
+                    cleaned = store.forget_tab (id, owner, doc_id, expected, held, out incomplete);
+                });
+                var row = cleaned.lookup (id);
+                generation = row == null ? 0 : num (row, "generation");
+                if (paused_state != null && !paused_state.pending) {
+                    paused_state.generation = generation;
+                    paused_state.stopped = row;
+                }
+                core.publish (cleaned);
+            } catch (Error e) { incomplete = e.message; }
+            finally {
+                forgetting_tab = false;
+                app.release ();
+            }
+            if (incomplete != null && alive)
+                notice (window, "This tab is excluded, but earlier recovery data may remain.\n" + incomplete);
         }
         public void update_state () {}
         public void deactivate () {
@@ -417,7 +463,8 @@ namespace SessionSaverPlugin {
             });
         }
         private bool busy (bool own_save = false, Gee.List<Tracked>? saved = null) {
-            if (!ready || !alive || core.moving || restoring || reverting || writing || (paused_state != null && paused_state.pending) ||
+            if (!ready || !alive || core.moving || restoring || reverting || writing || forgetting_tab ||
+                (paused_state != null && paused_state.pending) ||
                 (!own_save && named_pending) || loads != 0) return true;
             foreach (var d in window.get_documents ()) {
                 var t = tracked (d);
@@ -557,16 +604,20 @@ namespace SessionSaverPlugin {
                     bool safe = true;
                     foreach (var d in window.get_documents ()) {
                         var t = tracked (d);
+                        if (t.opted_out) continue;
                         if (t.probing || t.pending_load || t.tab.get_state () != Xed.TabState.STATE_NORMAL)
                             safe = false;
                     }
                     if (safe) snap = capture ();
                 }
-                while (writing) {
+                while (writing || forgetting_tab) {
                     Timeout.add (20, stop_tracking.callback);
                     yield;
                 }
                 if (snap == null) throw new IOError.PENDING ("A document or recovery operation was still busy.");
+                // The buffers must be captured before deactivation, but a paired
+                // save can finish and establish a new layout while we wait.
+                snap.record.set_string_member ("current_session_id", current_session_id);
                 snap.record.set_boolean_member ("tracking_stopped", true);
                 yield persist (snap, Checkpoint.VIEW);
             } catch (Error e) {
@@ -789,7 +840,13 @@ namespace SessionSaverPlugin {
         }
 
         internal async void save_named (bool update, Json.Object? selected = null) {
-            if (reviewing_layout) return;
+            if (reviewing_layout) {
+                // A confirmed save can be waiting for an earlier checkpoint
+                // or rechecking coverage before publication. Queue only a
+                // fresh Save As, never an update or an earlier confirmation.
+                if (!update && named_pending) repeat_save_as = true;
+                return;
+            }
             reviewing_layout = true;
             try {
                 var target = selected;
@@ -801,6 +858,7 @@ namespace SessionSaverPlugin {
                 bool name_taken = false;
                 while (alive) {
                     named_pending = false;
+                    repeat_save_as = false;
                     var shown = yield review ();
                     var choice = shown.prompt (window, target != null, ref name, name_taken);
                     name_taken = false;
@@ -823,6 +881,11 @@ namespace SessionSaverPlugin {
                     if (!checked_plan.automatic && checked_plan.files != 0) continue;
                     try {
                         yield publish_layout (checked_plan, name, target);
+                        if (repeat_save_as && alive && !closing && !suspended) {
+                            target = null;
+                            name = "";
+                            continue;
+                        }
                         return;
                     } catch (IOError.EXISTS e) {
                         if (target != null) throw e;
@@ -837,7 +900,7 @@ namespace SessionSaverPlugin {
                     }
                 }
             } catch (Error e) { if (alive) notice (window, "Session was not saved. " + e.message); }
-            finally { named_pending = false; reviewing_layout = false; }
+            finally { named_pending = false; reviewing_layout = false; repeat_save_as = false; }
         }
 
         private void save_requested () {
@@ -1092,8 +1155,20 @@ namespace SessionSaverPlugin {
         }
 
         private async void revert_unsaved () {
-            if (reviewing_revert) return;
-            reviewing_revert = true;
+            if (revert_phase != RevertPhase.IDLE) {
+                // The view is editable again during the final checkpoint.
+                // Coalesce requests there, never reuse a previous selection.
+                if (revert_phase == RevertPhase.CHECKPOINTING) revert_phase = RevertPhase.REQUESTED;
+                return;
+            }
+            do {
+                revert_phase = RevertPhase.REVIEWING;
+                yield review_revert ();
+            } while (revert_phase == RevertPhase.REQUESTED && alive && !closing && !suspended);
+            revert_phase = RevertPhase.IDLE;
+        }
+
+        private async void review_revert () {
             try {
                 yield wait_for_revert ();
                 var rows = new Gee.ArrayList<RevertItem> ();
@@ -1115,7 +1190,7 @@ namespace SessionSaverPlugin {
                 if (!alive || closing || !confirm_revert (window, rows)) return;
                 yield wait_for_revert ();
                 var failures = new Gee.ArrayList<string> ();
-                reverting = true;
+                revert_phase = RevertPhase.APPLYING;
                 window.sensitive = false;
                 try {
                     foreach (var item in rows) {
@@ -1125,7 +1200,7 @@ namespace SessionSaverPlugin {
                         catch (Error e) { failures.add (item.label + " — " + e.message); }
                     }
                 } finally {
-                    reverting = false;
+                    revert_phase = RevertPhase.CHECKPOINTING;
                     if (alive) {
                         window.sensitive = true;
                         window.get_active_view ()?.grab_focus ();
@@ -1137,7 +1212,7 @@ namespace SessionSaverPlugin {
                     notice (window, "These changes could not be reverted.\n" + string.joinv ("\n", failures.to_array ()));
             } catch (Error e) {
                 if (alive && !closing) notice (window, e.message);
-            } finally { reviewing_revert = false; }
+            }
         }
 
         internal Tracked blank () { return tracked (window.create_tab (false).get_document ()); }
@@ -1396,12 +1471,12 @@ namespace SessionSaverPlugin {
                 // this request once, using the normal restore cancellation
                 // and timer rules, rather than silently losing the action.
                 int64 deadline = get_monotonic_time () + 2500 * TimeSpan.MILLISECOND;
-                while (writing && alive && !guard.is_cancelled () && get_monotonic_time () < deadline) {
+                while ((writing || forgetting_tab) && alive && !guard.is_cancelled () && get_monotonic_time () < deadline) {
                     Timeout.add (25, open_session.callback);
                     yield;
                 }
                 if (!alive || closing || guard.is_cancelled ()) return;
-                if (writing || core.moving || store != core.store || named_pending)
+                if (writing || forgetting_tab || core.moving || store != core.store || named_pending)
                     throw new IOError.BUSY ("A checkpoint or update is still running. Retry from Manage Sessions.");
                 Json.Object? target = selected;
                 if (!append) {
