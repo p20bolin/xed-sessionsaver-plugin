@@ -30,17 +30,21 @@ namespace SessionSaverPlugin {
                 warnings.add (message);
             }
         }
-        public bool same_coverage (LayoutReview other, bool saved_files = false) {
-            if (automatic != other.automatic || tabs.size != other.tabs.size) return false;
-            for (int i = 0; i < tabs.size; i++) {
-                var a = tabs[i];
-                var b = other.tabs[i];
+        // A non-null set means Save Files and Session finished. Skip only
+        // the copies closed by confirmed writes and compare all survivors.
+        public bool same_coverage (LayoutReview other, Gee.Set<string>? saved_copies = null) {
+            if (automatic != other.automatic || other.retained == 0) return false;
+            int next = 0;
+            foreach (var a in tabs) {
+                if (saved_copies != null && saved_copies.contains (str (a.info, "document_id"))) continue;
+                if (next >= other.tabs.size) return false;
+                var b = other.tabs[next++];
                 if (str (a.info, "document_id") != str (b.info, "document_id") ||
                     a.kind != b.kind || a.location != b.location || a.label != b.label ||
                     a.large != b.large || a.opted_out != b.opted_out ||
-                    (a.dirty != b.dirty && !(saved_files && a.sourced && !b.dirty))) return false;
+                    (a.dirty != b.dirty && !(saved_copies != null && a.sourced && !b.dirty))) return false;
             }
-            return true;
+            return next == other.tabs.size;
         }
         public void verify (string[] filters) throws Error {
             var mounts = new Mounts ();

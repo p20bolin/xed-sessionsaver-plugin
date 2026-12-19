@@ -857,7 +857,7 @@ Use a tree model with separate expandable session and unsaved-set rows. Only fil
 |---|---|
 | Open a named session | Apply the live-owner and pending-work rules in §7.6. Preserve unrelated work by using another window when necessary |
 | Open an unsaved or automatic row | Resume that exact set directly, including a set previously put aside, or switch to its live owner |
-| Select the current automatic set | Mark **This window** and disable **Open** and other ownership-taking actions. Do not issue an ownership popup |
+| Select the current automatic set | Mark **This window** and disable **Open**, **Open in New Window** and **Append**. Do not issue an ownership popup or duplicate the window’s scratchpads |
 | Append | Copy the selected layout or checkpoint. Preserve the destination’s current name and save history. Leave the source set, flags and lease untouched |
 | Rename | Keep the session UUID and event history |
 | Delete an unsaved changes row | Confirm which pending work will be lost. Discard only that set’s pending work. Leave the named layout and other windows untouched. Protect live sets |
@@ -1022,7 +1022,8 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [ ] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
 - [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
-- [ ] **1D** — Verify orderly shutdown, revised named workflow, manager and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
+- [x] **1D** — Group G manager tree, independent filters, ownership and protected Append in isolated profiles (R2, R4, R9, R15, R20, R21, R23). See [manager behavior](recovery.md#managing-layouts-and-automatic-recovery) and M1–M5.
+- [ ] **1D** — Verify orderly shutdown, revised named workflow and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
 
 #### Proposed pull request sequence
 
@@ -1097,7 +1098,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M2 | Mark either side of a pair missing or conflicting. Group the pair under Unresolved / Error once. Verify all matching direct filters and intersections, including Current Window | R20, R21 |
 | M3 | Expand every kind of row. Check complete names, folders, states, view-only file rows, Expand All and Collapse All. Refresh by checkpoint and update from another window. Preserve selection and expansion by UUID | R15, R21 |
 | M4 | Sort by type, timestamp, name and tab count both ways, grouped and ungrouped. Verify ties, adjacent pending rows and remembered preferences after restart | R21 |
-| M5 | Disable Open for This window. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
+| M5 | Disable Open and Append for This window. Verify its scratchpads stay single and appending an independent layout still copies its drafts. Resume a pending row directly. Try Open and Append during a checkpoint in the invoking or destination window. Each request must complete once or show a visible retry message. Delete a closed unsaved row after confirmation. Append a named reference, an identical draft and a different draft to a dirty tab in turn. Only the last adds a detached copy. Verify separate recovery after restart, save-time checks, unchanged destination name and intact source set and lease | R2, R4, R9, R15, R20, R23 |
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
 
@@ -1109,7 +1110,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | L2 | Test Ctrl+W, Close All, cancellation and failed final writes. Quit with one covered dirty file, one untitled draft and one excluded dirty file. Confirm only the excluded item is listed and Close without Saving preserves both covered versions across restart. Repeat with a dirty 11 MiB file, choose Save and verify the window closes without a second quit request. During a slow check, choose Keep Window Open and confirm editing can continue. Disable the plugin, save or discard natively and close. Verify no automatic restore, offer or crash notice. Re-enable in the same window and check the live state, flag reset, single handlers and unchanged file-browser preferences. Repeat after renaming, deleting or claiming the stopped row. Verify the live drafts checkpoint and close successfully without undoing another window’s work | R2, R4–R7, R15, R17, R23 |
 | L3 | Log out of Cinnamon with unsaved files and scratchpads in several windows. Record inhibitor behavior. Cancel once, then proceed. Recover at least the last completed revisions with no normal-close marker | R2, R7, R17 |
 | L4 | Repeat with Cinnamon restart, including an idle window. Compare the stored and recovered revisions after reboot and document any warning | R5, R7, R17 |
-| L5 | Send SIGTERM while idle, editing and writing a checkpoint. Check exit time and last complete revisions. Repeat with forced kill. No partial commit or fabricated normal close | R7, R14, R17 |
+| L5 | Send SIGTERM while idle, editing and writing a checkpoint. Check exit time and last complete revisions. Repeat with forced kill. No partial commit or fabricated normal close. Restart with a checkpointed scratchpad and verify that the latest valid version reopens once and the fallback stays internal | R7, R14, R17 |
 | W1 | Open two sessions sharing five clean files, quit and reopen both. No per-file plugin popup, spurious detached record or reattachment prompt. Repair stale clean flags from the trial. Repeat with the disk absent during checkpoint and back before restore. Verify its identity and clear detached flags on clean files without prompting | R6, R24 |
 | W2 | Edit one shared file in both windows. The first save succeeds. On focus Xed alone reports the disk change. The second save offers one conflict decision. Repeat with resume before the second save. Successful reload establishes a new base | R8, R9, R24 |
 | W3 | Double-click a file, press Ctrl+N immediately and type. Repeat launches with explicit options, stdin pipe, stdin file, `--wait` and an extra window. Preserve launch intent and all new tabs | R5, R6 |

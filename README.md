@@ -21,6 +21,7 @@ meson test -C build --print-errorlogs
 /usr/bin/python3 tests/gui.py --resume
 /usr/bin/python3 tests/gui.py --lifecycle
 /usr/bin/python3 tests/gui.py --waiting
+/usr/bin/python3 tests/gui.py --manager
 ```
 
 The GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts), [resume and ownership](docs/recovery.md#opening-a-layout), [window close and shutdown](docs/recovery.md#what-closes-and-what-survives) and [first-window notices](docs/recovery.md#waiting-windows). The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. The lifecycle tests also use `python3-dbus` and `python3-gi` to simulate the Cinnamon session service. They never log out or reboot the host. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
@@ -29,7 +30,7 @@ The Meson storage tests use simulated mount tables and can run with a tmpfs `/tm
 
 The GUI harness waits for a new active Xed window before typing. Xed 3.9.5 can log a search bar assertion once per window, even with all plugins disabled. The suite accepts that exact diagnostic only after checking the counts per process and reproducing it in an isolated plugin-free run. Compare `events.log` and `xed-control.log` in the test folder. Extra assertions, other critical messages and Pango warnings still fail the run.
 
-For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
+For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The [manager checks](docs/recovery.md#managing-layouts-and-automatic-recovery) cover expansion, selection, direct resume, deletion, competing edits, busy checkpoints and scratchpad recovery. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
 
 ## Per-user installation for a fresh trial
 

@@ -241,6 +241,7 @@ int main (string[] args) {
         var local = local_test_mounts (folder);
         layout_tests (folder + "/layouts", local);
         routing_tests (folder + "/routes");
+        manager_tests ();
         decisions (folder, local);
         mounts (folder);
         stdout.printf ("Recovery tests passed\n");

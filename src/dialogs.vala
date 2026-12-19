@@ -12,9 +12,27 @@ namespace SessionSaverPlugin {
         var dialog = button.get_toplevel () as Xed.FileChooserDialog;
         if (dialog != null && !dialog.get_data<bool> ("recovery-guard")) {
             dialog.set_data<bool> ("recovery-guard", true);
+            dialog.show.connect (suggest_copy_name);
             dialog.response.connect (guard_response);
         }
         return true;
+    }
+    private void suggest_copy_name (Gtk.Widget sender) {
+        var dialog = (Xed.FileChooserDialog) sender;
+        if (dialog.get_action () != Gtk.FileChooserAction.SAVE) return;
+        var window = dialog.get_transient_for () as Xed.Window;
+        var doc = window?.get_active_document ();
+        if (doc == null || doc.get_location () != null) return;
+        var t = doc.get_data<Tracked> ("recovery-document");
+        // Xed uses the tab label for a detached document. Replace only
+        // that initial suggestion, leaving user edits and other tabs alone.
+        if (t == null || t.owner == null || !flag (t.meta, "appended_copy") ||
+            dialog.get_current_name () != doc.get_short_name_for_display ()) return;
+        var name = File.new_for_uri (str (t.meta, "source_uri")).get_basename ();
+        if (name == null || !name.validate ()) return;
+        int dot = name.last_index_of_char ('.');
+        if (dot <= 0 || dot == name.length - 1) dot = name.length;
+        dialog.set_current_name (name.substring (0, dot) + " (copy)" + name.substring (dot));
     }
     private void guard_response (Gtk.Dialog sender, int response) {
         var dialog = (Xed.FileChooserDialog) sender;
@@ -224,19 +242,48 @@ namespace SessionSaverPlugin {
         private Settings p;
         private Gtk.Dialog dialog;
         private Gtk.Label summary;
-        private Gtk.ListStore rows;
+        private Gtk.TreeStore rows;
         private Gtk.TreeView view;
         private bool open;
         private bool refreshing;
-        private Gtk.Button open_here;
-        private Gtk.Button open_new;
+        private bool refresh_again;
+        private bool rebuilding;
+        private Gee.ArrayList<Gtk.Button> actions = new Gee.ArrayList<Gtk.Button> ();
         private Gee.HashSet<string> owners = new Gee.HashSet<string> ();
+        private Gee.HashSet<string> expanded = new Gee.HashSet<string> ();
         private Catalog data;
+        private File home = File.new_for_path (Environment.get_home_dir ());
+        private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP, PAD }
+
+        private string field (Gtk.TreeIter iter, Col key) {
+            string result;
+            rows.get (iter, key, out result);
+            return result;
+        }
         private string selected_id () {
             Gtk.TreeIter iter;
-            string id = "";
-            if (view.get_selection ().get_selected (null, out iter)) rows.get (iter, 0, out id);
-            return id;
+            if (!view.get_selection ().get_selected (null, out iter) || field (iter, Col.DOC) != "") return "";
+            return field (iter, Col.ID);
+        }
+        private void update_actions () {
+            var id = selected_id ();
+            var s = data.lookup (id);
+            bool active = id == w.auto_id;
+            bool locked = owners.contains (id) || (active && s != null && !flag (s, "tracking_stopped"));
+            actions[0].sensitive = actions[1].sensitive = actions[2].sensitive = s != null && !active;
+            actions[3].sensitive = actions[5].sensitive = s != null && !locked;
+            actions[4].sensitive = s != null && named (s);
+        }
+        private void toggle (Gtk.TreePath path) {
+            if (view.is_row_expanded (path)) view.collapse_row (path);
+            else view.expand_row (path, false);
+        }
+        private void remember (Gtk.TreeIter iter, bool show) {
+            if (rebuilding) return;
+            string id = field (iter, Col.ID);
+            if (show) expanded.add (id);
+            else expanded.remove (id);
+            rows.set (iter, Col.TOGGLE, show ? "[−]" : "[+]");
         }
         public Manager (SessionSaverWindow owner) {
             w = owner;
@@ -244,7 +291,7 @@ namespace SessionSaverPlugin {
             data = w.core.catalog;
             dialog = new Gtk.Dialog.with_buttons ("Manage Sessions", w.window,
                 Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, "Close", Gtk.ResponseType.CLOSE);
-            dialog.set_default_size (915, 540);
+            dialog.set_default_size (935, 605);
             var body = dialog.get_content_area ();
             body.margin = 14;
             body.spacing = 10;
@@ -253,14 +300,14 @@ namespace SessionSaverPlugin {
             summary.ellipsize = Pango.EllipsizeMode.END;
             var top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             top.pack_start (summary, true, true);
-            var actions = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var named_actions = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
             var save = new Gtk.Button.with_label ("Save Session As…");
             save.clicked.connect (() => w.save_named.begin (false));
             var update = new Gtk.Button.with_label ("Update Named Session…");
             update.clicked.connect (() => w.save_named.begin (true));
-            actions.add (save);
-            actions.add (update);
-            top.pack_end (actions, false, false);
+            named_actions.add (save);
+            named_actions.add (update);
+            top.pack_end (named_actions, false, false);
             body.pack_start (top, false, false);
             var filters = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             string[] flags = {"group", "only-current", "only-issues"};
@@ -278,19 +325,63 @@ namespace SessionSaverPlugin {
             filter.changed.connect (() => { p.set_int ("filter", filter.active); refresh (); });
             filters.pack_end (filter, false, false);
             body.pack_start (filters, false, false);
-            rows = new Gtk.ListStore (7, typeof (string), typeof (string), typeof (string), typeof (string),
-                typeof (string), typeof (string), typeof (int));
+            rows = new Gtk.TreeStore (11, typeof (string), typeof (string), typeof (string), typeof (string),
+                typeof (string), typeof (string), typeof (int), typeof (string), typeof (string), typeof (string),
+                typeof (uint));
             view = new Gtk.TreeView.with_model (rows);
-            view.set_search_column (3);
-            view.row_activated.connect (() => dialog.response (0));
-            string[] headers = {"Type", "Saved", "Session", "Tabs", "Unsaved"};
+            view.set_search_column (Col.TITLE);
+            view.tooltip_column = Col.TOOLTIP;
+            view.show_expanders = false;
+            view.level_indentation = 18;
+            view.row_expanded.connect ((iter, path) => remember (iter, true));
+            view.row_collapsed.connect ((iter, path) => remember (iter, false));
+            view.row_activated.connect ((path, column) => {
+                if (column != view.get_column (0) && actions[0].sensitive) dialog.response (0);
+            });
+            var toggle_col = new Gtk.TreeViewColumn.with_attributes ("", new Gtk.CellRendererText (), "text", Col.TOGGLE);
+            toggle_col.min_width = 38;
+            view.append_column (toggle_col);
+            view.button_press_event.connect ((event) => {
+                if (event.window != view.get_bin_window () || event.button != 1) return false;
+                Gtk.TreePath path;
+                unowned Gtk.TreeViewColumn col;
+                if (!view.get_path_at_pos ((int) event.x, (int) event.y, out path, out col, null, null) ||
+                    col != toggle_col) return false;
+                if (event.type == Gdk.EventType.BUTTON_PRESS) {
+                    view.grab_focus ();
+                    view.set_cursor (path, null, false);
+                    toggle (path);
+                }
+                return true;
+            });
+            view.key_press_event.connect ((event) => {
+                Gtk.TreePath? path;
+                view.get_cursor (out path, null);
+                if (path == null) return false;
+                switch (event.keyval) {
+                    case Gdk.Key.Right: case Gdk.Key.plus: case Gdk.Key.KP_Add:
+                        view.expand_row (path, false);
+                        return true;
+                    case Gdk.Key.Left: case Gdk.Key.minus: case Gdk.Key.KP_Subtract:
+                        if (!view.collapse_row (path) && path.get_depth () > 1 && path.up ())
+                            view.set_cursor (path, null, false);
+                        return true;
+                    case Gdk.Key.Return: case Gdk.Key.KP_Enter:
+                        if (actions[0].sensitive) dialog.response (0);
+                        return true;
+                }
+                return false;
+            });
+            string[] headers = {"Type", "Saved", "Session / File", "Tabs", "Status"};
             for (int i = 0; i < headers.length; i++) {
                 int index = i;
                 var cell = new Gtk.CellRendererText ();
-                if (i == 2) cell.ellipsize = Pango.EllipsizeMode.MIDDLE;
-                var col = new Gtk.TreeViewColumn.with_attributes (headers[i], cell, "text", i + 1, "weight", 6);
+                if (i == 2 || i == 0 || i == 4) cell.ellipsize = Pango.EllipsizeMode.MIDDLE;
+                var col = new Gtk.TreeViewColumn.with_attributes (headers[i], cell, "text", i + 1, "weight", Col.WEIGHT);
+                if (i == 2) col.add_attribute (cell, "xpad", Col.PAD);
                 col.resizable = true;
                 col.expand = i == 2;
+                col.min_width = i == 0 ? 174 : (i == 4 ? 155 : 50);
                 col.clickable = i < 4;
                 if (i < 4) col.clicked.connect (() => {
                     bool desc = index == p.get_int ("order") ? !p.get_boolean ("descending") : index == 1 || index == 3;
@@ -304,25 +395,26 @@ namespace SessionSaverPlugin {
             scroll.add (view);
             body.pack_start (scroll, true, true);
             var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            string[] commands = {"Open", "Open in New Window", "Append", "Rename", "Update…", "Delete"};
+            string[] commands = {"_Open", "Open in _New Window", "_Append", "_Rename", "_Update…", "_Delete"};
             for (int i = 0; i < commands.length; i++) {
                 int index = i;
-                var b = new Gtk.Button.with_label (commands[i]);
-                if (i == 0) open_here = b;
-                if (i == 1) open_new = b;
+                var b = new Gtk.Button.with_mnemonic (commands[i]);
+                actions.add (b);
                 b.clicked.connect (() => dialog.response (index));
                 ops.add (b);
             }
+            var expand = new Gtk.Button.with_mnemonic ("_Expand All");
+            var collapse = new Gtk.Button.with_mnemonic ("_Collapse All");
+            expand.clicked.connect (() => view.expand_all ());
+            collapse.clicked.connect (() => view.collapse_all ());
+            ops.pack_end (collapse, false, false);
+            ops.pack_end (expand, false, false);
             body.pack_end (ops, false, false);
-            view.get_selection ().changed.connect (() => {
-                bool can_open = selected_id () != w.auto_id;
-                open_here.sensitive = can_open;
-                open_new.sensitive = can_open;
-            });
+            view.get_selection ().changed.connect (() => { if (!rebuilding) update_actions (); });
         }
         private void refresh () {
             if (!open) return;
-            string keep = selected_id ();
+            string keep = "";
             var last = data.latest (w.wid);
             var auto_set = data.lookup (w.auto_id);
             var from = data.lookup (w.opened);
@@ -338,7 +430,7 @@ namespace SessionSaverPlugin {
             summary.label += "\nCurrent session    " + (current == null ? "None" : title (current));
             if (auto_set != null && count (auto_set, true) > 0)
                 summary.label += "\n%d unresolved".printf (count (auto_set, true));
-            var list = new Listing (data, w.wid);
+            var list = new Listing (data, w.wid, w.current_session_id);
             list.filter = p.get_int ("filter");
             list.grouped = p.get_boolean ("group");
             list.current_only = p.get_boolean ("only-current");
@@ -346,56 +438,115 @@ namespace SessionSaverPlugin {
             list.order = p.get_int ("order");
             list.descending = p.get_boolean ("descending");
             for (int i = 0; i < 4; i++) {
-                var column = view.get_column (i);
+                var column = view.get_column (i + 1);
                 column.sort_indicator = i == list.order;
                 column.sort_order = list.descending ? Gtk.SortType.DESCENDING : Gtk.SortType.ASCENDING;
             }
-            var sessions = new Gee.ArrayList<Json.Object> ();
-            foreach (var key in data.sessions.get_members ()) {
-                var s = data.lookup (key);
-                if (list.includes (s)) sessions.add (s);
+            string keep_doc = "";
+            Gtk.TreeIter selected;
+            if (view.get_selection ().get_selected (null, out selected)) {
+                keep = field (selected, Col.ID);
+                keep_doc = field (selected, Col.DOC);
             }
-            sessions.sort (list.compare);
+            rebuilding = true;
             rows.clear ();
+            Gtk.TreePath? selection = null;
+            var paths = new Gee.ArrayList<Gtk.TreePath> ();
             int group = -1;
             string[] groups = {"Unresolved / Error","Current Window","Named","Automatic"};
-            foreach (var s in sessions) {
-                Gtk.TreeIter iter;
-                if (list.grouped && group != list.group (s)) {
-                    group = list.group (s);
-                    rows.append (out iter);
-                    rows.set (iter, 0, "", 1, groups[group], 6, 700);
+            foreach (var block in list.blocks ()) {
+                if (list.grouped && group != block.group) {
+                    group = block.group;
+                    Gtk.TreeIter heading;
+                    rows.append (out heading, null);
+                    rows.set (heading, Col.ID, "", Col.DOC, "", Col.TYPE, groups[group], Col.WEIGHT, 700);
                 }
-                string id = str (s, "session_id");
-                string kind = named (s) ? "Named" : "Automatic";
-                if (id == w.auto_id) kind += " · This window";
-                else if (owners.contains (id)) kind += " · In use " + str (s, "window_id").substring (0, 8);
-                else if (list.catalog.associated (w.wid, s)) kind += " · Current";
-                if (flag (s, "set_aside")) kind += " · Set aside";
-                if (flag (s, "tracking_stopped")) kind += " · Tracking stopped";
-                string label = title (s);
-                if (flag (s, "damaged")) label += "  [Damaged]";
-                for (uint i = 0; i < docs (s).get_length (); i++) {
-                    var d = docs (s).get_object_element (i);
-                    if (unresolved (d)) {
-                        var display = flag (d, "reference_only") ?
-                            File.new_for_uri (str (d, "source_uri")).get_basename () : str (d, "display_name");
-                        label += "\n" + display + " · " + str (d, "source_status");
+                add_row (list, block.lead, false);
+                foreach (var s in block.pending) add_row (list, s, true);
+                foreach (var s in block.clean) add_row (list, s, true);
+            }
+            rows.foreach ((model, path, iter) => {
+                string id = field (iter, Col.ID);
+                if (path.get_depth () == 1 && expanded.contains (id)) paths.add (path.copy ());
+                if (keep != "" && keep == id && field (iter, Col.DOC) == keep_doc) selection = path.copy ();
+                return false;
+            });
+            foreach (var path in paths) view.expand_row (path, false);
+            if (selection != null) view.set_cursor (selection, null, false);
+            rebuilding = false;
+            update_actions ();
+        }
+
+        private void add_row (Listing list, Json.Object s, bool linked) {
+            string id = str (s, "session_id");
+            string kind = named (s) ? "Named" : "Automatic";
+            if (id == w.auto_id) kind += " · This window";
+            else if (owners.contains (id)) kind += "\nIn use · " + str (s, "window_id").substring (0, 8);
+            else if (list.associated (s)) kind += " · Current";
+            int pending = named (s) ? 0 : data.pending_count (s);
+            string label = title (s);
+            var layout = data.lookup (str (s, "current_session_id"));
+            if (layout != null) {
+                if (pending > 0) label = "Unsaved changes" + (str (s, "name") == "" ? "" : " · " + label);
+                if (!linked) label = title (layout) + " · " + label;
+            }
+            var status = new Gee.ArrayList<string> ();
+            if (flag (s, "set_aside")) status.add ("Set aside");
+            if (flag (s, "tracking_stopped")) status.add ("Tracking stopped");
+            if (flag (s, "damaged")) status.add ("Damaged");
+            int issues = count (s, true);
+            if (issues > 0) status.add ("%d unresolved".printf (issues));
+            if (pending > 0) status.add ("%d unsaved".printf (pending));
+            var detail = string.joinv ("\n", status.to_array ());
+            uint n = docs (s).get_length ();
+            Gtk.TreeIter parent;
+            rows.append (out parent, null);
+            rows.set (parent, Col.ID, id, Col.DOC, "", Col.TYPE, kind, Col.TITLE, label,
+                Col.PAD, linked ? 18u : 2u,
+                Col.SAVED, stamp (num (s, "saved_at")), Col.TABS, n.to_string (), Col.STATE, detail,
+                Col.TOGGLE, n == 0 ? "" : (expanded.contains (id) ? "[−]" : "[+]"), Col.WEIGHT, 400,
+                Col.TOOLTIP, Markup.escape_text (label + "\n" + kind + "   " + detail + "\n" + title (s)));
+            for (uint i = 0; i < n; i++) {
+                var d = docs (s).get_object_element (i);
+                string uri = str (d, "source_uri");
+                string name = str (d, "display_name");
+                string folder = "";
+                string full = "";
+                if (uri != "") {
+                    var file = File.new_for_uri (uri);
+                    name = file.get_basename () ?? name;
+                    var parent_dir = file.get_parent ();
+                    if (parent_dir != null) {
+                        full = parent_dir.get_parse_name ();
+                        var relative = home.get_relative_path (parent_dir);
+                        if (parent_dir.equal (home)) folder = "~";
+                        else if (relative != null && relative.validate ()) folder = "~/" + relative;
+                        else folder = full;
                     }
                 }
-                rows.append (out iter);
-                rows.set (iter, 0, id, 1, kind, 2, stamp (num (s, "saved_at")), 3, label,
-                          4, docs (s).get_length ().to_string (), 5, data.pending_count (s).to_string (), 6, 400);
-                if (keep == id) view.get_selection ().select_iter (iter);
+                string state = str (d, "source_status");
+                if (state == "available" || state == "none") state = "";
+                if (state == "" && flag (d, "detached") && !flag (d, "appended_copy")) state = "Detached";
+                if (flag (d, "reference_only")) state = "Reference only\n" + state;
+                if (uri == "") state = "Draft\n" + state;
+                else if (flag (d, "modified")) state = "Unsaved\n" + state;
+                if (flag (d, "appended_copy")) state = "Appended copy\n" + state;
+                string text = name + (folder == "" ? "" : "\n" + folder);
+                string tip = name + (full == "" ? "" : "\n" + full) + "\n" + state;
+                Gtk.TreeIter child;
+                rows.append (out child, parent);
+                rows.set (child, Col.ID, id, Col.DOC, str (d, "document_id"), Col.TITLE, text,
+                    Col.PAD, 34u, Col.STATE, state.strip (), Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (tip));
             }
         }
         private void updated () {
-            data = w.core.catalog;
+            if (num (w.core.catalog.root, "generation") >= num (data.root, "generation"))
+                data = w.core.catalog;
             refresh ();
             reload.begin ();
         }
         private async void reload () {
-            if (refreshing) return;
+            if (refreshing) { refresh_again = true; return; }
             refreshing = true;
             try {
                 Catalog snapshot = null;
@@ -404,18 +555,39 @@ namespace SessionSaverPlugin {
                 yield w.core.run (() => {
                     var store = w.core.store;
                     snapshot = store.read ();
+                    var mounts = new Mounts ();
                     foreach (var key in snapshot.sessions.get_members ()) {
                         var s = snapshot.lookup (key);
                         if (!named (s) && store.in_use (s)) live.add (key);
                         for (uint i = 0; i < docs (s).get_length (); i++) {
                             var d = docs (s).get_object_element (i);
                             try {
-                                if (flag (d, "reference_only")) continue;
-                                var disk = new Disk (d, excluded);
-                                string state = disk.compare (d, store.payload (d, "base"), store.payload (d, "draft"));
-                                if (state == "modified" || state == "clean") state = "available";
+                                string uri = str (d, "source_uri");
+                                if (flag (d, "reference_only")) {
+                                    if (uri.has_prefix ("file:///")) {
+                                        string state = reference_status (uri, excluded, mounts);
+                                        d.set_string_member ("source_status", state);
+                                    }
+                                    continue;
+                                }
+                                string? draft = store.payload (d, "draft");
+                                string? original = store.payload (d, "base");
+                                string state;
+                                if (uri == "") continue;
+                                var source = mounts.inspect (uri, excluded, d);
+                                if (!source.covered) state = "excluded";
+                                else if (!source.available) state = "unavailable";
+                                else if (draft == null) state = file_status (File.new_for_uri (uri));
+                                else {
+                                    var disk = new Disk (d, excluded, mounts);
+                                    state = disk.compare (d, original, draft);
+                                    if (state == "modified" || state == "clean") state = "available";
+                                }
                                 d.set_string_member ("source_status", state);
-                            } catch (Error e) { s.set_boolean_member ("damaged", true); }
+                            } catch (Error e) {
+                                d.set_string_member ("source_status", "damaged");
+                                s.set_boolean_member ("damaged", true);
+                            }
                         }
                     }
                 });
@@ -425,7 +597,13 @@ namespace SessionSaverPlugin {
                     refresh ();
                 }
             } catch (Error e) { if (open) summary.label = e.message; }
-            finally { refreshing = false; }
+            finally {
+                refreshing = false;
+                if (open && refresh_again) {
+                    refresh_again = false;
+                    reload.begin ();
+                }
+            }
         }
         private async void change (Json.Object selected, string? name) {
             try {
@@ -436,17 +614,23 @@ namespace SessionSaverPlugin {
         }
         public void display () {
             open = true;
+            FileMonitor? catalog_monitor = null;
+            try {
+                catalog_monitor = File.new_for_path (w.core.store.path + "/catalog.json").monitor_file (FileMonitorFlags.NONE);
+                catalog_monitor.changed.connect (() => { if (open) reload.begin (); });
+            } catch (Error e) { /* In-process updates still refresh this view. */ }
             w.core.refreshed.connect (updated);
             updated ();
             dialog.show_all ();
             while (w.alive) {
                 int answer = dialog.run ();
                 if (answer < 0) break;
+                if (answer >= actions.size || !actions[answer].sensitive) continue;
                 var s = data.lookup (selected_id ());
                 if (s == null) { notice (dialog, "Select a session first."); continue; }
                 if (answer <= 2) {
                     bool append = answer == 2;
-                    if (!append && !named (s) && str (s, "window_id") == w.wid) continue;
+                    if (!named (s) && str (s, "window_id") == w.wid) continue;
                     w.open_session.begin (s, append, answer == 1);
                     break;
                 } else if (answer == 3) {
@@ -455,10 +639,18 @@ namespace SessionSaverPlugin {
                 } else if (answer == 4) {
                     if (named (s)) w.save_named.begin (true, s);
                     else notice (dialog, "Open the recovery set and use Save Session As to save a layout.");
-                } else if (confirm (dialog, "Delete “" + title (s) + "” including any unsaved drafts?"))
-                    change.begin (s, null);
+                } else {
+                    string question;
+                    var layout = data.lookup (str (s, "current_session_id"));
+                    if (named (s)) question = "Delete the layout “" + title (s) +
+                        "” and its saved scratchpads? Automatic recovery sets will remain available.";
+                    else question = "Delete " + owner_label (s) + (layout == null ? "" : "\nFor “" + title (layout) + "”") +
+                        "\nThis discards this recovery set and its unsaved work. Other windows and layouts are unchanged.";
+                    if (confirm (dialog, question)) change.begin (s, null);
+                }
             }
             open = false;
+            catalog_monitor?.cancel ();
             w.core.refreshed.disconnect (updated);
             dialog.destroy ();
         }

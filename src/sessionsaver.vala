@@ -662,17 +662,24 @@ namespace SessionSaverPlugin {
             return plan;
         }
 
-        private async bool save_sources (LayoutReview plan) throws Error {
+        private async bool save_sources (LayoutReview plan, Gee.Set<string> saved_copies) throws Error {
             var all = layout_documents ();
+            if (all.size != plan.tabs.size) return false;
             var active = window.get_active_tab ();
             for (int i = 0; i < all.size; i++) {
                 var entry = plan.tabs[i];
                 if (!entry.dirty || !entry.sourced) continue;
                 var t = all[i];
-                if (!alive || t.owner != this || t.doc == null || str (t.meta, "source_uri") != str (entry.info, "source_uri"))
+                if (!alive || t.owner != this || t.doc == null ||
+                    str (t.meta, "document_id") != str (entry.info, "document_id") ||
+                    str (t.meta, "source_uri") != str (entry.info, "source_uri"))
                     return false;
                 window.set_active_tab (t.tab);
                 yield t.retry (true, true, null, true);
+                if (alive && t.saved_and_closed) {
+                    saved_copies.add (str (entry.info, "document_id"));
+                    continue;
+                }
                 if (!alive || t.owner != this || t.doc == null || t.native_save_failed || t.doc.get_modified () ||
                     flag (t.meta, "detached") || t.tab.get_state () != Xed.TabState.STATE_NORMAL)
                     return false;
@@ -785,13 +792,14 @@ namespace SessionSaverPlugin {
                     var checked_plan = yield review ();
                     if (!shown.same_coverage (checked_plan) || shown.files != checked_plan.files) continue;
                     if (choice == LayoutChoice.FILES && checked_plan.files > 0) {
-                        if (!(yield save_sources (checked_plan))) {
+                        var saved_copies = new Gee.HashSet<string> ();
+                        if (!(yield save_sources (checked_plan, saved_copies))) {
                             if (alive) notice (window, "Layout unchanged. Finish or cancel outstanding file saves before retrying.");
                             return;
                         }
                         checked_plan = yield review ();
                         if (checked_plan.files != 0) throw new IOError.FAILED ("A source still has unsaved changes.");
-                        if (!shown.same_coverage (checked_plan, true)) continue;
+                        if (!shown.same_coverage (checked_plan, saved_copies)) continue;
                     }
                     if (!checked_plan.automatic && checked_plan.files != 0) continue;
                     try {
@@ -1074,9 +1082,30 @@ namespace SessionSaverPlugin {
             var d = entry.info;
             var uri = str (d, "source_uri");
             var state = entry.state;
-            if (append && uri != "" && window.get_tab_from_location (File.new_for_uri (uri)) != null) {
-                if (!entry.pending_draft) return null;
-                state = "conflict";
+            if (append && uri != "") {
+                var source = File.new_for_uri (uri);
+                bool shared = false;
+                foreach (var doc in window.get_documents ()) {
+                    var other = tracked (doc);
+                    // Detached tabs retain their URI only in recovery metadata.
+                    var location = doc.get_location ();
+                    if (str (other.meta, "source_uri") != uri && (location == null || !location.equal (source)))
+                        continue;
+                    if (entry.draft == null) return null;
+                    if (!other.placeholder && !other.pending_load && !other.probing &&
+                        same_draft (other.meta, other.original, other.text (), d, entry.original, entry.draft))
+                        return null;
+                    shared = true;
+                }
+                if (shared) d.set_boolean_member ("appended_copy", true);
+            }
+            // Keep both versions detached from each other across restarts,
+            // even when the source happens to match the appended text.
+            if (flag (d, "appended_copy") && entry.draft != null) {
+                var copy = blank ();
+                if (state == "clean" || state == "modified" || state == "returned") state = "available";
+                copy.apply (d, entry.draft, entry.original, state);
+                return copy;
             }
             // An open file in *another* window is handled by Xed itself.
             if (state == "available" || state == "clean" || state == "modified")
@@ -1172,7 +1201,8 @@ namespace SessionSaverPlugin {
             Tracked? active = null;
             foreach (var entry in plan.entries) {
                 var t = restore_tab (entry, append);
-                if (t != null && (active == null || entry == plan.active)) active = t;
+                if (t == null) plan.duplicates++;
+                else if (active == null || entry == plan.active) active = t;
             }
             if (active != null) {
                 window.set_active_tab (active.tab);
@@ -1183,8 +1213,12 @@ namespace SessionSaverPlugin {
         }
 
         internal async void open_session (Json.Object? selected, bool append, bool separate = false) {
-            if (restoring || closing || suspended || writing || core.moving || core.incompatible ||
-                (paused_state != null && paused_state.pending)) return;
+            if (restoring || closing || suspended || core.moving || core.incompatible ||
+                (paused_state != null && paused_state.pending)) {
+                if (selected != null && alive && !closing)
+                    show_summary ("Recovery is busy or paused. Retry the session request when ready.");
+                return;
+            }
             bool launch = selected == null;
             Json.Object? restored = null;
             var starter = !append && untouched () ? window.get_active_tab () : null;
@@ -1202,6 +1236,17 @@ namespace SessionSaverPlugin {
             accepting = guard;
             restoring = true;
             try {
+                // A checkpoint can start while the manager is open. Hold
+                // this request once, using the normal restore cancellation
+                // and timer rules, rather than silently losing the action.
+                int64 deadline = get_monotonic_time () + 2500 * TimeSpan.MILLISECOND;
+                while (writing && alive && !guard.is_cancelled () && get_monotonic_time () < deadline) {
+                    Timeout.add (25, open_session.callback);
+                    yield;
+                }
+                if (!alive || closing || guard.is_cancelled ()) return;
+                if (writing || core.moving || store != core.store || named_pending)
+                    throw new IOError.BUSY ("A checkpoint or update is still running. Retry from Manage Sessions.");
                 Json.Object? target = selected;
                 if (!append) {
                     yield core.run (() => { route = store.route (request); });
@@ -1260,7 +1305,7 @@ namespace SessionSaverPlugin {
                 if (held != null) working = updated.lookup (str (fresh == null ? target : fresh.record, "session_id"));
                 dest.populate (plan, append, starter, working, held);
                 if (launch) restored = target;
-                else dest.show_summary (plan.summary (), plan.details ());
+                else dest.show_summary (plan.summary (append), plan.details ());
             } catch (IOError.CANCELLED e) { /* Startup was superseded or recovery settings changed. */ }
               catch (Error e) { if (alive) notice (window, "Cannot open session. " + e.message); }
             finally {
