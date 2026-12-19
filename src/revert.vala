@@ -150,6 +150,9 @@ namespace SessionSaverPlugin {
             row.selected = !row.selected;
             model.set (iter, 0, row.selected);
             revert_count (confirm, rows);
+            // Switching between Revert and Discard changes the mnemonic.
+            // Refresh it before the next key, even when GTK's idle is delayed.
+            dialog.keys_changed ();
         });
         var scroll = new Gtk.ScrolledWindow (null, null);
         scroll.set_size_request (640, 210);

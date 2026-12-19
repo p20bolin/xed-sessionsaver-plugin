@@ -770,22 +770,33 @@ def explicit():
 def named_busy():
     settings(1, 'idle-seconds', SCHEMA)
     app = start('--new-document')
+    before = len(catalog()['named_save_history'])
     writer = (store / 'locks/writer').resolve()
     # Hold the real interprocess writer lock until the idle checkpoint has
     # opened it. Confirm the name while that checkpoint is still blocked.
     with writer.open('r') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        keys('x', 'Control_L+Alt_L+s', 'r', 'a', 'c', 'e')
+        keys('x', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('r', 'a', 'c', 'e')
         wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
                  'checkpoint to reach the writer lock')
         assert 'Save Session As' in windows()
         keys('Return')
-        wait_for(lambda: 'Save Session As' not in windows(), 'name dialog to close')
+        wait_for_focused_xed(1, lambda t: t.startswith('*'), 'name dialog closed')
+        # The confirmed layout is waiting for the earlier checkpoint.
+        # Publication cannot start until we release the writer.
+        keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
     def saved():
         return any(s['name'] == 'race' and payload(s['documents'][0]) == 'x'
                    for s in catalog()['sessions'].values() if s['type'] == 'named')
     wait_for(saved, 'confirmed named save after a busy checkpoint')
+    wait_for_dialog('Save Session As', 2)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda t: t.startswith('*'), 'one queued review before publication')
     quit_app(app)
+    history = catalog()['named_save_history']
+    assert len(history) == before + 1 and history[-1]['session_id'] == latest()['current_session_id']
     print('named_busy passed', flush=True)
 
 
@@ -2418,7 +2429,9 @@ def revert_pending_edit():
     screen.sync()
     assert payload(latest()['documents'][0]) == 'abc'
     show_revert()
-    keys('space', 'Alt_L+d')
+    # Alt+D must work even before the next GTK idle after the label change.
+    send_key('space')
+    send_key('Alt_L+d')
     wait_for(lambda: not any(s['documents'] for s in catalog()['sessions'].values()), 'last draft removed')
     quit_app(app)
     print('revert_pending_edit passed', flush=True)
@@ -3187,11 +3200,11 @@ def saved_version():
     open_first()
     wait_for(lambda: 'Unsaved Work' in windows(), 'saved layout choice')
     keys('Alt_L+s')
-    wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'saved layout')
-    assert not windows()[0].startswith('*')
+    wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'clean saved layout')
     quit_app(app)
     assert catalog()['sessions'][pending['session_id']]['set_aside']
     assert latest()['window_id'] != pending['window_id']
+    assert not latest()['documents'][0]['modified']
     app = start('--new-document')
     open_first()
     wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'no repeat offer')

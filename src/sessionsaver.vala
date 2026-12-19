@@ -841,9 +841,10 @@ namespace SessionSaverPlugin {
 
         internal async void save_named (bool update, Json.Object? selected = null) {
             if (reviewing_layout) {
-                // Coalesce Save As presses during publication. Never repeat an
-                // update or carry an old confirmation into the next dialog.
-                if (!update && publishing_layout != null) repeat_save_as = true;
+                // A confirmed save can be waiting for an earlier checkpoint
+                // or rechecking coverage before publication. Queue only a
+                // fresh Save As, never an update or an earlier confirmation.
+                if (!update && named_pending) repeat_save_as = true;
                 return;
             }
             reviewing_layout = true;
