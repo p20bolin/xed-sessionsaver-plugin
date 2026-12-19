@@ -144,6 +144,8 @@ Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsave
 
 The button counts the files and drafts selected. **Cancel** keeps everything. Xed loads each selected file before dropping its working version. If loading fails, the file changes during review or another edit arrives, Xed keeps the working version and identifies the problem. Review that tab again. Successful reloads keep their tab positions and establish new editing bases. Recovery checkpoints the resulting window when automatic recovery is enabled. This command never writes the source files or updates a named layout.
 
+If you press Ctrl+Alt+R again while the previous revert is finishing its checkpoint, Xed checks the current tabs once the checkpoint finishes. Repeated presses open at most one new checklist. Any new edits still require your confirmation before Xed discards them.
+
 With position restoration enabled, Revert keeps the cursor and each end of a selection on the same line and at the same character column when possible. If a line is shorter, the position stops before the line ending. If the line no longer exists, the position moves to the end of the document.
 
 ### Recovering an earlier draft

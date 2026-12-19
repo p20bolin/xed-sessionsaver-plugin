@@ -1111,6 +1111,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M6 | Resume modified, conflicting, missing, unreadable and untitled documents. With default Revert ticks reload modified and conflicting files in place and retain the others, including untitled text | R9, R25 |
 | M7 | Change ticks, include Discard draft, type after resume, cancel, then confirm. Check the loss warning, button counts, disabled items and a read failure. A named layout stays unchanged | R2, R15, R25 |
 | M7 · Exclusions | Revert a covered file alongside a tab excluded by directory or per-tab choice. Check that only the covered edit is lost. Repeat with only excluded edits and verify the explanation | R2, R12, R25 |
+| M7 · Repeat request | Hold the writer lock while confirming Revert. When the reloaded tab accepts input, press Ctrl+Alt+R twice and edit again. Release the lock. Verify one fresh checklist, cancel it and check that the new edit survives with its original document ID and the disk file is unchanged | R2, R9, R25 |
 
 ### 10.5 Lifecycle, waiting windows and privacy
 

@@ -2339,6 +2339,43 @@ def revert_lines():
     print('revert_lines passed', flush=True)
 
 
+def revert_repeat():
+    fresh_store('revert-repeat')
+    path = Path('repeat.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x')
+    show_revert()
+    # Hold the final checkpoint while the reloaded tab is already editable.
+    writer = store / 'locks/writer'
+    with writer.open('r') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys('Alt_L+r')
+        wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'reloaded file')
+        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
+                 'post-revert checkpoint at writer lock')
+        keys('Control_L+Alt_L+r', 'Control_L+Alt_L+r', 'End', 'y')
+        wait_for_focused_xed(1, lambda t: t.startswith('*'), 'edit after repeat requests')
+    wait_for_dialog('Revert Unsaved Files', 2)
+    # Both tab removal and reconciliation can commit. The second write
+    # may already include the new edit when the next checklist appears.
+    current = latest()
+    clean = current['documents'][0]
+    if clean['modified']:
+        assert payload(clean) == 'basey' and 'previous_draft' not in clean
+        previous = json.loads((store / 'catalog.previous.json').read_text())
+        clean = previous['sessions'][current['session_id']]['documents'][0]
+    assert not clean['modified'] and 'draft_object' not in clean
+    keys('Escape')
+    wait_for_focused_xed(1, lambda t: t.startswith('*'), 'one fresh review cancelled')
+    quit_app(app)
+    doc = latest()['documents'][0]
+    assert doc['document_id'] == clean['document_id']
+    assert payload(doc, 'base') == 'base' and payload(doc) == 'basey'
+    assert path.read_text() == 'base\n'
+    print('revert_repeat passed', flush=True)
+
+
 def revert_pending_edit():
     # Hold a paste request until the user has reviewed the scratchpad.
     fresh_store('revert-paste')
@@ -3600,7 +3637,7 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--revert']:
             scenarios = ['revert_mixed', 'revert_excluded', 'revert_choice', 'revert_changed', 'revert_bom',
-                         'revert_lines', 'revert_pending_edit']
+                         'revert_lines', 'revert_repeat', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
             scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_self', 'append_drafts',

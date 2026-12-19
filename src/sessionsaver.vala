@@ -83,8 +83,9 @@ namespace SessionSaverPlugin {
         private Cancellable? publishing_layout;
         private bool reviewing_layout;
         private bool repeat_save_as;
-        private bool reviewing_revert;
-        private bool reverting;
+        private enum RevertPhase { IDLE, REVIEWING, APPLYING, CHECKPOINTING, REQUESTED }
+        private RevertPhase revert_phase = RevertPhase.IDLE;
+        private bool reverting { get { return revert_phase == RevertPhase.APPLYING; } }
         internal bool alive;
         private int64 generation;
         private int64 revision;
@@ -1153,8 +1154,20 @@ namespace SessionSaverPlugin {
         }
 
         private async void revert_unsaved () {
-            if (reviewing_revert) return;
-            reviewing_revert = true;
+            if (revert_phase != RevertPhase.IDLE) {
+                // The view is editable again during the final checkpoint.
+                // Coalesce requests there, never reuse a previous selection.
+                if (revert_phase == RevertPhase.CHECKPOINTING) revert_phase = RevertPhase.REQUESTED;
+                return;
+            }
+            do {
+                revert_phase = RevertPhase.REVIEWING;
+                yield review_revert ();
+            } while (revert_phase == RevertPhase.REQUESTED && alive && !closing && !suspended);
+            revert_phase = RevertPhase.IDLE;
+        }
+
+        private async void review_revert () {
             try {
                 yield wait_for_revert ();
                 var rows = new Gee.ArrayList<RevertItem> ();
@@ -1176,7 +1189,7 @@ namespace SessionSaverPlugin {
                 if (!alive || closing || !confirm_revert (window, rows)) return;
                 yield wait_for_revert ();
                 var failures = new Gee.ArrayList<string> ();
-                reverting = true;
+                revert_phase = RevertPhase.APPLYING;
                 window.sensitive = false;
                 try {
                     foreach (var item in rows) {
@@ -1186,7 +1199,7 @@ namespace SessionSaverPlugin {
                         catch (Error e) { failures.add (item.label + " — " + e.message); }
                     }
                 } finally {
-                    reverting = false;
+                    revert_phase = RevertPhase.CHECKPOINTING;
                     if (alive) {
                         window.sensitive = true;
                         window.get_active_view ()?.grab_focus ();
@@ -1198,7 +1211,7 @@ namespace SessionSaverPlugin {
                     notice (window, "These changes could not be reverted.\n" + string.joinv ("\n", failures.to_array ()));
             } catch (Error e) {
                 if (alive && !closing) notice (window, e.message);
-            } finally { reviewing_revert = false; }
+            }
         }
 
         internal Tracked blank () { return tracked (window.create_tab (false).get_document ()); }
