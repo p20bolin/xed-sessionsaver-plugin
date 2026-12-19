@@ -59,14 +59,15 @@ namespace SessionSaverPlugin {
         }
     }
 
-    // Only the identity survives disabling the extension. A quick re-enable
-    // waits for the previous writer to finish before reclaiming this set.
+    // Keep the stopped metadata, without a lease or text payloads. A quick
+    // re-enable waits for the previous writer before reclaiming this set.
     internal class Parked : Object {
         public string wid;
         public string id;
         public string opened;
         public string current;
         public int64 generation;
+        public Json.Object? stopped;
         public bool pending;
     }
 
@@ -434,8 +435,33 @@ namespace SessionSaverPlugin {
             }
             return snap;
         }
+        // Keep the parked state until a successful claim. This also covers
+        // retries, an immediate quit and an immediate paired layout save.
+        private async void reclaim (Json.Object working) throws Error {
+            var p = paused_state;
+            if (p == null || p.pending) return;
+            var store = core.store;
+            Lease? held = null;
+            int64 expected = 0;
+            writing = true;
+            try {
+                yield core.run (() => {
+                    expected = store.reclaim (working, p.generation, p.stopped, out held);
+                });
+                if (!automatic () || paused_state != p || core.moving || core.store != store)
+                    throw new IOError.CANCELLED ("Recovery settings changed during reactivation.");
+                lease = held;
+                generation = expected;
+                auto_id = str (working, "session_id");
+                wid = str (working, "window_id");
+                custom_title = str (working, "name");
+                paused_state = null;
+            } finally { writing = false; }
+        }
+
         private async void persist (Snapshot snap, Checkpoint mode = Checkpoint.PERIODIC,
                                     Cancellable? guard = null) throws Error {
+            if (paused_state != null && !paused_state.pending) yield reclaim (snap.record);
             if (generation == 0 && docs (snap.record).get_length () == 0) return;
             writing = true;
             int64 expected = generation;
@@ -533,6 +559,8 @@ namespace SessionSaverPlugin {
                     notice (window, "Could not checkpoint before stopping recovery. " + e.message +
                             "\nThe last checkpoint may still be offered. Check Manage Sessions.");
             } finally {
+                var last = core.catalog.lookup (p.id);
+                if (last != null && num (last, "generation") == generation) p.stopped = last;
                 lease = null;
                 p.generation = generation;
                 p.current = current_session_id;
@@ -548,10 +576,6 @@ namespace SessionSaverPlugin {
                 yield;
             }
             if (!automatic () || paused_state != p) return;
-            if (p != null) {
-                generation = p.generation;
-                paused_state = null;
-            }
             // Rebuild from the tabs that are still open. Native saves and
             // discards made while tracking was off supersede the old text.
             while (automatic () && !closing && busy ()) {
@@ -686,6 +710,13 @@ namespace SessionSaverPlugin {
                     s.set_string_member ("active_document_id", str (entry.info, "document_id"));
             }
 
+            if (plan.automatic && paused_state != null) {
+                int64 before = revision;
+                yield reclaim (working.record);
+                if (revision != before || !automatic ())
+                    throw new IOError.BUSY ("The window changed. Review the layout again.");
+                s.set_string_member ("window_id", wid);
+            }
             var store = core.store;
             var held = lease;
             var id = wid;
@@ -1076,6 +1107,7 @@ namespace SessionSaverPlugin {
                                Json.Object? working, Lease? held) {
             var s = plan.snapshot.record;
             if (working != null) {
+                paused_state = null;
                 lease = held;
                 wid = str (working, "window_id");
                 auto_id = str (working, "session_id");

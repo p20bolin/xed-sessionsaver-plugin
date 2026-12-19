@@ -1208,6 +1208,70 @@ def mixed_close():
     print('mixed_close passed', flush=True)
 
 
+def stopped_changes():
+    for action in ['rename', 'delete', 'claim']:
+        fresh_store('paused-' + action)
+        app = start('--new-document')
+        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
+        wait_for(lambda: catalog()['named_save_history'], 'name before stopping')
+        keys('b')
+        settings('false', 'automatic', SCHEMA)
+        wait_for(lambda: latest()['tracking_stopped'], 'stopped before ' + action)
+        old = latest()
+        history = catalog()['named_save_history']
+        sid = old['session_id']
+        wid = old['window_id']
+        with (store / 'locks' / wid).open() as lock:
+            def released():
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False
+                return True
+
+            wait_for(released, 'stopped lease released')
+            if action != 'claim':
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                select_first(2)
+                # Open and Open in New Window are disabled for this row.
+                keys('Tab', 'Tab')
+                if action == 'rename':
+                    keys('Return')
+                    wait_for(lambda: 'Rename' in windows(), 'rename stopped row')
+                    keys('Control_L+a', 'r', 'Return')
+                    wait_for(lambda: latest()['name'] == 'r', 'renamed stopped row')
+                else:
+                    keys('Tab', 'Tab', 'Return')
+                    wait_for(lambda: len(windows()) == 3, 'confirm deletion')
+                    keys('Left', 'Return')
+                    wait_for(lambda: sid not in catalog()['sessions'], 'deleted stopped row')
+                keys('Escape')
+                wait_for(lambda: len(windows()) == 1, 'return to live editor')
+            keys('c')
+            settings('true', 'automatic', SCHEMA)
+            wait_for(lambda: any(s['type'] == 'automatic' and not s['tracking_stopped']
+                                 and s['documents'] and payload(s['documents'][0]) == 'abc'
+                                 for s in catalog()['sessions'].values()), 'live checkpoint after ' + action)
+            live = latest()
+            assert live['current_session_id'] == old['current_session_id']
+            assert (live['window_id'] == wid) == (action != 'claim')
+            assert (live['session_id'] == sid) == (action == 'rename')
+            keys('d')
+            quit_app(app)
+            closed = latest()
+            assert closed['closed_at'] and closed['session_id'] == live['session_id']
+            assert payload(closed['documents'][0]) == 'abcd'
+            assert catalog()['named_save_history'] == history
+            if action == 'rename':
+                assert closed['name'] == 'r'
+            elif action == 'delete':
+                assert sid not in catalog()['sessions']
+            else:
+                assert catalog()['sessions'][sid] == old
+                assert payload(old['documents'][0]) == 'ab'
+    print('stopped_changes passed', flush=True)
+
+
 def stopped():
     for plugin in [False, True]:
         fresh_store('stop-' + str(plugin))
@@ -2093,7 +2157,7 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
-                         'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+                         'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',

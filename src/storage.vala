@@ -112,6 +112,60 @@ namespace SessionSaverPlugin {
                 return false;
             } catch (IOError.BUSY e) { return true; }
         }
+        // A stopped window holds no lease. Read and claim under the same
+        // writer lock as Manage Sessions so a rename cannot race the claim.
+        public int64 reclaim (Json.Object live, int64 expected, Json.Object? stopped,
+                              out Lease held) throws Error {
+            var guard = writer ();
+            var c = latest ();
+            string wid = str (live, "window_id");
+            var row = c.lookup (str (live, "session_id"));
+            bool available = row == null;
+            if (row == null) {
+                // A different set may already have replaced the deleted one.
+                foreach (var id in c.sessions.get_members ()) {
+                    var other = c.lookup (id);
+                    if (!named (other) && str (other, "window_id") == wid) { available = false; break; }
+                }
+            } else {
+                available = !named (row) && str (row, "window_id") == wid &&
+                    (num (row, "generation") == expected || same_stopped_work (row, stopped));
+            }
+            if (available) {
+                try {
+                    held = claim (wid);
+                    if (row == null) {
+                        // Respect deletion, including deletion of a custom title.
+                        if (expected != 0) live.set_string_member ("session_id", uuid ());
+                        live.set_string_member ("name", "");
+                        return 0;
+                    }
+                    live.set_string_member ("name", str (row, "name"));
+                    return num (row, "generation");
+                } catch (IOError.BUSY e) { /* A different window owns this identity. */ }
+            }
+            // A live owner or independent edits must keep their original
+            // row. Give the still-open tabs their own recovery identity.
+            wid = uuid ();
+            held = claim (wid);
+            live.set_string_member ("window_id", wid);
+            live.set_string_member ("session_id", uuid ());
+            live.set_string_member ("name", "");
+            return 0;
+        }
+
+        private static bool same_stopped_work (Json.Object row, Json.Object? stopped) {
+            if (stopped == null || !flag (row, "tracking_stopped") || !flag (stopped, "tracking_stopped"))
+                return false;
+            var current = duplicate (row);
+            var previous = duplicate (stopped);
+            foreach (var key in new string[] {"generation", "name"}) {
+                current.remove_member (key);
+                previous.remove_member (key);
+            }
+            return current.equal (previous);
+        }
+
         public Route route (string id) throws Error {
             var guard = writer ();
             return new Route (this, latest (), id);

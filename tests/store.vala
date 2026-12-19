@@ -91,6 +91,53 @@ private void window_lifecycle (string path) throws Error {
     assert (refused && encode (store.read ().lookup (id)) == encode (stopped));
 }
 
+private void reclaim_stopped (string path) throws Error {
+    var store = new Store (path, 2);
+    var peer = new Store (path, 2);
+    string wid = uuid ();
+    var paused = make_snapshot (wid, "", "original");
+    string id = str (paused.record, "session_id");
+    paused.record.set_boolean_member ("tracking_stopped", true);
+    store.commit (paused, 0);
+    int64 generation = num (paused.record, "generation");
+    var renamed = peer.manage (paused.record, "Renamed").lookup (id);
+    var local = make_snapshot (wid, "", "live", id);
+    Lease? held;
+    int64 expected = store.reclaim (local.record, generation, paused.record, out held);
+    assert (expected == num (renamed, "generation") && str (local.record, "name") == "Renamed");
+    assert (peer.in_use (renamed));
+    rejected_delete (peer, renamed);
+    held = null;
+
+    // A second user resumed, edited and stopped the same window again.
+    // Even without a live lease the old caller cannot replace those edits.
+    Lease? owner;
+    var active = peer.accept (peer.route (id), false, null, out owner).lookup (id);
+    var newer = make_snapshot (wid, "", "independent", id);
+    newer.record.set_boolean_member ("tracking_stopped", true);
+    peer.commit (newer, num (active, "generation"));
+    owner = null;
+    assert (!store.in_use (newer.record));
+    expected = store.reclaim (local.record, generation, paused.record, out held);
+    assert (expected == 0 && str (local.record, "window_id") != wid);
+    string copy = str (local.record, "session_id");
+    assert (copy != id && str (local.record, "name") == "");
+    var both = store.commit (local, expected);
+    assert (store.payload (docs (both.lookup (id)).get_object_element (0), "draft") == "independent");
+    assert (store.payload (docs (both.lookup (copy)).get_object_element (0), "draft") == "live");
+    held = null;
+
+    // Reusing a free window ID after deletion is safe only while no other
+    // automatic row has since taken the same identity.
+    peer.manage (both.lookup (id), null);
+    var replacement = make_snapshot (wid, "", "replacement");
+    peer.commit (replacement, 0);
+    var later = make_snapshot (wid, "", "later", id);
+    expected = store.reclaim (later.record, generation, paused.record, out held);
+    assert (expected == 0 && str (later.record, "window_id") != wid);
+    assert (str (later.record, "session_id") != id);
+}
+
 private void damage (string path) throws Error {
     var store = new Store (path);
     var wid = uuid ();
@@ -187,6 +234,7 @@ int main (string[] args) {
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
         transactions (folder + "/storage");
         window_lifecycle (folder + "/lifecycle");
+        reclaim_stopped (folder + "/reclaim");
         damage (folder + "/damage");
         draft_tests (folder + "/drafts");
         publication_tests (folder + "/publication");
