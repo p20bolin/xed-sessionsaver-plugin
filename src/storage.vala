@@ -115,14 +115,31 @@ namespace SessionSaverPlugin {
 
         // Reserve a fresh layout's identity before showing any tabs. The empty
         // row lets a second process find its live owner before the first edit.
-        public Catalog accept (Route preview, bool saved, Json.Object? fresh, out Lease? held,
+        public Catalog accept (Route preview, bool saved, Snapshot? fresh, out Lease? held,
                                Cancellable? cancel = null) throws Error {
             Lease? acquired = null;
+            Lease? source_guard = null;
             var result = publish ((c) => {
                 cancel?.set_error_if_cancelled ();
                 var route = new Route (this, c, preview.request);
                 route.verify (preview);
                 var s = route.selected (saved);
+                if (!named (s) && fresh != null) {
+                    // Publish the verified subset and retire the original
+                    // from offers in a single transaction. Keep all of its
+                    // tabs retrievable through the automatic row.
+                    var copy = fresh.record;
+                    if (str (s, "current_session_id") == "" || named (copy) || docs (copy).get_length () == 0)
+                        throw new IOError.BUSY ("The session changed. Open it again.");
+                    source_guard = claim (str (s, "window_id"));
+                    acquired = claim (str (copy, "window_id"));
+                    copy.set_string_member ("current_session_id", str (s, "current_session_id"));
+                    if (str (s, "opened_from") != "")
+                        copy.set_string_member ("opened_from", str (s, "opened_from"));
+                    s.set_boolean_member ("set_aside", true);
+                    c.put (s, num (s, "generation"), false);
+                    return apply_snapshot (c, fresh, 0, false);
+                }
                 if (!named (s)) {
                     acquired = claim (str (s, "window_id"));
                     if (!flag (s, "set_aside") && !flag (s, "tracking_stopped") &&
@@ -139,10 +156,10 @@ namespace SessionSaverPlugin {
                     c.put (pending, num (pending, "generation"), false);
                 }
                 if (fresh != null) {
-                    acquired = claim (str (fresh, "window_id"));
-                    fresh.set_string_member ("current_session_id", route.request);
-                    fresh.set_string_member ("opened_from", route.request);
-                    c.put (fresh, 0);
+                    acquired = claim (str (fresh.record, "window_id"));
+                    fresh.record.set_string_member ("current_session_id", route.request);
+                    fresh.record.set_string_member ("opened_from", route.request);
+                    c.put (fresh.record, 0);
                 }
                 return fresh != null || route.pending != null;
             }, () => { cancel?.set_error_if_cancelled (); });

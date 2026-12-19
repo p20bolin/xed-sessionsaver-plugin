@@ -24,7 +24,7 @@ Xed opens accessible references from their original locations. Inaccessible ones
 
 ## Opening a layout
 
-In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelated work stays open.
+In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelated work stays open. If you type while Xed prepares an explicit **Open**, the requested session opens in a separate window. Typing during automatic startup recovery cancels that restore.
 
 1. If a window is already working on that name, Xed switches to it. The current window takes priority when several match. Otherwise choose an owner. If the desktop blocks activation, look for the matching window ID beside **In use** in the manager. The live window keeps its lease.
 2. If the name has pending edits, Xed offers the newest eligible working set, including its time and counts. **Resume Unsaved Work** continues that window, including newer scratchpad text. **Open Saved Version** opens the layout with current disk files and its saved scratchpads. It marks only the offered set **Set aside**. **Cancel** leaves the offered recovery set and ownership untouched. If a checkpoint for the original window comes due during the offer, Xed runs it when the operation finishes, even after Cancel or when the project opens in another window.
@@ -32,11 +32,13 @@ In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelat
 
 Xed counts pending changes against the current layout. An unchanged scratchpad still appears modified in the editor because it has no filename on disk. Its saved copy already holds the same text, so opening the name skips the offer. New or edited scratchpads and modified files still trigger it. Each saved copy covers one tab, even if several tabs have identical text.
 
+If exclusions or damage prevent a complete resume, Xed saves the recoverable tabs in a new working set linked to the same layout. The original stays in **Automatic** as **Set aside**. Reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
+
 To retrieve work you set aside, open that automatic row directly with recovery enabled. This restores its window identity and makes it eligible for automatic resume again. Other pending sets remain available separately. The dismissible window bar summarizes recovered edits, drafts and skipped or unavailable tabs. Source warnings stay in their tabs.
 
 ## Isolated tests
 
-The [test commands](../README.md#build-and-test) run against the same plugin in fresh profiles. The `--resume` suite covers unchanged and edited scratchpads, unchanged closes, opening the manager while a large background file loads, saved and pending versions, shared files, owner activation, a separate lease holder that cannot be focused, reference-only tabs, source return and explicit launch requests. The reference checks use a separate local mount and an unavailable remote URI. The live mount check redirects a symlink to a different filesystem and verifies that editing and Save As leave both sources untouched. Real network providers, vaults and cross-desktop focus policies still need manual testing.
+The [test commands](../README.md#build-and-test) run against the same plugin in fresh profiles. The `--resume` suite covers unchanged and edited scratchpads, unchanged closes, opening the manager while a large background file loads, saved and pending versions, partial recovery after exclusions or damage, typing during Open, shared files, owner activation, a separate lease holder that cannot be focused, reference-only tabs, source return and explicit launch requests. The reference checks use a separate local mount and an unavailable remote URI. The live mount check redirects a symlink to a different filesystem and verifies that editing and Save As leave both sources untouched. Real network providers, vaults and cross-desktop focus policies still need manual testing.
 
 The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
 

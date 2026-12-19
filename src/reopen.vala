@@ -67,7 +67,9 @@ namespace SessionSaverPlugin {
     internal class RestorePlan : Object {
         public Snapshot snapshot;
         public Gee.ArrayList<RestoreEntry> entries = new Gee.ArrayList<RestoreEntry> ();
-        public bool copy;
+        public bool reserve;
+        public RestoreEntry? active;
+        public Snapshot? partial;
         public int edits;
         public int drafts;
         public int unavailable;
@@ -77,7 +79,7 @@ namespace SessionSaverPlugin {
             snapshot = store.restore (str (target, "session_id"), out damaged);
             if (num (snapshot.record, "generation") != num (target, "generation"))
                 throw new IOError.BUSY ("The session changed. Open it again.");
-            copy = append || damaged || named (target);
+            bool copy = append || damaged || named (target);
             skipped = (int) docs (target).get_length () - (int) docs (snapshot.record).get_length ();
             var mounts = new Mounts ();
             for (uint i = 0; i < docs (snapshot.record).get_length (); i++) {
@@ -91,7 +93,25 @@ namespace SessionSaverPlugin {
                 if (entry.state == "none") drafts++;
                 else if (entry.pending_draft) edits++;
                 else if (entry.state != "available" && entry.state != "clean") unavailable++;
+                if (str (d, "document_id") == str (snapshot.record, "active_document_id")) active = entry;
                 entries.add (entry);
+            }
+            reserve = !copy || (!append && named (target));
+            if (!copy || entries.is_empty) return;
+            // A partial resume needs its own durable working set before we
+            // can set aside the original. Use the same new IDs in the editor.
+            if (!append && !named (target) && str (target, "current_session_id") != "") {
+                partial = new Snapshot (session (uuid ()));
+                reserve = true;
+            }
+            foreach (var entry in entries) {
+                string id = uuid ();
+                entry.info = duplicate (entry.info);
+                entry.info.set_string_member ("document_id", id);
+                if (partial == null) continue;
+                if (entry == (active ?? entries[0]))
+                    partial.record.set_string_member ("active_document_id", id);
+                partial.add (duplicate (entry.info), entry.original, entry.draft);
             }
         }
         public string summary () {

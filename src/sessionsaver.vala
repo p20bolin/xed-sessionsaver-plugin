@@ -90,6 +90,7 @@ namespace SessionSaverPlugin {
         private weak Xed.Tab? first_tab;
         private Gtk.InfoBar? summary_bar;
         private Cancellable? accepting;
+        private bool accepting_launch;
         private bool suspended;
         private bool ready;
         private ulong init_handler;
@@ -183,6 +184,7 @@ namespace SessionSaverPlugin {
         private void plugin_changed (string key) {
             suspended = "restore-tabs" in plugins.get_strv ("active-plugins");
             if (suspended) {
+                accepting?.cancel ();
                 startup = false;
                 Idle.add (() => {
                     if (alive) notice (window, "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery.");
@@ -299,6 +301,7 @@ namespace SessionSaverPlugin {
         private void toggle () {
             if (window.get_active_document () == null) return;
             var t = tracked (window.get_active_document ());
+            accepting?.cancel ();
             t.opted_out = !t.opted_out;
             t.probe.begin ();
             changed ();
@@ -348,7 +351,8 @@ namespace SessionSaverPlugin {
             idle_timer = max_timer = 0;
         }
         internal void changed () {
-            accepting?.cancel ();
+            // Only an unsolicited startup restore can be superseded by typing.
+            if (accepting_launch) accepting?.cancel ();
             publishing_layout?.cancel ();
             revision++;
             schedule_checkpoint ();
@@ -799,11 +803,10 @@ namespace SessionSaverPlugin {
             if (old.owner == this && old.doc.get_location () != null) old.doc.get_file ().set_location (null);
             load_file (d, draft, original, old);
         }
-        private Tracked? restore_tab (RestoreEntry entry, bool copy, bool append) {
+        private Tracked? restore_tab (RestoreEntry entry, bool append) {
             var d = entry.info;
             var uri = str (d, "source_uri");
             var state = entry.state;
-            if (copy) d.set_string_member ("document_id", uuid ());
             if (append && uri != "" && window.get_tab_from_location (File.new_for_uri (uri)) != null) {
                 if (!entry.pending_draft) return null;
                 state = "conflict";
@@ -859,9 +862,8 @@ namespace SessionSaverPlugin {
             }
             Tracked? active = null;
             foreach (var entry in plan.entries) {
-                bool selected = str (entry.info, "document_id") == str (s, "active_document_id");
-                var t = restore_tab (entry, plan.copy, append);
-                if (t != null && (active == null || selected)) active = t;
+                var t = restore_tab (entry, append);
+                if (t != null && (active == null || entry == plan.active)) active = t;
             }
             if (active != null) {
                 window.set_active_tab (active.tab);
@@ -883,17 +885,18 @@ namespace SessionSaverPlugin {
             RestorePlan? plan = null;
             Lease? held = null;
             Catalog? updated = null;
-            Json.Object? fresh = null;
+            Snapshot? fresh = null;
             bool saved = false;
             int64 before = revision;
             var guard = new Cancellable ();
+            accepting_launch = launch;
             accepting = guard;
             restoring = true;
             try {
                 Json.Object? target = selected;
                 if (!append) {
                     yield core.run (() => { route = store.route (request); });
-                    if (!alive || route.target == null) return;
+                    if (!alive || guard.is_cancelled () || route.target == null) return;
                     if (named (route.target)) include_local_owners (this, route);
                     if (!route.owners.is_empty) { activate_owner (this, route); return; }
                     if (route.pending != null) {
@@ -917,13 +920,14 @@ namespace SessionSaverPlugin {
                 }
                 if (!append && !launch && (starter == null || !untouched () ||
                     starter != window.get_active_tab () || lease != null)) separate = true;
-                if (!append && (!plan.copy || named (target))) {
+                if (plan.reserve) {
                     if (!named (target) && !automatic ())
                         throw new IOError.FAILED ("Enable automatic recovery before resuming a working set.");
+                    fresh = plan.partial;
                     if (named (target) && automatic ()) {
                         // Allocate independently of the blank caller. An edit
                         // during publication can force a separate destination.
-                        fresh = session (uuid ());
+                        fresh = new Snapshot (session (uuid ()));
                     }
                     yield core.run (() => { updated = store.accept (route, saved, fresh, out held, guard); });
                     accepting = null;
@@ -931,7 +935,7 @@ namespace SessionSaverPlugin {
                     core.publish (updated);
                 }
                 if (!alive || closing) return;
-                if (starter != null && (!untouched () || starter != window.get_active_tab ())) {
+                if (starter != null && (before != revision || !untouched () || starter != window.get_active_tab ())) {
                     if (launch) return;
                     separate = true;
                 }
@@ -943,12 +947,13 @@ namespace SessionSaverPlugin {
                     starter = null;
                 }
                 Json.Object? working = null;
-                if (held != null) working = updated.lookup (str (fresh ?? target, "session_id"));
+                if (held != null) working = updated.lookup (str (fresh == null ? target : fresh.record, "session_id"));
                 dest.populate (plan, append, starter, working, held);
-            } catch (IOError.CANCELLED e) { /* Startup was superseded by a new tab or edit. */ }
+            } catch (IOError.CANCELLED e) { /* Startup was superseded or recovery settings changed. */ }
               catch (Error e) { if (alive) notice (window, "Cannot open session. " + e.message); }
             finally {
                 accepting = null;
+                accepting_launch = false;
                 restoring = false;
                 if (checkpoint_deferred) {
                     // Cancel and opening elsewhere can leave this window

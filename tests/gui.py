@@ -935,7 +935,7 @@ def exclude():
     print('exclude passed', flush=True)
 
 
-def open_first(kind=1, index=0):
+def select_first(kind=1, index=0):
     settings(kind, 'filter', SCHEMA)
     settings('false', 'group', SCHEMA)
     keys('Control_L+Alt_L+m')
@@ -944,6 +944,10 @@ def open_first(kind=1, index=0):
         keys('Tab')
     keys('Home', *(['Down'] * index))
     shot('selected')
+
+
+def open_first(kind=1, index=0):
+    select_first(kind, index)
     keys('Return')
     wait_for(lambda: 'Manage Sessions' not in windows(), 'manager selection')
 
@@ -994,6 +998,91 @@ def fresh_store(folder, imports=None):
     settings(120, 'idle-seconds', SCHEMA)
     settings('false', 'group', SCHEMA)
     settings(1, 'filter', SCHEMA)
+
+
+def open_while_typing():
+    path = Path('request.txt').resolve()
+    path.write_text('requested\n')
+    for initial in ['m', '']:
+        fresh_store('typing-' + initial, [['Q', path.as_uri()]])
+        app = start('--new-document')
+        if initial:
+            keys(initial)
+        caller = existing_xed()
+        select_first()
+        with (store / 'locks/writer').open('r') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            keys('Return')
+            wait_for(lambda: 'Manage Sessions' not in windows(), 'Open requested')
+            keys('x')
+            assert len(windows()) == 1 and windows()[0].startswith('*')
+        wait_for_xed(caller)
+        wait_for(lambda: len(windows()) == 2 and any(path.name in w for w in windows()),
+                 'requested session in new window')
+        keys('Control_L+q')
+        wait_for(lambda: len(windows()) == 1, 'return to edited caller')
+        quit_app(app)
+        assert payload(latest()['documents'][0]) == initial + 'x'
+    print('open_while_typing passed', flush=True)
+
+
+def partial_resume():
+    local = Path('visible.txt').resolve()
+    private = Path('private/secret.txt').resolve()
+    private.parent.mkdir(exist_ok=True)
+    for path in [local, private]:
+        path.write_text('base\n')
+    for reason in ['excluded', 'damaged']:
+        fresh_store('partial-' + reason, [['Seed', local.as_uri(), private.as_uri()]])
+        app = start('--new-document')
+        open_first()
+        wait_for(lambda: len(windows()) == 1 and local.name in windows()[0], 'seed layout')
+        keys('Control_L+n', 'd', 'Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'new layout')
+        keys('p', 'Return')
+        wait_for(lambda: catalog()['named_save_history'], 'project saved')
+        keys('1')
+        if reason == 'damaged':
+            keys('Control_L+n', 'b', 'Control_L+Alt_L+Page_Up')
+        quit_app(app)
+        old = latest()
+        history = catalog()['named_save_history']
+        assert old['opened_from'] and old['opened_from'] != old['current_session_id']
+        assert payload(old['documents'][2]) == 'd1'
+        if reason == 'excluded':
+            settings([str(private.parent)], 'exclude', SCHEMA)
+        else:
+            (store / 'objects' / old['documents'][3]['draft_object']).write_text('broken')
+
+        for i, key in enumerate(['z', 'q']):
+            app = start('--new-document')
+            open_first()
+            wait_for(lambda: 'Unsaved Work' in windows(), 'pending project')
+            keys('Alt_L+r')
+            if i == 0 and reason == 'damaged':
+                wait_for(lambda: len(windows()) == 2 and 'Unsaved Work' not in windows(),
+                         'damaged sibling notice')
+                keys('Return')
+            wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'),
+                     'active recovered scratchpad')
+            keys('End', key)
+            quit_app(app)
+            resumed = latest()
+            assert resumed['current_session_id'] == old['current_session_id']
+            assert resumed['opened_from'] == old['opened_from']
+            assert len(resumed['documents']) == (2 if reason == 'excluded' else 3)
+            assert payload(resumed['documents'][-1]) == ('d1z' if i == 0 else 'd1zq')
+            assert catalog()['named_save_history'] == history
+            original = catalog()['sessions'][old['session_id']]
+            assert original['set_aside'] and original['documents'] == old['documents']
+            assert payload(original['documents'][2]) == 'd1'
+            if i == 0:
+                copy_id = resumed['window_id']
+                assert copy_id != old['window_id']
+            else:
+                assert resumed['window_id'] == copy_id
+        settings([], 'exclude', SCHEMA)
+    print('partial_resume passed', flush=True)
 
 
 def restore_timers():
@@ -1215,7 +1304,9 @@ def saved_version():
                      key=lambda s: s['saved_at'], reverse=True)
     index = next(i for i, s in enumerate(ordered) if s['session_id'] == pending['session_id'])
     open_first(2, index)
-    wait_for(lambda: not catalog()['sessions'][pending['session_id']]['set_aside'], 'explicit resume')
+    wait_for(lambda: not catalog()['sessions'][pending['session_id']]['set_aside']
+             and len(windows()) == 1 and path.name in windows()[0] and windows()[0].startswith('*'),
+             'explicit resume with modified project tab loaded')
     keys('End', 'e')
     quit_app(app)
     assert latest()['window_id'] == pending['window_id']
@@ -1631,7 +1722,8 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',
-                         'scratchpad', 'last_close', 'live_mount', 'background_load', 'load_race', 'restore_timers']
+                         'scratchpad', 'last_close', 'live_mount', 'background_load', 'load_race', 'restore_timers',
+                         'partial_resume', 'open_while_typing']
             requested = requested[1:]
         for test in requested or scenarios:
             assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')

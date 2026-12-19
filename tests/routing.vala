@@ -18,13 +18,14 @@ private void reject_stale (Store store, Route old) throws Error {
     int64 generation = num (store.read ().root, "generation");
     try {
         Lease? unexpected;
-        store.accept (old, true, session (uuid ()), out unexpected);
+        store.accept (old, true, new Snapshot (session (uuid ())), out unexpected);
     } catch (IOError.BUSY e) { rejected = true; }
     assert (rejected && generation == num (store.read ().root, "generation"));
 }
 
 internal void routing_tests (string path) throws Error {
     scratchpad_routing (path + "-notes");
+    partial_routing (path + "-partial");
     var store = new Store (path, 2);
     var name = session ("", "Project");
     var other = session ("", "Project2");
@@ -82,7 +83,7 @@ internal void routing_tests (string path) throws Error {
 
     var fresh = session (uuid ());
     Lease? held;
-    var c = store.accept (preview, true, fresh, out held);
+    var c = store.accept (preview, true, new Snapshot (fresh), out held);
     string fresh_id = str (fresh, "session_id");
     assert (flag (c.lookup (two), "set_aside") && !flag (c.lookup (one), "set_aside"));
     assert (num (c.lookup (two), "saved_at") == 11 && c.events.get_length () == 0);
@@ -113,14 +114,49 @@ internal void routing_tests (string path) throws Error {
     var canceled = new Cancellable ();
     canceled.cancel ();
     bool failed = false;
-    try { store.accept (store.route (id), true, session (uuid ()), out held, canceled); }
+    try { store.accept (store.route (id), true, new Snapshot (session (uuid ())), out held, canceled); }
     catch (IOError.CANCELLED e) { failed = true; }
     assert (failed && !flag (store.read ().lookup (two), "set_aside"));
     var full = new PublicationStore (path, "full", 2);
     failed = false;
-    try { full.accept (store.route (id), true, session (uuid ()), out held); }
+    try { full.accept (store.route (id), true, new Snapshot (session (uuid ())), out held); }
     catch (FileError.NOSPC e) { failed = true; }
     assert (failed && str (store.route (id).pending, "session_id") == two);
+}
+
+private void partial_routing (string path) throws Error {
+    var store = new Store (path, 2);
+    var name = session ("", "Project");
+    docs (name).add_object_element (document ("file:///project.txt", "project.txt"));
+    store.change ((c) => c.put (name, 0));
+    string id = str (name, "session_id");
+    var original = project_set (store, id, "keep");
+    string old_id = str (original, "session_id");
+    var preview = store.route (id);
+    var copy = new Snapshot (session (uuid ()));
+    string copy_id = str (copy.record, "session_id");
+    var tab = document ("", "recovered");
+    tab.set_boolean_member ("modified", true);
+    copy.add (tab, null, "keep");
+    Lease? held;
+    var full = new PublicationStore (path, "full", 2);
+    bool failed = false;
+    try { full.accept (preview, false, copy, out held); }
+    catch (FileError.NOSPC e) { failed = true; }
+    assert (failed && store.read ().lookup (copy_id) == null);
+    assert (str (store.route (id).pending, "session_id") == old_id);
+
+    var c = store.accept (preview, false, copy, out held);
+    assert (held != null && flag (c.lookup (old_id), "set_aside"));
+    assert (num (c.lookup (old_id), "saved_at") == num (original, "saved_at"));
+    assert (str (store.route (id).owners[0], "session_id") == copy_id);
+    assert (str (store.route (old_id).target, "session_id") == old_id);
+    assert (c.events.get_length () == 0);
+    held = null;
+    // Simulate process loss before the first periodic checkpoint.
+    assert (str (store.route (id).pending, "session_id") == copy_id);
+    foreach (string key in new string[] {old_id, copy_id})
+        assert (store.payload (docs (store.read ().lookup (key)).get_object_element (0), "draft") == "keep");
 }
 
 private void scratchpad_routing (string path) throws Error {
