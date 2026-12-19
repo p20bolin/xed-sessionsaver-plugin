@@ -301,7 +301,7 @@ Keep named sessions until explicitly removed. Retain unresolved and unsaved work
 | Additional boot mount defined only in a systemd unit | Reference only | Outside Phase 1 mount detection |
 | File over the document size limit | Reference only, even on an otherwise eligible disk | None for the oversized text |
 
-**Clean oversized files in the trial.** Under §7.9, only a named layout saves a new reference for a file over the limit. A plain launch resumes the automatic set and therefore skips that clean tab. Group I will check this explicitly in P1 and revisit whether a clean file on an otherwise covered disk should retain a location for automatic resume. Preserve prior valid drafts when a buffer grows past the limit.
+**Clean oversized files in the trial.** Under §7.9, only a named layout saves a new reference for a file over the limit. A plain launch resumes the automatic set and therefore skips that clean tab. Group I keeps this behavior for daily-use review. P1 checks both launch paths and the retention of prior valid drafts when a buffer grows past the limit.
 
 **Paths and filenames can be sensitive.** Phase 1 stores named references in plaintext. Until Phase 2 encryption is available, add sensitive locations to **Recovery Preferences → Excluded directories** before saving a session if their paths or filenames should remain private. This includes locked vaults and network shares. The exclusion must also work for remote location prefixes and aliases. An exclusion blocks new records. For existing copies see §7.9.1.
 
@@ -1024,6 +1024,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
 - [x] **1D** — Group G manager tree, independent filters, ownership and protected Append in isolated profiles (R2, R4, R9, R15, R20, R21, R23). See [manager behavior](recovery.md#managing-layouts-and-automatic-recovery) and M1–M5.
 - [x] **1D** — Group H selective revert in isolated profiles (R2, R9, R15, R25). See [Reverting unsaved files](recovery.md#reverting-unsaved-files) and M6–M7.
+- [x] **1D** — Group I size limits, exclusion cleanup, root and permission guards and verified moves in isolated profiles (R12, R14, R15, R26). See [Privacy and maintenance](recovery.md#privacy-and-maintenance) and P1–P5. Physical filesystem and daily-use checks remain open.
 - [ ] **1D** — Verify orderly shutdown, revised named workflow and selective revert in daily use (R3–R7, R15, R17, R20–R25).
 
 #### Proposed pull request sequence

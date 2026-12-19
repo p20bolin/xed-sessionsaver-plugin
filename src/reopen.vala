@@ -37,7 +37,7 @@ namespace SessionSaverPlugin {
         // Keep the actual draft for the later native load in either case.
         public bool pending_draft { get { return draft != null && state != "clean"; } }
 
-        public RestoreEntry (Json.Object d, Snapshot snap, string[] filters, Mounts mounts) {
+        public RestoreEntry (Json.Object d, Snapshot snap, string[] filters, Mounts mounts, int limit = LAYOUT_LIMIT) {
             info = d;
             string uri = str (d, "source_uri");
             if (flag (d, "reference_only")) {
@@ -55,7 +55,7 @@ namespace SessionSaverPlugin {
                 else state = source.available ? file_status (File.new_for_uri (uri)) : "unavailable";
                 return;
             }
-            var disk = new Disk (d, filters, mounts);
+            var disk = new Disk (d, filters, mounts, limit);
             if (!disk.allowed) { state = "omitted"; return; }
             state = disk.compare (d, original, draft);
             // A disk match is provisional until native_loaded() verifies
@@ -85,7 +85,7 @@ namespace SessionSaverPlugin {
             var mounts = new Mounts ();
             for (uint i = 0; i < docs (snapshot.record).get_length (); i++) {
                 var d = docs (snapshot.record).get_object_element (i);
-                var entry = new RestoreEntry (d, snapshot, filters, mounts);
+                var entry = new RestoreEntry (d, snapshot, filters, mounts, store.limit);
                 if (entry.state == "omitted") {
                     copy = true;
                     skipped++;

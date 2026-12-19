@@ -48,6 +48,7 @@ namespace SessionSaverPlugin {
         }
         public Coordinator (Xed.App app) {
             store = new Store (settings.get_string ("directory"), 2);
+            store.policy = settings;
             store.retention = settings.get_int ("retain");
             first = app.get_main_windows () == null;
             uint8[] args;
@@ -73,7 +74,7 @@ namespace SessionSaverPlugin {
                     if (fresh) c = store.read_startup (plain, out waiting);
                     else c = store.read ();
                     if (!flag (c.root, "imported"))
-                        c = store.change ((data) => import_legacy (data, legacy, uris, excluded));
+                        c = store.change ((data) => import_legacy (data, legacy, uris, excluded, null, store.limit));
                 });
                 publish (c);
             } catch (IOError.NOT_SUPPORTED e) {
@@ -106,6 +107,7 @@ namespace SessionSaverPlugin {
                     // A trial folder is read-only to this build. Only switch
                     // after initializing and verifying a fresh destination.
                     var fresh = new Store (path, 2);
+                    fresh.policy = settings;
                     fresh.retention = store.retention;
                     var old = store.path;
                     Variant saved = settings.get_value ("sessions");
@@ -123,7 +125,7 @@ namespace SessionSaverPlugin {
                             throw new IOError.EXISTS ("Choose an empty directory.");
                         fresh.change ((c) => {
                             if (c.root.has_member ("generation")) throw new IOError.EXISTS ("Folder in use.");
-                            import_legacy (c, saved, uris, filters);
+                            import_legacy (c, saved, uris, filters, null, fresh.limit);
                         });
                         result = fresh.read ();
                     });

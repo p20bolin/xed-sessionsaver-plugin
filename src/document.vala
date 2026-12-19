@@ -32,6 +32,13 @@ namespace SessionSaverPlugin {
         public bool reattaching;
         private bool stopped_autosave;
         private Gtk.InfoBar? bar;
+        private Gtk.InfoBar? size_bar;
+        private uint size_timer;
+        private int measured_revision = -1;
+        private int measured_limit;
+        private bool too_large;
+        private bool large_source;
+        private uint probe_sequence;
         private FileMonitor? monitor;
         private uint retry_id;
         public int revision { get; private set; }
@@ -51,7 +58,7 @@ namespace SessionSaverPlugin {
             meta = document ("", doc.get_short_name_for_display ());
             connect_handlers ();
             if (doc.get_location () != null && tab.get_state () == Xed.TabState.STATE_NORMAL)
-                establish (doc.get_modified () ? null : contents (doc));
+                establish (doc.get_modified () ? null : bounded_text ());
         }
         public void resume (SessionSaverWindow w) {
             owner = w;
@@ -61,10 +68,11 @@ namespace SessionSaverPlugin {
             connect_handlers ();
             var file = doc.get_location ();
             if (file != null && (!doc.get_modified () || file.get_uri () != str (meta, "source_uri")))
-                establish (doc.get_modified () ? null : text ());
+                establish (doc.get_modified () ? null : bounded_text ());
             else if (detached) indicate (str (meta, "source_status"));
             else if (file != null || opted_out) probe.begin ();
             if (recovered) inhibit_autosave ();
+            update_size ();
         }
         private void connect_handlers () {
             doc.loaded.connect (loaded);
@@ -76,6 +84,8 @@ namespace SessionSaverPlugin {
         }
         public void detach_handlers () {
             paused = true;
+            if (size_timer != 0) { Source.remove (size_timer); size_timer = 0; }
+            if (size_bar != null) { size_bar.destroy (); size_bar = null; }
             stop_watch ();
             remove_bar ();
             if (doc != null) {
@@ -104,6 +114,14 @@ namespace SessionSaverPlugin {
             cached = null;
             placeholder = false;
             modified ();
+            if (owner != null && size_timer == 0 &&
+                (size_bar != null || doc.get_char_count () > owner.core.store.limit / 4)) {
+                size_timer = Timeout.add (150, () => {
+                    size_timer = 0;
+                    if (owner != null && doc != null && !pending_load) update_size ();
+                    return false;
+                });
+            }
         }
         public string text () {
             if (cached == null || cached_revision != revision) {
@@ -112,22 +130,59 @@ namespace SessionSaverPlugin {
             }
             return cached;
         }
-        public bool over_limit () {
+        // GTK offsets count characters. Sum line byte lengths only in the
+        // ambiguous range, without allocating a second copy of the buffer.
+        private bool large_buffer (int limit) {
             int chars = doc.get_char_count ();
-            return num (meta, "source_size") > LAYOUT_LIMIT || chars > LAYOUT_LIMIT ||
-                (chars > LAYOUT_LIMIT / 4 && text ().length > LAYOUT_LIMIT);
+            if (chars <= limit / 4) return false;
+            if (chars > limit) return true;
+            if (measured_revision != revision || measured_limit != limit) {
+                int64 bytes = 0;
+                Gtk.TextIter line;
+                doc.get_start_iter (out line);
+                do { bytes += line.get_bytes_in_line (); }
+                while (bytes <= limit && line.forward_line ());
+                measured_limit = limit;
+                measured_revision = revision;
+                too_large = bytes > limit;
+            }
+            return too_large;
+        }
+        private string? bounded_text () {
+            return owner == null || large_buffer (owner.core.store.limit) ? null : text ();
+        }
+        public bool over_limit () {
+            if (owner == null) return true;
+            int limit = owner.core.store.limit;
+            return large_source || num (meta, "source_size") > limit ||
+                (original != null && original.length > limit) || large_buffer (limit);
+        }
+        private void update_size () {
+            if (!over_limit ()) {
+                if (size_bar != null) { size_bar.destroy (); size_bar = null; }
+                return;
+            }
+            if (size_bar != null) return;
+            size_bar = new Gtk.InfoBar ();
+            size_bar.message_type = Gtk.MessageType.WARNING;
+            var label = new Gtk.Label ("Over size limit — edits not recovered");
+            label.tooltip_text = "Save normally or use Save As. Recovery keeps the last eligible checkpoint.";
+            size_bar.get_content_area ().add (label);
+            tab.pack_start (size_bar, false, false);
+            tab.reorder_child (size_bar, 0);
+            size_bar.show_all ();
         }
         private void loaded () {
             // A successful Revert or external reload discards the old edits.
             // A recovery load instead continues the series in native_loaded().
             if (pending_load) return;
-            establish (text ());
+            establish (bounded_text ());
             meta.set_string_member ("draft_epoch", uuid ());
         }
-        private void before_save () { saving = text (); saving_revision = revision; }
+        private void before_save () { saving = bounded_text (); saving_revision = revision; }
         private void saved () {
             if (detached) doc.set_short_name_for_display (null);
-            establish (saving ?? (doc.get_modified () ? null : text ()));
+            establish (saving ?? (doc.get_modified () ? null : bounded_text ()));
             meta.set_string_member ("draft_epoch", uuid ());
             if (saving != null && saving_revision != revision) doc.set_modified (true);
             saving = null;
@@ -138,6 +193,7 @@ namespace SessionSaverPlugin {
             stop_watch ();
             remove_bar ();
             recovered = false;
+            large_source = false;
             placeholder = false;
             if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
             var previous = expected ?? meta;
@@ -159,34 +215,40 @@ namespace SessionSaverPlugin {
         }
         public async void probe () {
             if (owner == null) return;
+            uint sequence = ++probe_sequence;
             var initial = meta;
             var info = duplicate (meta);
             var filters = owner.core.exclusions ();
+            int limit = owner.core.store.limit;
+            if (!detached && original == null && doc.get_location () != null && !doc.get_modified ())
+                original = bounded_text ();
             var loaded = original;
             probing = true;
             Disk disk = null;
             try {
-                yield owner.core.run (() => { disk = new Disk (info, filters); });
-                if (meta != initial || owner == null || doc == null) return;
+                yield owner.core.run (() => { disk = new Disk (info, filters, null, limit); });
+                if (sequence != probe_sequence || meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
+                large_source = disk.status == "over size limit";
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
                 if (disk.mount.blocked && disk.allowed) mount_lost (initial);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (!detached) {
                     remove_bar ();
-                    if (loaded != null && disk.text != loaded && doc.get_modified ()) retry.begin ();
+                    if (!large_source && loaded != null && disk.text != loaded && doc.get_modified ()) retry.begin ();
                 }
+                update_size ();
                 owner.changed ();
-            } catch (Error e) { excluded = true; }
-            finally { if (meta == initial) probing = false; }
+            } catch (Error e) { if (sequence == probe_sequence) excluded = true; }
+            finally { if (sequence == probe_sequence && meta == initial) probing = false; }
         }
         public bool has_draft () {
             if (placeholder) return false;
             // A live detached buffer can still hold its unmodified base.
             // Keep recovered drafts even if GTK resets the modified flag.
             if (detached && recovered) return true;
-            return doc.get_modified () && (original == null || original != text ());
+            return doc.get_modified () && (original == null || over_limit () || original != text ());
         }
         public void capture (Snapshot snap) {
             var d = duplicate (meta);
@@ -240,6 +302,7 @@ namespace SessionSaverPlugin {
             // belongs to the previous metadata and will be ignored.
             probing = false;
             meta = duplicate (d);
+            large_source = state == "over size limit";
             recovered = draft != null;
             if (recovered) inhibit_autosave ();
             pending_load = false;
@@ -265,16 +328,17 @@ namespace SessionSaverPlugin {
                 meta.remove_member ("source_missing_since");
             }
             position (d);
+            update_size ();
             owner.changed ();
         }
         public void native_loaded (Json.Object d, string? draft, string? base_text) {
             pending_load = false;
-            string loaded = text ();
+            string? loaded = bounded_text ();
             establish (loaded, d);
             if (flag (d, "modified") && (draft == null || draft == loaded))
                 meta.set_string_member ("draft_epoch", uuid ());
             if (draft != null && draft != loaded) {
-                if (loaded == base_text) {
+                if (loaded != null && loaded == base_text) {
                     recovered = true;
                     inhibit_autosave ();
                     doc.set_text (draft);
@@ -379,7 +443,7 @@ namespace SessionSaverPlugin {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
             // A loaded document still has its text. Only apply() creates
             // read-only placeholders for entries restored without a buffer.
-            if (!doc.get_modified () && original == null) original = text ();
+            if (!doc.get_modified () && original == null) original = bounded_text ();
             indicate ("unavailable");
         }
         private async void save_native (bool wait) {
@@ -410,7 +474,7 @@ namespace SessionSaverPlugin {
                 return;
             }
             if (placeholder && (excluded || opted_out)) return;
-            if (str (meta, "source_uri") == "" || excluded || opted_out) {
+            if (str (meta, "source_uri") == "" || excluded || opted_out || over_limit ()) {
                 if (save) {
                     // Exclusion stops recovery. It does not make a missing
                     // mount safe to write to via Xed's native save action.
@@ -419,11 +483,15 @@ namespace SessionSaverPlugin {
                     if (uri.has_prefix ("file:///")) {
                         bool blocked = true;
                         try {
-                            yield owner.core.run (() => { blocked = new Mounts ().inspect (uri, {}, source).blocked; });
+                            bool verify = !excluded && !opted_out && str (source, "source_sha256") != "";
+                            yield owner.core.run (() => {
+                                var mount = new Mounts ().inspect (uri, {}, source);
+                                blocked = mount.blocked || (verify && (!mount.available || !Disk.matches_source (source)));
+                            });
                         } catch (Error e) { /* Keep the tab open. */ }
                         if (owner == null || doc == null || str (meta, "source_uri") != uri) return;
                         if (blocked) {
-                            notice (owner.window, "Source unavailable. Check the mount or use Save As.");
+                            notice (owner.window, "Source unavailable or changed. Check the original or use Save As.");
                             return;
                         }
                     }
@@ -444,6 +512,7 @@ namespace SessionSaverPlugin {
                 SourceMount.copy_identity (null, d);
             }
             var filters = owner.core.exclusions ();
+            int limit = owner.core.store.limit;
             var before = revision;
             string? draft = placeholder || (detached && !save && !has_draft ()) ? null : text ();
             Disk disk = null;
@@ -452,7 +521,7 @@ namespace SessionSaverPlugin {
                     var mounts = new Mounts ();
                     if (previous_location != null && mounts.save_as_blocked (locate_uri, previous_location))
                         throw new IOError.FAILED ("Cannot use that location. Check the original mount or choose another file.");
-                    disk = new Disk (d, filters, mounts);
+                    disk = new Disk (d, filters, mounts, limit);
                 });
                 if (owner == null || doc == null || initial != meta || before != revision) return;
                 if (locate_uri != null) disk.mount.remember (d);

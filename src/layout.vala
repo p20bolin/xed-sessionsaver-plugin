@@ -63,6 +63,16 @@ namespace SessionSaverPlugin {
 
     internal enum Coverage { COVERED, REFERENCE, OMITTED }
 
+    // The last verified mount and relative path can still identify the
+    // original when a symlink was removed or retargeted after capture.
+    internal bool known_exclusion (Json.Object record, string[] rules) {
+        string root = str (record, "source_mount");
+        string name = str (record, "source_relative_path");
+        if (rules.length == 0 || !Path.is_absolute (root) || name == "") return false;
+        string path = Filename.canonicalize (name, root);
+        return below (path, root) && explicitly_excluded (File.new_for_path (path).get_uri (), rules);
+    }
+
     // Only this transient object knows about omitted tabs. The dialog and
     // worker operate on metadata copies, never on live GTK buffers.
     internal class LayoutTab : Object {
@@ -75,7 +85,10 @@ namespace SessionSaverPlugin {
         public string? location;
         public bool sourced { get { return str (info, "source_uri") != ""; } }
 
-        public LayoutTab (Json.Object meta, string name, bool edited, bool excluded, bool oversize) {
+        private int limit;
+        public LayoutTab (Json.Object meta, string name, bool edited, bool excluded, bool oversize,
+                          int limit = LAYOUT_LIMIT) {
+            this.limit = limit;
             info = duplicate (meta);
             label = name;
             dirty = edited;
@@ -90,14 +103,14 @@ namespace SessionSaverPlugin {
                 return;
             }
             location = safe_location (str (info, "source_uri"));
-            if (location == null || explicitly_excluded (location, filters)) return;
+            if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters)) return;
             kind = Coverage.REFERENCE;
             if (large || !location.has_prefix ("file:///")) return;
             var disk = mounts.inspect (location, {}, info);
             if (!disk.covered) return;
             Posix.Stat st = {};
             if (disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
-                st.st_size > LAYOUT_LIMIT) { large = true; return; }
+                st.st_size > limit) { large = true; return; }
             kind = Coverage.COVERED;
             if (disk.blocked) {
                 info.set_string_member ("source_status", "unavailable");
@@ -105,7 +118,7 @@ namespace SessionSaverPlugin {
             } else disk.remember (info);
         }
         public void verify (Mounts mounts, string[] filters) throws Error {
-            var current = new LayoutTab (info, label, dirty, opted_out, large);
+            var current = new LayoutTab (info, label, dirty, opted_out, large, limit);
             current.classify (mounts, filters);
             if (kind != current.kind || location != current.location ||
                 str (info, "source_status") != str (current.info, "source_status"))

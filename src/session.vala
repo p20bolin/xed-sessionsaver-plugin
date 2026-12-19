@@ -296,13 +296,15 @@ namespace SessionSaverPlugin {
     // Snapshot payloads live only until the worker publishes immutable objects.
     internal class Snapshot : Object {
         public Json.Object record;
-        // A draft which has grown past the limit cannot replace its last
-        // usable checkpoint. Do not retain closed or explicitly excluded tabs.
-        public Gee.List<Json.Object> over_limit = new Gee.ArrayList<Json.Object> ();
+        // An open draft can become oversized or newly excluded. Keep only
+        // the identity needed to find its last checkpoint under the lock.
+        public Gee.List<Json.Object> retain_drafts = new Gee.ArrayList<Json.Object> ();
         public void keep_previous (Json.Object meta) {
-            var key = duplicate (meta);
+            var key = new Json.Object ();
+            foreach (var field in new string[] {"document_id", "draft_epoch", "source_uri"})
+                key.set_string_member (field, str (meta, field));
             key.set_boolean_member ("modified", true);
-            over_limit.add (key);
+            retain_drafts.add (key);
         }
         public Gee.Map<string,string> payloads = new Gee.HashMap<string,string> ();
         public Gee.List<string> recovery_notes = new Gee.ArrayList<string> ();
