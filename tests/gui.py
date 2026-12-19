@@ -1814,19 +1814,37 @@ def waiting_summary():
         f.write_text('base\n')
     app = start(str(path), str(hidden))
     wait_for(lambda: path.name in windows()[0], 'first file')
-    keys('End', 'x', 'Control_L+n', 'd')
+    keys('End', 'x', 'Control_L+Alt_L+Page_Down')
+    wait_for(lambda: hidden.name in windows()[0], 'file to be excluded')
+    keys('End', 'h', 'Control_L+n', 'd')
     quit_app(app)
     saved = latest()
-    assert len(saved['documents']) == 3
+    assert [payload(d) for d in saved['documents']] == ['basex', 'baseh', 'd']
     settings([str(hidden.parent)], 'exclude', SCHEMA)
     app = start()
     wait_for(lambda: announced() == {other['session_id']}, 'one combined notification')
     shot('waiting-summary')
+    # The copy and the flag must be durable before the first new edit.
+    original = catalog()['sessions'][saved['session_id']]
+    assert original == dict(saved, set_aside=True, generation=original['generation'])
+    assert latest()['generation'] == original['generation'] > saved['generation']
+    assert latest()['current_session_id'] is None and latest()['window_id'] != saved['window_id']
+    assert [payload(d) for d in latest()['documents']] == ['basex', 'd']
     keys('End', 'y')
     quit_app(app)
-    assert [payload(d) for d in latest()['documents']] == ['basex', 'dy']
+    working = latest()
+    assert [payload(d) for d in working['documents']] == ['basex', 'dy']
+    app = start()
+    wait_for(lambda: catalog()['sessions'][working['session_id']]['closed_at'] is None,
+             'partial copy resumed')
+    shot('waiting-again')
+    keys('End', 'z')
+    quit_app(app)
+    assert announced() == {other['session_id']}, announced()
+    assert [payload(d) for d in latest()['documents']] == ['basex', 'dyz']
     assert path.read_text() == hidden.read_text() == 'base\n'
-    assert catalog()['sessions'][saved['session_id']] == saved
+    assert catalog()['sessions'][saved['session_id']] == original
+    assert payload(original['documents'][1]) == 'baseh'
     settings([], 'exclude', SCHEMA)
     print('waiting_summary passed', flush=True)
 

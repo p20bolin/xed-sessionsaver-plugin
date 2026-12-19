@@ -32,7 +32,7 @@ In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelat
 
 Xed counts pending changes against the current layout. An unchanged scratchpad still appears modified in the editor because it has no filename on disk. Its saved copy already holds the same text, so opening the name skips the offer. New or edited scratchpads and modified files still trigger it. Each saved copy covers one tab, even if several tabs have identical text.
 
-If exclusions or damage prevent a complete resume, Xed saves the recoverable tabs in a new working set linked to the same layout. The original stays in **Automatic** as **Set aside**. Reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
+When a resume skips some tabs because of exclusions or damage, Xed saves the recoverable tabs in a new working set. In the same step it marks the original **Set aside** in **Automatic**, even for an unnamed window. This keeps skipped drafts available without announcing the original as another waiting window on the next launch. If the window belonged to a named layout, reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
 
 To retrieve work you set aside, open that automatic row directly with recovery enabled. This restores its window identity and makes it eligible for automatic resume again. Other pending sets remain available separately. The dismissible window bar summarizes recovered edits, drafts and skipped or unavailable tabs. Source warnings stay in their tabs.
 

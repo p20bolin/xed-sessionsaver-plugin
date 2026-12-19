@@ -27,6 +27,7 @@ internal void routing_tests (string path) throws Error {
     waiting_tests (path + "-waiting");
     scratchpad_routing (path + "-notes");
     partial_routing (path + "-partial");
+    unnamed_partial (path + "-unnamed");
     var store = new Store (path, 2);
     var name = session ("", "Project");
     var other = session ("", "Project2");
@@ -245,6 +246,41 @@ private void partial_routing (string path) throws Error {
     assert (str (store.route (id).pending, "session_id") == copy_id);
     foreach (string key in new string[] {old_id, copy_id})
         assert (store.payload (docs (store.read ().lookup (key)).get_object_element (0), "draft") == "keep");
+}
+
+private void unnamed_partial (string path) throws Error {
+    var store = new PublicationStore (path, "", 2);
+    var original = new Snapshot (session (uuid ()));
+    var copy = new Snapshot (session (uuid ()));
+    foreach (var text in new string[] {"keep", "skipped"}) {
+        var tab = document ("", text);
+        tab.set_boolean_member ("modified", true);
+        original.add (tab, null, text);
+        if (text == "keep") {
+            var kept = duplicate (tab);
+            kept.set_string_member ("document_id", uuid ());
+            copy.add (kept, null, text);
+        }
+    }
+    var before = store.commit (original, 0, true);
+    string id = str (original.record, "session_id");
+    var preview = store.route ("");
+    Lease? held;
+    bool failed = false;
+    store.mode = "full";
+    try { store.accept (preview, false, copy, out held); }
+    catch (FileError.NOSPC e) { failed = true; }
+    assert (failed && encode (store.read ().root) == encode (before.root));
+    store.mode = "";
+    var c = store.accept (preview, false, copy, out held);
+    assert (held != null && flag (c.lookup (id), "set_aside"));
+    assert (store.route ("").target == null && c.events.get_length () == 0);
+    held = null;
+    assert (str (store.route ("").target, "session_id") == str (copy.record, "session_id"));
+    // Opening the original directly must still recover the omitted draft.
+    c = store.accept (store.route (id), false, null, out held);
+    assert (held != null && !flag (c.lookup (id), "set_aside"));
+    assert (store.payload (docs (c.lookup (id)).get_object_element (1), "draft") == "skipped");
 }
 
 private void scratchpad_routing (string path) throws Error {

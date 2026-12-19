@@ -199,11 +199,14 @@ namespace SessionSaverPlugin {
                     // from offers in a single transaction. Keep all of its
                     // tabs retrievable through the automatic row.
                     var copy = fresh.record;
-                    if (str (s, "current_session_id") == "" || named (copy) || docs (copy).get_length () == 0)
+                    string layout = str (s, "current_session_id");
+                    if (named (copy) || docs (copy).get_length () == 0 ||
+                        layout != str (preview.selected (saved), "current_session_id") ||
+                        (layout == "" && docs (copy).get_length () >= docs (s).get_length ()))
                         throw new IOError.BUSY ("The session changed. Open it again.");
                     source_guard = claim (str (s, "window_id"));
                     acquired = claim (str (copy, "window_id"));
-                    copy.set_string_member ("current_session_id", str (s, "current_session_id"));
+                    if (layout != "") copy.set_string_member ("current_session_id", layout);
                     if (str (s, "opened_from") != "")
                         copy.set_string_member ("opened_from", str (s, "opened_from"));
                     s.set_boolean_member ("set_aside", true);
