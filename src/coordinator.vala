@@ -11,6 +11,8 @@ namespace SessionSaverPlugin {
         public Store store;
         public Catalog catalog = new Catalog (2);
         public bool first;
+        public bool plain;
+        public WaitingNotice? waiting;
         public bool ready;
         public bool moving;
         public bool incompatible;
@@ -47,17 +49,19 @@ namespace SessionSaverPlugin {
         public Coordinator (Xed.App app) {
             store = new Store (settings.get_string ("directory"), 2);
             store.retention = settings.get_int ("retain");
+            first = app.get_main_windows () == null;
             uint8[] args;
             try {
                 FileUtils.get_data ("/proc/self/cmdline", out args);
                 int argc = 0;
                 foreach (uint8 b in args) if (b == 0) argc++;
                 Posix.Stat st;
-                first = Posix.fstat (0, out st) == 0 && argc == 1 && app.get_main_windows () == null && !Posix.S_ISFIFO (st.st_mode) && !Posix.S_ISREG (st.st_mode);
-            } catch (Error e) { first = false; }
+                plain = Posix.fstat (0, out st) == 0 && argc == 1 && !Posix.S_ISFIFO (st.st_mode) && !Posix.S_ISREG (st.st_mode);
+            } catch (Error e) { plain = false; }
             initialize.begin ();
         }
         private async void initialize () {
+            bool fresh = first;
             Variant legacy = settings.get_value ("sessions");
             string[] uris = {};
             if (SettingsSchemaSource.get_default ().lookup (RESTORE_SCHEMA, true) != null)
@@ -69,6 +73,7 @@ namespace SessionSaverPlugin {
                     c = store.read ();
                     if (!flag (c.root, "imported"))
                         c = store.change ((data) => import_legacy (data, legacy, uris, excluded));
+                    if (fresh) waiting = new WaitingNotice (c, plain);
                 });
                 publish (c);
             } catch (IOError.NOT_SUPPORTED e) {

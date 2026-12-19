@@ -24,6 +24,7 @@ private void reject_stale (Store store, Route old) throws Error {
 }
 
 internal void routing_tests (string path) throws Error {
+    waiting_tests (path + "-waiting");
     scratchpad_routing (path + "-notes");
     partial_routing (path + "-partial");
     var store = new Store (path, 2);
@@ -124,6 +125,93 @@ internal void routing_tests (string path) throws Error {
     assert (failed && str (store.route (id).pending, "session_id") == two);
 }
 
+private void waiting_tests (string path) throws Error {
+    var store = new PublicationStore (path, "", 2);
+    var peer = new Store (path, 2);
+    var ids = new Gee.HashMap<string,string> ();
+    foreach (var note in new string[] {"idle", "boundary", "older", "later", "aside", "stopped",
+                                       "already", "owned", "reference", "changed", "gone"})
+        ids[note] = str (project_set (store, "", note), "session_id");
+    var clean = project_set (store, "");
+    string clean_id = str (clean, "session_id");
+    int64 reference = 10 * TimeSpan.DAY;
+    var initial = store.change ((c) => {
+        foreach (var id in c.sessions.get_members ()) {
+            c.lookup (id).set_int_member ("saved_at", 1);
+            c.lookup (id).set_null_member ("closed_at");
+        }
+        c.lookup (ids["boundary"]).set_int_member ("closed_at", reference - TimeSpan.DAY);
+        c.lookup (ids["older"]).set_int_member ("closed_at", reference - TimeSpan.DAY - 1);
+        c.lookup (ids["later"]).set_int_member ("closed_at", reference + 1);
+        c.lookup (ids["aside"]).set_boolean_member ("set_aside", true);
+        c.lookup (ids["stopped"]).set_boolean_member ("tracking_stopped", true);
+        c.lookup (ids["already"]).set_boolean_member ("announced", true);
+        c.lookup (ids["reference"]).set_int_member ("saved_at", reference);
+        c.lookup (ids["reference"]).set_int_member ("closed_at", reference + TimeSpan.DAY * 2);
+    });
+    var preview = store.route ("");
+    assert (str (preview.target, "session_id") == ids["reference"]);
+    var plain = new WaitingNotice (initial, true);
+    var explicit = new WaitingNotice (initial, false);
+    // Change availability and ownership after preview. A window that
+    // first appears during startup belongs to a future launch.
+    var held = peer.claim (str (initial.lookup (ids["owned"]), "window_id"));
+    peer.change ((c) => {
+        c.lookup (ids["changed"]).set_boolean_member ("tracking_stopped", true);
+        c.drop (ids["gone"]);
+    });
+    Lease? resumed;
+    store.accept (preview, false, null, out resumed);
+    string recent = str (project_set (peer, "", "new"), "session_id");
+    var before = peer.change ((c) => c.lookup (recent).set_null_member ("closed_at"));
+    assert (num (before.lookup (ids["reference"]), "closed_at") == 0);
+    var guard = new Cancellable ();
+    int windows = 0;
+    bool failed = false;
+    store.mode = "full";
+    try { store.announce (plain, preview.target, guard, out windows); }
+    catch (FileError.NOSPC e) { failed = true; }
+    store.mode = "";
+    assert (failed && encode (before.root) == encode (peer.read ().root));
+    var cancelled = new Cancellable ();
+    cancelled.cancel ();
+    failed = false;
+    try { store.announce (plain, preview.target, cancelled, out windows); }
+    catch (IOError.CANCELLED e) { failed = true; }
+    assert (failed && encode (before.root) == encode (peer.read ().root));
+
+    var after = store.announce (plain, preview.target, guard, out windows);
+    assert (windows == 3 && num (after.root, "generation") == num (before.root, "generation") + 1);
+    foreach (var id in new string[] {ids["idle"], ids["boundary"], ids["later"]}) {
+        var row = after.lookup (id);
+        assert (flag (row, "announced") && !flag (row, "set_aside"));
+        assert (num (row, "saved_at") == 1 && num (row, "closed_at") == num (before.lookup (id), "closed_at"));
+        assert (row.get_array_member ("documents").equal (docs (before.lookup (id))));
+    }
+    foreach (var id in new string[] {ids["older"], ids["aside"], ids["stopped"], ids["already"], ids["owned"], ids["reference"], ids["changed"], recent, clean_id})
+        assert (after.lookup (id).equal (before.lookup (id)));
+    int writes = store.writes;
+    store.announce (plain, preview.target, guard, out windows);
+    assert (windows == 0 && writes == store.writes);
+    peer.announce (explicit, null, guard, out windows);
+    assert (windows == 0);
+    assert (held != null && resumed != null);
+    held = null;
+    // An explicit launch should count every unclaimed crash, irrespective
+    // of age, but leave normally closed work eligible for a plain launch.
+    var files = new WaitingNotice (store.read (), false);
+    var other = peer.announce (files, null, guard, out windows);
+    assert (windows == 2 && flag (other.lookup (recent), "announced") && flag (other.lookup (ids["owned"]), "announced"));
+    assert (!flag (other.lookup (ids["older"]), "announced") && !flag (other.lookup (ids["reference"]), "announced"));
+    // Resuming clears the mark. Release the lease without a normal close.
+    Lease? again;
+    var reset = store.accept (store.route (ids["idle"]), false, null, out again);
+    assert (!flag (reset.lookup (ids["idle"]), "announced"));
+    again = null;
+    after = peer.announce (new WaitingNotice (reset, false), null, guard, out windows);
+    assert (windows == 1 && flag (after.lookup (ids["idle"]), "announced"));
+}
+
 private void partial_routing (string path) throws Error {
     var store = new Store (path, 2);
     var name = session ("", "Project");
@@ -175,6 +263,7 @@ private void scratchpad_routing (string path) throws Error {
     var tab = docs (matching).get_object_element (0);
     assert (str (tab, "document_id") != str (note, "document_id"));
     assert (c.pending_count (matching) == 0);
+    assert (!new WaitingNotice (c, true).has_others (null));
 
     // Compare one-to-one and only against untitled copies of this name.
     var extra = duplicate (tab);

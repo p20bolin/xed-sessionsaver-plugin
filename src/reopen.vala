@@ -114,13 +114,18 @@ namespace SessionSaverPlugin {
                 partial.add (duplicate (entry.info), entry.original, entry.draft);
             }
         }
+        public string? details () {
+            if (entries.is_empty) return "There are no eligible tabs to open. The original session is unchanged.";
+            return skipped == 0 ? null : "Excluded or damaged tabs were skipped. The saved session has been retained.";
+        }
         public string summary () {
             var parts = new Gee.ArrayList<string> ();
             if (edits > 0) parts.add (edits == 1 ? "1 unsaved file" : "%d unsaved files".printf (edits));
             if (drafts > 0) parts.add (drafts == 1 ? "1 draft" : "%d drafts".printf (drafts));
-            if (unavailable > 0) parts.add ("%d unavailable".printf (unavailable));
-            if (skipped > 0) parts.add ("%d skipped".printf (skipped));
-            return parts.is_empty ? "" : "Session restore   ·   " + string.joinv ("  ·  ", parts.to_array ());
+            string text = parts.is_empty ? "" : "Restored " + string.joinv (" and ", parts.to_array ()) + ".";
+            if (unavailable > 0) text += unavailable == 1 ? " 1 file unavailable." : " %d files unavailable.".printf (unavailable);
+            if (skipped > 0) text += skipped == 1 ? " 1 tab skipped." : " %d tabs skipped.".printf (skipped);
+            return text.strip ();
         }
     }
 

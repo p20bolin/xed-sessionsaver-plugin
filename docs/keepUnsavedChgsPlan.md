@@ -1000,6 +1000,8 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 | Window close button | XTest clicked Metacity’s actual close control on the second window. Both independent drafts survived in the correct sets | Check Cinnamon decorations, cancellation and failure |
 | Ctrl+W and Close All | Native cancel and discard passed. Close All removed automatic tabs and left the named snapshot intact | Check with everyday files |
 | Tracking stopped | Disabling the extension or automatic recovery committed the final edits and released the lease. Re-enabling used native saves, preserved the ID and skipped stopped rows on subsequent startup or named Open | Inspect manually resumed stopped rows |
+| First window after interruption | Three dirty windows were killed together. A plain launch resumed one and announced two, including an idle draft. A file launch preserved the requested file and announced all three. A second launch skipped announced sets | Check the wording during daily use |
+| Related normal closes | The weekend fixture reported one related window. Storage tests included a close exactly 24 hours before the reference and excluded one a microsecond earlier. Xed renumbering an untitled tab no longer changes the checkpoint time | Confirm the trial interval |
 | Forced kill | The crash test recovered a completed checkpoint. A private session service exercised two windows, including one left idle after cancellation | Verify with a disposable desktop session |
 | Cinnamon logout | The isolated D-Bus service observed both GTK inhibitors, query and end responses, and retained leases on cancel. The source stayed unchanged and the scratchpad advanced from `a` to `ab` before forced exit and recovery | Observe the actual desktop warning, cancellation, forced continuation and recovery |
 | Restart | The same end-session protocol is handled without a normal-close marker. No machine reboot was performed | Restart a disposable Cinnamon system and verify recovered revisions |
@@ -1017,7 +1019,8 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
 - [ ] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
-- [ ] **1D** — Verify orderly shutdown, first-window notices, revised named workflow, manager and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
+- [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
+- [ ] **1D** — Verify orderly shutdown, revised named workflow, manager and selective revert in the follow-ups (R3–R7, R15, R17, R20–R25).
 
 #### Proposed pull request sequence
 

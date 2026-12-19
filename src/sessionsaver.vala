@@ -92,7 +92,9 @@ namespace SessionSaverPlugin {
         private bool closing_native;
         private Cancellable? finalizing;
         private Parked? paused_state;
+        private bool first_window;
         private bool startup;
+        private Cancellable? announcing;
         private weak Xed.Tab? first_tab;
         private Gtk.InfoBar? summary_bar;
         private Cancellable? accepting;
@@ -151,7 +153,8 @@ namespace SessionSaverPlugin {
                 generation = parked.generation;
                 paused_state = parked;
             }
-            startup = core.first && parked == null;
+            first_window = core.first && parked == null;
+            startup = first_window && core.plain;
             core.first = false;
             window.set_data<SessionSaverWindow> ("sessionsaver-owner", this);
             var ui = window.get_ui_manager ();
@@ -196,6 +199,7 @@ namespace SessionSaverPlugin {
         private void plugin_changed (string key) {
             suspended = "restore-tabs" in plugins.get_strv ("active-plugins");
             if (suspended) {
+                announcing?.cancel ();
                 accepting?.cancel ();
                 startup = false;
                 Idle.add (() => {
@@ -207,6 +211,7 @@ namespace SessionSaverPlugin {
         private void preference_changed (string key) {
             if (key == "automatic" || key == "exclude" || key == "directory") {
                 publishing_layout?.cancel ();
+                announcing?.cancel ();
                 accepting?.cancel ();
                 finalizing?.cancel ();
             }
@@ -237,7 +242,10 @@ namespace SessionSaverPlugin {
                 if (paused_state != null && automatic ()) reconcile.begin ();
                 else if (startup && automatic () && prefs.get_boolean ("resume") && untouched () && first_tab == window.get_active_tab ())
                     open_session.begin (null, false);
-                else changed ();
+                else {
+                    changed ();
+                    if (first_window) launch_summary.begin (null);
+                }
                 return false;
             });
         }
@@ -326,6 +334,7 @@ namespace SessionSaverPlugin {
         }
         public void update_state () {}
         public void deactivate () {
+            announcing?.cancel ();
             publishing_layout?.cancel ();
             finalizing?.cancel ();
             accepting?.cancel ();
@@ -912,6 +921,7 @@ namespace SessionSaverPlugin {
         }
 
         private async void exit_window () {
+            announcing?.cancel ();
             if (suspended || !prefs.get_boolean ("automatic") || core.incompatible) { native_close (); return; }
             cancel_timers ();
             closing = true;
@@ -1076,27 +1086,68 @@ namespace SessionSaverPlugin {
             return t;
         }
 
+        private Gtk.Box? summary_box () {
+            Gtk.Widget? child = window.get_child ();
+            if (child is Gtk.Overlay) child = ((Gtk.Overlay) child).get_child ();
+            return child as Gtk.Box;
+        }
+
+        // A launch notice is independent of automatic resume. In particular
+        // an explicit file request must never enter the restore path.
+        private async void launch_summary (Json.Object? restored, string text = "", string? details = null) {
+            var waiting = core.waiting;
+            core.waiting = null;
+            if (!automatic () || closing || summary_box () == null) return;
+            if (waiting == null || !waiting.has_others (restored) || core.moving) {
+                show_summary (text, details);
+                return;
+            }
+            var store = core.store;
+            var guard = new Cancellable ();
+            announcing = guard;
+            string message = text;
+            try {
+                Catalog updated = null;
+                int windows = 0;
+                yield core.run (() => { updated = store.announce (waiting, restored, guard, out windows); });
+                if (store != core.store) return;
+                core.publish (updated);
+                if (windows > 0) {
+                    if (message != "") message += "\n";
+                    message += windows == 1 ? "1 other window has unsaved work." :
+                        "%d other windows have unsaved work.".printf (windows);
+                }
+            } catch (IOError.CANCELLED e) { /* Closing or changing recovery settings. */ }
+              catch (Error e) {
+                if (alive && !closing) notice (window, "Could not check for other unsaved windows. " + e.message);
+            } finally { announcing = null; }
+            if (alive && !closing && message != "") show_summary (message, details);
+        }
+
         internal void show_summary (string text, string? details = null) {
             if (summary_bar != null) { summary_bar.destroy (); summary_bar = null; }
             if (text == "") return;
-            Gtk.Widget? child = window.get_child ();
-            if (child is Gtk.Overlay) child = ((Gtk.Overlay) child).get_child ();
-            var box = child as Gtk.Box;
+            var box = summary_box ();
             if (box == null) return;
             var bar = new Gtk.InfoBar ();
             summary_bar = bar;
             bar.show_close_button = true;
             var label = new Gtk.Label (text);
-            label.ellipsize = Pango.EllipsizeMode.END;
+            label.wrap = true;
+            label.wrap_mode = Pango.WrapMode.WORD_CHAR;
             label.tooltip_text = text;
             label.xalign = 0;
             ((Gtk.Box) bar.get_content_area ()).pack_start (label, true, true);
-            bar.add_button ("Manage Sessions…", 1);
+            bar.add_button ("_Manage Sessions…", 1);
             if (details != null) bar.add_button ("Details", 2);
             bar.response.connect ((id) => {
                 if (id == 1) manage_sessions (this);
                 else if (id == 2) notice (window, details);
-                else { bar.destroy (); summary_bar = null; }
+                else {
+                    bar.destroy ();
+                    summary_bar = null;
+                    window.get_active_view ()?.grab_focus ();
+                }
             });
             box.pack_start (bar, false, false);
             box.reorder_child (bar, 2);
@@ -1128,8 +1179,6 @@ namespace SessionSaverPlugin {
                 if (starter != null && starter.get_document ().is_untouched () && starter != active.tab)
                     window.close_tab (starter);
             }
-            show_summary (plan.summary (), plan.skipped == 0 ? null :
-                "Excluded or damaged tabs were skipped. The saved session has been retained.");
             changed ();
         }
 
@@ -1137,6 +1186,7 @@ namespace SessionSaverPlugin {
             if (restoring || closing || suspended || writing || core.moving || core.incompatible ||
                 (paused_state != null && paused_state.pending)) return;
             bool launch = selected == null;
+            Json.Object? restored = null;
             var starter = !append && untouched () ? window.get_active_tab () : null;
             var store = core.store;
             string request = launch ? "" : str (selected, "session_id");
@@ -1174,7 +1224,8 @@ namespace SessionSaverPlugin {
                             string.joinv ("\n", plan.snapshot.recovery_notes.to_array ()));
                 if (!alive || guard.is_cancelled ()) return;
                 if (plan.entries.is_empty) {
-                    show_summary (plan.summary (), "There are no eligible tabs to open. The original session is unchanged.");
+                    if (launch) restored = target;
+                    else show_summary (plan.summary (), plan.details ());
                     return;
                 }
                 if (!append && !launch && (starter == null || !untouched () ||
@@ -1208,12 +1259,18 @@ namespace SessionSaverPlugin {
                 Json.Object? working = null;
                 if (held != null) working = updated.lookup (str (fresh == null ? target : fresh.record, "session_id"));
                 dest.populate (plan, append, starter, working, held);
+                if (launch) restored = target;
+                else dest.show_summary (plan.summary (), plan.details ());
             } catch (IOError.CANCELLED e) { /* Startup was superseded or recovery settings changed. */ }
               catch (Error e) { if (alive) notice (window, "Cannot open session. " + e.message); }
             finally {
                 accepting = null;
                 accepting_launch = false;
                 restoring = false;
+                if (launch) {
+                    if (restored == null) launch_summary.begin (null);
+                    else launch_summary.begin (restored, plan.summary (), plan.details ());
+                }
                 if (checkpoint_deferred) {
                     // Cancel and opening elsewhere can leave this window
                     // unchanged, with pre-existing edits still due on disk.
