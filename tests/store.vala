@@ -53,6 +53,44 @@ private void transactions (string path) throws Error {
     assert (encode (dest.read ().root) == encode (c.root));
     assert (store.usage (false) == dest.usage (false));
 }
+private void window_lifecycle (string path) throws Error {
+    var store = new Store (path, 2);
+    string window = uuid ();
+    var draft = make_snapshot (window, "", "pending");
+    string id = str (draft.record, "session_id");
+    var tab = docs (draft.record).get_object_element (0);
+    string doc = str (tab, "document_id");
+    store.checkpoint (draft, 0, Checkpoint.PERIODIC);
+    var view = make_snapshot (window, "", "pending", id, doc);
+    docs (view.record).get_object_element (0).set_int_member ("cursor_offset", 3);
+    var row = store.checkpoint (view, num (draft.record, "generation"), Checkpoint.VIEW).lookup (id);
+    assert (num (row, "closed_at") == 0 && num (docs (row).get_object_element (0), "cursor_offset") == 3);
+    int64 generation = num (row, "generation");
+    var canceled = new Cancellable ();
+    canceled.cancel ();
+    bool refused = false;
+    try { store.finish_close (id, generation, canceled); }
+    catch (IOError.CANCELLED e) { refused = true; }
+    assert (refused && encode (store.read ().lookup (id)) == encode (row));
+
+    var full = new PublicationStore (path, "full", 2);
+    refused = false;
+    try { full.finish_close (id, generation, new Cancellable ()); }
+    catch (FileError.NOSPC e) { refused = true; }
+    assert (refused && encode (store.read ().lookup (id)) == encode (row));
+    var closed = store.finish_close (id, generation, new Cancellable ()).lookup (id);
+    assert (num (closed, "closed_at") > 0 && num (closed, "saved_at") == num (row, "saved_at"));
+    assert (str (docs (closed).get_object_element (0), "draft_object") == str (tab, "draft_object"));
+    var stopped = store.stop_previous (id, num (closed, "generation")).lookup (id);
+    assert (flag (stopped, "tracking_stopped") && num (stopped, "closed_at") == 0);
+    assert (num (stopped, "saved_at") == num (row, "saved_at") && store.route ("").target == null);
+    assert (store.payload (docs (stopped).get_object_element (0), "draft") == "pending");
+    refused = false;
+    try { store.finish_close (id, generation, new Cancellable ()); }
+    catch (IOError.BUSY e) { refused = true; }
+    assert (refused && encode (store.read ().lookup (id)) == encode (stopped));
+}
+
 private void damage (string path) throws Error {
     var store = new Store (path);
     var wid = uuid ();
@@ -148,6 +186,7 @@ int main (string[] args) {
             return publication_child (args[2], args[3]);
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
         transactions (folder + "/storage");
+        window_lifecycle (folder + "/lifecycle");
         damage (folder + "/damage");
         draft_tests (folder + "/drafts");
         publication_tests (folder + "/publication");

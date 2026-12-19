@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import time
 
 from Xlib import X, XK, display, error
 from Xlib.ext import xtest
+from Xlib.protocol import event
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 'com.github.tudo75.xed-sessionsaver-plugin'
@@ -1131,6 +1133,344 @@ def restore_timers():
     print('restore_timers passed', flush=True)
 
 
+def mixed_close():
+    private = Path('excluded-mixed').resolve()
+    private.mkdir()
+    secret = private / 'outside.txt'
+    local = Path('covered.txt')
+    for save in [False, True]:
+        fresh_store('mixed-' + str(save))
+        settings([str(private)], 'exclude', SCHEMA)
+        secret.write_text('private\n')
+        local.write_text('base\n')
+        app = start(str(local), str(secret))
+        keys('End', 'x', 'Control_L+Alt_L+Page_Down', 'End', 'y', 'Control_L+n', 'd')
+        keys('Control_L+q')
+        wait_for(lambda: len(windows()) == 2, 'only uncovered documents listed')
+        shot('mixed')
+        secured = latest()
+        assert secured['closed_at'] is None
+        assert [payload(d) for d in secured['documents']] == ['basex', 'd']
+        assert str(private) not in json.dumps(catalog())
+        assert all('private' not in p.read_text() for p in (store / 'objects').iterdir())
+        keys('Escape')
+        wait_for(lambda: len(windows()) == 1, 'mixed close canceled')
+        keys('z', 'Alt_L+F4')
+        wait_for(lambda: len(windows()) == 2, 'second close after cancel')
+        ready = latest()
+        assert payload(ready['documents'][1]) == 'dz' and ready['closed_at'] is None
+        keys('Alt_L+s' if save else 'Alt_L+w')
+        assert app.wait(timeout=8) == 0
+        closed = latest()
+        assert closed['closed_at'] and closed['window_id'] == secured['window_id']
+        if not save:
+            assert closed['saved_at'] == ready['saved_at']
+        assert local.read_text() == 'base\n'
+        assert secret.read_text() == ('privatey\n' if save else 'private\n')
+        app = start()
+        assert len(windows()) == 1 and windows()[0].startswith('*')
+        assert latest()['closed_at'] is None
+        keys('End', 'q')
+        quit_app(app)
+        assert [payload(d) for d in latest()['documents']] == ['basex', 'dzq']
+    settings([], 'exclude', SCHEMA)
+    print('mixed_close passed', flush=True)
+
+
+def stopped():
+    for plugin in [False, True]:
+        fresh_store('stop-' + str(plugin))
+        path = Path('native.txt')
+        path.write_text('text\n')
+        app = start(str(path))
+        keys('End', 'a', 'Control_L+Alt_L+s')
+        wait_for(lambda: 'Save Session As' in windows(), 'name tracking test')
+        keys('p', 'Alt_L+y')
+        wait_for(lambda: catalog()['named_save_history'], 'name committed')
+        old = latest()
+        keys('b')
+
+        def tracking(on):
+            if plugin:
+                settings(['sessionsaver'] if on else ['sort'])
+            else:
+                settings('true' if on else 'false', 'automatic', SCHEMA)
+
+        tracking(False)
+        wait_for(lambda: latest()['tracking_stopped'], 'stop flag')
+        paused = latest()
+        assert paused['closed_at'] is None and payload(paused['documents'][0]) == 'textab'
+        # The catalog is published by the worker before GTK releases the lease.
+        def released():
+            with (store / 'locks' / old['window_id']).open() as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False
+                return True
+
+        wait_for(released, 'lease released after durable stop')
+        keys('Control_L+s')
+        wait_for(lambda: path.read_text().rstrip() == 'textab', 'native save')
+        tracking(True)
+        wait_for(lambda: not latest()['tracking_stopped'], 'reconciled working set')
+        resumed = latest()
+        assert resumed['window_id'] == old['window_id'] and not resumed['documents'][0]['modified']
+        keys('x')
+        tracking(False)
+        wait_for(lambda: latest()['tracking_stopped'], 'second stop')
+        saved = latest()
+        assert payload(saved['documents'][0]) == 'textabx'
+        keys('Control_L+q')
+        wait_for(lambda: len(windows()) == 2, 'ordinary native close prompt')
+        keys('Alt_L+w')
+        assert app.wait(6) == 0
+        tracking(True)
+        app = start()
+        assert len(windows()) == 1 and not windows()[0].startswith('*')
+        assert latest() == saved
+        open_first()
+        wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'no offer after native discard')
+        assert not windows()[0].startswith('*')
+        quit_app(app)
+        assert catalog()['sessions'][saved['session_id']] == saved
+    print('stopped passed', flush=True)
+
+
+def terminate():
+    def send_term(app):
+        begin = time.monotonic()
+        app.terminate()
+        assert app.wait(timeout=4) == -signal.SIGTERM
+        elapsed = time.monotonic() - begin
+        print(f'SIGTERM exit {elapsed:.3f}s', flush=True)
+        assert elapsed < 3
+        wait_for(lambda: not existing_xed(), 'Xed terminated')
+
+    fresh_store('term-store')
+    app = start('--new-document')
+    keys('a')
+    start('--new-window')
+    keys('b')
+    send_term(app)
+    sets = list(catalog()['sessions'].values())
+    assert len(sets) == 2 and all(s['closed_at'] is None for s in sets)
+    assert sorted(payload(s['documents'][0]) for s in sets) == ['a', 'b']
+
+    fresh_store('term-busy')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('x')
+    wait_for(lambda: catalog()['sessions'], 'first durable text')
+    before = latest()
+    send_term(app)
+    assert latest() == before
+    app = start()
+    with (store / 'locks/writer').open() as lock:  # take the baseline after resume
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = latest()
+        assert before['closed_at'] is None and payload(before['documents'][0]) == 'x'
+        keys('End', 'y')
+        time.sleep(1.2)
+        keys('z')
+        send_term(app)
+    assert latest() == before
+    app = start()
+    keys('End', 's')
+    send_term(app)
+    assert latest()['closed_at'] is None and payload(latest()['documents'][0]) == 'xs'
+    print('terminate passed', flush=True)
+
+
+def desktop_end():
+    fresh_store('desktop-store')
+    events = Path('session.log')
+    with events.open('w') as output:
+        manager = subprocess.Popen([sys.executable, str(ROOT / 'tests/session-service.py')],
+                                   stdin=subprocess.PIPE, stdout=output, stderr=output, text=True)
+    running.append(manager)
+
+    def send(name):
+        manager.stdin.write(name + '\n')
+        manager.stdin.flush()
+        wait_for(lambda: name in events.read_text().splitlines(), name + ' delivered')
+
+    def response(count):
+        wait_for(lambda: events.read_text().count('response True') == count, 'end session response')
+
+    wait_for(lambda: 'ready' in events.read_text(), 'private desktop service')
+    path = Path('logout.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    wait_for(lambda: 'registered' in events.read_text(), 'session client registration')
+    keys('End', 'x')
+    start('--new-window')
+    keys('a')
+    send('query')
+    response(1)
+    assert events.read_text().count(' 1 There are unsaved documents') == 2
+    assert 'uninhibit' not in events.read_text()
+    sets = catalog()['sessions']
+    assert len(sets) == 2 and all(s['closed_at'] is None for s in sets.values())
+    assert sorted(payload(s['documents'][0]) for s in sets.values()) == ['a', 'basex']
+    send('cancel')
+    assert app.poll() is None and len(windows()) == 2 and all(w.startswith('*') for w in windows())
+    for s in sets.values():
+        with (store / 'locks' / s['window_id']).open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            raise AssertionError('Canceled logout released a live lease')
+    assert 'uninhibit' not in events.read_text()
+    keys('b')
+    send('end')
+    response(2)
+    after = catalog()['sessions']
+    assert set(sets) == set(after) and all(s['closed_at'] is None for s in after.values())
+    assert sorted(payload(s['documents'][0]) for s in after.values()) == ['ab', 'basex']
+    assert path.read_text() == 'base\n'
+    app.kill()
+    app.wait(timeout=5)
+    manager.stdin.close()
+    assert manager.wait(timeout=5) == 0
+    wait_for(lambda: not existing_xed(), 'desktop client exit')
+    app = start()
+    keys('End', 'z')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'abz'
+    print('desktop_end passed', flush=True)
+
+
+def close_button():
+    fresh_store('button-store')
+    app = start('--new-document')
+    keys('x')
+    previous = existing_xed()
+    start('--new-window')
+    keys('y')
+    wid = next(w for w, pid, _ in xed_clients() if (w, pid) not in previous)
+    client = screen.create_resource_object('window', wid)
+    top = client.get_full_property(screen.intern_atom('_NET_FRAME_EXTENTS'), X.AnyPropertyType).value[2]
+    assert top > 8
+    root = screen.screen().root
+    pos = root.translate_coords(client, client.get_geometry().width - 16, -int(top / 2))
+    xtest.fake_input(screen, X.MotionNotify, x=pos.x, y=pos.y)
+    xtest.fake_input(screen, X.ButtonPress, 1)
+    xtest.fake_input(screen, X.ButtonRelease, 1)
+    screen.sync()
+    wait_for(lambda: existing_xed() == previous, 'Metacity title-bar close button')
+    second = latest()
+    assert second['closed_at'] and payload(second['documents'][0]) == 'y'
+    quit_app(app, 'Alt_L+F4')
+    first = latest()
+    assert first['closed_at'] and payload(first['documents'][0]) == 'x'
+    assert first['window_id'] != second['window_id']
+    app = start()
+    assert latest()['closed_at'] is None and latest()['window_id'] == first['window_id']
+    quit_app(app)
+    assert latest()['closed_at'] and catalog()['sessions'][second['session_id']] == second
+    print('close_button passed', flush=True)
+
+
+def close_all():
+    fresh_store('close-all-store')
+    app = start('--new-document')
+    keys('x', 'Control_L+n', 'y', 'Control_L+Alt_L+s', 'p', 'Return')
+    wait_for(lambda: catalog()['named_save_history'], 'named copy before discard')
+    working = latest()
+    layout = catalog()['sessions'][working['current_session_id']]
+    keys('Control_L+Shift_L+w')
+    wait_for(lambda: len(windows()) == 2, 'native Close All confirmation')
+    keys('Escape')
+    wait_for(lambda: len(windows()) == 1, 'Close All canceled')
+    assert latest() == working
+    keys('Control_L+Shift_L+w', 'Alt_L+w')
+    wait_for(lambda: len(windows()) == 1 and not windows()[0].startswith('*'), 'explicit discard')
+    wait_for(lambda: not catalog()['sessions'].get(working['session_id'], {}).get('documents'),
+             'automatic entries removed')
+    quit_app(app)
+    assert working['session_id'] not in catalog()['sessions']
+    assert catalog()['sessions'][layout['session_id']] == layout
+    print('close_all passed', flush=True)
+
+
+def late_clipboard():
+    # Deliver Xed's outstanding TARGETS replies only after destroying one
+    # window. Its clipboard callback still owns a reference to that window.
+    fresh_store('clipboard-store')
+    app = start('--new-document')
+    keys('a')
+    start('--new-window')
+    keys('b', 'Control_L+n', 'c')
+    owner = screen.screen().root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    owner.set_selection_owner(screen.intern_atom('CLIPBOARD'), X.CurrentTime)
+    screen.sync()
+    keys('Control_L+Alt_L+Page_Up', 'Control_L+q')
+    wait_for(lambda: len(windows()) == 1, 'second window destruction')
+    requests = []
+    while screen.pending_events():
+        req = screen.next_event()
+        if req.type == X.SelectionRequest and req.target == screen.intern_atom('TARGETS'):
+            requests.append(req)
+    assert len(requests) >= 2
+    for req in requests:
+        req.requestor.send_event(event.SelectionNotify(time=req.time, requestor=req.requestor,
+                                                       selection=req.selection, target=req.target,
+                                                       property=X.NONE))
+    screen.sync()
+    owner.destroy()
+    screen.sync()
+    keys('x')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'ax'
+    print('late_clipboard passed', flush=True)
+
+
+def stop_failure():
+    fresh_store('stop-failure-store')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys('a')
+    wait_for(lambda: catalog()['sessions'], 'saved draft before disabling')
+    old = latest()
+    (store / 'objects').chmod(0o500)
+    keys('b')
+    settings('false', 'automatic', SCHEMA)
+    wait_for(lambda: len(windows()) == 2, 'visible failure stopping tracking')
+    paused = latest()
+    assert paused['tracking_stopped'] and paused['saved_at'] == old['saved_at']
+    assert payload(paused['documents'][0]) == 'a'
+    (store / 'objects').chmod(0o700)
+    keys('Return')
+    settings('true', 'automatic', SCHEMA)
+    wait_for(lambda: not latest()['tracking_stopped'], 'recovery after failed stop')
+    assert payload(latest()['documents'][0]) == 'ab'
+    quit_app(app)
+    print('stop_failure passed', flush=True)
+
+
+def write_failure():
+    fresh_store('write-failure-store')
+    path = Path('save-normally.txt')
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 's', 'Control_L+n', 'd')
+    (store / 'objects').chmod(0o500)
+    keys('Control_L+q')
+    wait_for(lambda: len(windows()) == 2, 'failed final checkpoint')
+    keys('Left', 'Return', 'Alt_L+s')
+    wait_for(lambda: path.read_text().rstrip() == 'bases', 'save selected file normally')
+    wait_for(lambda: len(windows()) == 2, 'separate decision for the scratchpad')
+    keys('Escape')
+    wait_for(lambda: len(windows()) == 1, 'declined second save')
+    assert app.poll() is None and not catalog()['sessions']
+    (store / 'objects').chmod(0o700)
+    quit_app(app)
+    assert latest()['closed_at'] and payload(latest()['documents'][1]) == 'd'
+    print('write_failure passed', flush=True)
+
+
 def background_load():
     fresh_store('background-store')
     small = Path('small.txt')
@@ -1719,6 +2059,10 @@ if __name__ == '__main__':
         if requested[:1] == ['--layouts']:
             scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_empty_checkpoint',
                          'layout_timers', 'layout_duplicate_name', 'layout_update', 'layout_trial']
+            requested = requested[1:]
+        elif requested[:1] == ['--lifecycle']:
+            scenarios = ['close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
+                         'stop_failure', 'write_failure', 'desktop_end', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--resume']:
             scenarios = ['saved_version', 'reopen_references', 'shared', 'live_owner', 'source_returns', 'launch_intent',

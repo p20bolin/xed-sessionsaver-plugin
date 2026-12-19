@@ -987,21 +987,23 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 - [x] Preserve the trial implementation, tests, installer and original plan on `local/keep-unsaved-changes` in [fork PR #1](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1). Source revisions are in the [baseline report](recovery.md).
 - [x] Establish the isolated Xed 3.4.3 GUI harness. Exercise ordinary startup, Ctrl+Q, Alt+F4, canceled close, failed persistence and forced termination.
 - [x] Maintainer review of the design and trial defaults in §§10.6–10.7. The remaining lifecycle checks below still require evidence.
-- [ ] Verify the physical window close control, Cinnamon logout and restart, canceled logout and SIGTERM under a disposable Cinnamon login. Record observed warnings and the last restored revision for each route.
+- [x] Exercise title-bar close, mixed close, disabling and re-enabling tracking, delayed clipboard callbacks, cancellation, disk failure and SIGTERM in isolated Xed profiles.
+- [ ] Verify actual Cinnamon logout, canceled logout and restart under a disposable login. Record observed warnings and the last restored revision for each route. See the [desktop acceptance steps](recovery.md#desktop-shutdown).
 - [ ] Verify orderly shutdown for all supported paths or document each remaining limitation for maintainer acceptance.
 
 **Evidence for R5–R7 and R17** — The following distinguishes the baseline test results from proposed behavior. Xed source references use 3.4.3 commit `1e5c857`.
 
 | Route | Evidence so far | Remaining acceptance |
 |---|---|---|
-| Ctrl+Q | `tests/gui.py` smoke and multi-window tests reopened committed edits without changing originals. The write-denial case kept Xed open | Repeat with boot disks, mixed exclusions and final view state |
-| Alt+F4 | The smoke, multiple-window and reactivation cases exercised window deletion and recovery | Verify normal-close marker and one commit per exit |
-| Window close button | Source inspection of `window_delete_event()` confirms the native path converges on quit | Exercise the actual button separately, including cancellation and write failure |
-| Ctrl+W and Close All | The explicit-save GUI case checks Ctrl+W cancel and discard | Verify Close All and mixed covered/excluded windows separately |
-| Forced kill | The crash case killed Xed after a checkpoint and recovered its text | Include multiple windows and an idle window |
-| Cinnamon logout | Source inspection confirms Xed’s logout inhibitor. No desktop test recorded | Observe warning, cancellation, forced continuation and recovery |
-| Restart | No actual restart test recorded | Restart a disposable Cinnamon system with dirty documents and verify recovered revisions |
-| SIGTERM | Teardown of a test process is not evidence of a checkpoint | Deliver SIGTERM during editing and during a write. Check bounded exit and last durable state |
+| Ctrl+Q | The mixed close test committed a modified file and scratchpad before the excluded-file decision. Cancel retained both, Save wrote only the listed file, and discard left both original files intact. Write denial kept the window open | Repeat on the maintainer’s boot disks |
+| Alt+F4 | Independent closes, final selections, close timestamps and clearing on resume passed. The mixed prompt preserved the original checkpoint time on discard | Confirm with the desktop theme in use |
+| Window close button | XTest clicked Metacity’s actual close control on the second window. Both independent drafts survived in the correct sets | Check Cinnamon decorations, cancellation and failure |
+| Ctrl+W and Close All | Native cancel and discard passed. Close All removed automatic tabs and left the named snapshot intact | Check with everyday files |
+| Tracking stopped | Disabling the extension or automatic recovery committed the final edits and released the lease. Re-enabling used native saves, preserved the ID and skipped stopped rows on subsequent startup or named Open | Inspect manually resumed stopped rows |
+| Forced kill | The crash test recovered a completed checkpoint. A private session service exercised two windows, including one left idle after cancellation | Verify with a disposable desktop session |
+| Cinnamon logout | The isolated D-Bus service observed both GTK inhibitors, query and end responses, and retained leases on cancel. The source stayed unchanged and the scratchpad advanced from `a` to `ab` before forced exit and recovery | Observe the actual desktop warning, cancellation, forced continuation and recovery |
+| Restart | The same end-session protocol is handled without a normal-close marker. No machine reboot was performed | Restart a disposable Cinnamon system and verify recovered revisions |
+| SIGTERM | Real signals preserved two newly edited windows, an unchanged idle checkpoint and the previous draft when the writer was locked. The blocked process exited in about 1.8 seconds. No normal-close marker appeared | Repeat under desktop load |
 
 **Exit criterion** — Every route has test evidence or an explicitly reviewed limitation. A retained desktop warning is acceptable only with documentation and recovery of the last completed checkpoint.
 

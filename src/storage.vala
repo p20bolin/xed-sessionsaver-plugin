@@ -77,6 +77,10 @@ namespace SessionSaverPlugin {
     internal delegate void Change (Catalog c) throws Error;
     internal delegate void Verify () throws Error;
     private delegate bool Transaction (Catalog c) throws Error;
+    internal enum Checkpoint {
+        PERIODIC, VIEW, CLOSE, PAIRED
+    }
+
     internal class Store : Object {
         public string path;
         public int version { get; private set; }
@@ -138,7 +142,7 @@ namespace SessionSaverPlugin {
                         copy.set_string_member ("opened_from", str (s, "opened_from"));
                     s.set_boolean_member ("set_aside", true);
                     c.put (s, num (s, "generation"), false);
-                    return apply_snapshot (c, fresh, 0, false);
+                    return apply_snapshot (c, fresh, 0, Checkpoint.VIEW);
                 }
                 if (!named (s)) {
                     acquired = claim (str (s, "window_id"));
@@ -446,9 +450,46 @@ namespace SessionSaverPlugin {
             return copy;
         }
         public Catalog commit (Snapshot snap, int64 expected, bool final_view = false) throws Error {
-            if (version == 2 && named (snap.record))
+            return checkpoint (snap, expected, final_view ? Checkpoint.CLOSE : Checkpoint.PERIODIC);
+        }
+
+        // Capture the final view independently of the normal-close marker.
+        // The mixed-window decision and desktop termination keep the row open.
+        public Catalog checkpoint (Snapshot snap, int64 expected, Checkpoint mode,
+                                   Cancellable? guard = null) throws Error {
+            if (mode == Checkpoint.PAIRED || (version == 2 && named (snap.record)))
                 throw new IOError.INVALID_ARGUMENT ("Use the named layout transaction.");
-            return publish ((c) => apply_snapshot (c, snap, expected, final_view));
+            return publish ((c) => {
+                guard?.set_error_if_cancelled ();
+                return apply_snapshot (c, snap, expected, mode);
+            }, () => { guard?.set_error_if_cancelled (); });
+        }
+
+        public Catalog finish_close (string id, int64 expected, Cancellable guard) throws Error {
+            return publish ((c) => {
+                guard.set_error_if_cancelled ();
+                var s = c.lookup (id);
+                if (s == null || named (s) || num (s, "generation") != expected)
+                    throw new IOError.BUSY ("The working set changed before closing.");
+                if (docs (s).get_length () == 0) c.drop (id);
+                else {
+                    s.set_int_member ("closed_at", now ());
+                    c.put (s, expected, false);
+                    trim (c, id);
+                }
+                return true;
+            }, () => guard.set_error_if_cancelled ());
+        }
+
+        public Catalog stop_previous (string id, int64 expected) throws Error {
+            return publish ((c) => {
+                var s = c.lookup (id);
+                if (s == null || flag (s, "tracking_stopped")) return false;
+                s.set_boolean_member ("tracking_stopped", true);
+                s.set_null_member ("closed_at");
+                c.put (s, expected, false);
+                return true;
+            });
         }
 
         // No dialog or native save runs while the catalog is locked. Both
@@ -470,17 +511,18 @@ namespace SessionSaverPlugin {
             }
             return publish ((c) => {
                 verify ();
-                apply_snapshot (c, layout, expected, true);
+                apply_snapshot (c, layout, expected, Checkpoint.PAIRED);
                 if (working != null) {
                     working.record.set_string_member ("current_session_id", str (layout.record, "session_id"));
-                    apply_snapshot (c, working, generation, true, true);
+                    apply_snapshot (c, working, generation, Checkpoint.PAIRED);
                 }
                 return true;
             }, verify);
         }
 
-        private bool apply_snapshot (Catalog c, Snapshot snap, int64 expected,
-                                     bool final_view, bool paired = false) throws Error {
+        private bool apply_snapshot (Catalog c, Snapshot snap, int64 expected, Checkpoint mode) throws Error {
+            bool paired = mode == Checkpoint.PAIRED;
+            bool final_view = mode != Checkpoint.PERIODIC;
             var s = snap.record;
             var before = c.lookup (str (s, "session_id"));
             if ((before == null ? 0 : num (before, "generation")) != expected)
@@ -521,11 +563,12 @@ namespace SessionSaverPlugin {
                 }
                 var target = c.lookup (str (s, "current_session_id"));
                 if (target == null || !named (target)) s.set_null_member ("current_session_id");
-                if (final_view && !paired) s.set_int_member ("closed_at", now ());
+                if (mode == Checkpoint.CLOSE) s.set_int_member ("closed_at", now ());
                 else s.set_null_member ("closed_at");
             }
             // Do not retain a live-only reservation as an empty closed set.
-            if (version == 2 && !named (s) && final_view && !paired && docs (s).get_length () == 0) {
+            if (version == 2 && !named (s) && (mode == Checkpoint.CLOSE || flag (s, "tracking_stopped")) &&
+                docs (s).get_length () == 0) {
                 if (before == null) return false;
                 c.drop (str (s, "session_id"));
                 return true;
