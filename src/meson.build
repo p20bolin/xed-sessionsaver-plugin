@@ -17,6 +17,8 @@ sources = files(
     'named-dialog.vala',
     'dialogs.vala',
     'storage.vala',
+    'exclusions.vala',
+    'privacy-dialog.vala',
     'document.vala',
     'source.vala',
     'mounts.vala',

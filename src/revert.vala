@@ -8,6 +8,7 @@ namespace SessionSaverPlugin {
         public Json.Object info;
         private int revision;
         private bool verified;
+        private int limit;
         private string hash;
         private string inode;
         private string device;
@@ -21,6 +22,7 @@ namespace SessionSaverPlugin {
         public RevertItem (Tracked t, int number) {
             tab = t;
             token = t.meta;
+            limit = t.owner.core.store.limit;
             info = duplicate (token);
             revision = t.revision;
             string uri = str (info, "source_uri");
@@ -39,7 +41,7 @@ namespace SessionSaverPlugin {
 
         public void inspect (string[] filters, Mounts mounts) {
             if (!verified) return;
-            var disk = new Disk (info, filters, mounts);
+            var disk = new Disk (info, filters, mounts, limit);
             if (!disk.allowed || disk.status != "available") {
                 action = "Source " + disk.status;
                 return;
@@ -58,7 +60,7 @@ namespace SessionSaverPlugin {
             // does, without changing the record used to protect the old draft.
             var source = duplicate (info);
             source.remove_member ("bom_in_buffer");
-            var disk = new Disk (source, filters);
+            var disk = new Disk (source, filters, null, limit);
             if (!disk.allowed || disk.status != "available" || disk.text == null)
                 throw new IOError.FAILED ("Source " + disk.status);
             if (disk.raw_hash != hash || disk.inode != inode || disk.device != device)

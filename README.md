@@ -23,6 +23,7 @@ meson test -C build --print-errorlogs
 /usr/bin/python3 tests/gui.py --waiting
 /usr/bin/python3 tests/gui.py --manager
 /usr/bin/python3 tests/gui.py --revert
+/usr/bin/python3 tests/gui.py --privacy
 ```
 
 The GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts), [resume and ownership](docs/recovery.md#opening-a-layout), [window close and shutdown](docs/recovery.md#what-closes-and-what-survives) and [first-window notices](docs/recovery.md#waiting-windows). The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. The lifecycle tests also use `python3-dbus` and `python3-gi` to simulate the Cinnamon session service. They never log out or reboot the host. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
@@ -42,6 +43,8 @@ Close Xed after saving any work you need. Run the installer as your normal user.
 ```
 
 The installer leaves the active plugin list unchanged. In Xed's plugin preferences, disable **Restore Tabs**, then enable **SessionSaver & Recovery**. The plugin replaces the original SessionSaver module. The installer stops if it finds a different local copy.
+
+Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) to set the [document size limit and exclusions](docs/recovery.md#privacy-and-maintenance). Review existing records before removing stored drafts. Running Xed as root disables this plugin’s recovery features.
 
 ## Credits
 

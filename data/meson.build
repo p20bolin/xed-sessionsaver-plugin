@@ -20,7 +20,7 @@ install_data(
 )
 
 # not install compile only for local testing
-gnome.compile_schemas(
+test_schemas = gnome.compile_schemas(
     build_by_default: true,
     depend_files: meson.project_name() + '.gschema.xml',
 )

@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using SessionSaverPlugin;
+
+// Test the actual store entry points without running Xed with privileges.
+private class PrivacyStore : Store {
+    public bool root;
+    public string? interrupt;
+    public bool after;
+    public PrivacyStore (string folder) { base (folder, 2); }
+    protected override Posix.uid_t effective_uid () {
+        return root ? (Posix.uid_t) 0 : Posix.geteuid ();
+    }
+    protected override void publish_file (string file, string text) throws Error {
+        if (file != interrupt || after) base.publish_file (file, text);
+        if (file == interrupt) throw new IOError.FAILED ("Simulated interruption.");
+    }
+}
+
+private void private_modes (string path) throws Error {
+    var store = new PrivacyStore (path);
+    store.root = true;
+    var ids = new Gee.ArrayList<string> ();
+    int rejected = 0;
+    try { store.read (); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    try { store.claim (uuid ()); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    try { store.migrate (path + "-copy", ids); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    try { store.usage (true); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    assert (rejected == 4 && !FileUtils.test (path, FileTest.EXISTS) &&
+            !FileUtils.test (path + "-copy", FileTest.EXISTS));
+    store.root = false;
+    store.read ();
+    assert (Posix.symlink (path, path + "-alias") == 0);
+    rejected = 0;
+    try { new Store (path + "-alias/sub").read (); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    foreach (int mode in new int[] {0755, 0705, 0500}) {
+        assert (Posix.chmod (path, mode) == 0);
+        try { store.read (); } catch (IOError.PERMISSION_DENIED e) { rejected++; }
+    }
+    assert (rejected == 4 && Posix.chmod (path, 0700) == 0);
+    string lock = path + "/locks/writer";
+    // Simulate effective file modes, including permission masks exposed
+    // by filesystems that do not implement Unix per-file modes.
+    foreach (int mode in new int[] {0777, 0644, 0660, 0400, 0700}) {
+        assert (Posix.chmod (lock, mode) == 0);
+        bool denied = false;
+        try { store.read (); } catch (Error e) { denied = true; }
+        assert (denied);
+    }
+    assert (Posix.chmod (lock, 0600) == 0);
+    assert (Posix.link (lock, path + "/second-link") == 0);
+    bool unsafe = false;
+    try { store.read (); } catch (Error e) { unsafe = true; }
+    assert (unsafe);
+}
+
+private void limit_boundaries (string path, Mounts mounts) throws Error {
+    var d = document (File.new_for_path (path).get_uri (), "test");
+    foreach (int limit in new int[] {LAYOUT_LIMIT, 1024 * 1024}) {
+        foreach (int delta in new int[] {-1, 0, 1}) {
+            FileUtils.set_contents (path, string.nfill (limit + delta, 'a'));
+            var disk = new Disk (d, {}, mounts, limit);
+            var tab = new LayoutTab (d, "test", false, false, false, limit);
+            tab.classify (mounts, {});
+            assert (disk.size == limit + delta);
+            if (delta <= 0) {
+                assert (disk.status == "available" && disk.text.length == limit + delta);
+                assert (tab.kind == Coverage.COVERED);
+            } else {
+                assert (disk.status == "over size limit" && disk.text == null && disk.raw_hash == "");
+                assert (tab.kind == Coverage.REFERENCE && tab.reference ().get_size () == 3);
+            }
+        }
+    }
+}
+
+private void transfer_checks (string path) throws Error {
+    var store = new PrivacyStore (path);
+    var wid = uuid ();
+    var first = make_snapshot (wid, "", "draft one");
+    var initial = store.commit (first, 0);
+    var id = str (first.record, "session_id");
+    var docid = str (docs (first.record).get_object_element (0), "document_id");
+    var second = make_snapshot (wid, "", "draft two", id, docid);
+    var last = store.commit (second, num (initial.lookup (id), "generation"));
+    var owner = store.claim (wid);
+    var ids = new Gee.ArrayList<string> ();
+    ids.add (wid);
+    var locks = new Gee.ArrayList<Lease> ();
+    string dest = path + "-failed";
+    store.interrupt = dest + "/catalog.json";
+    bool interrupted = false;
+    try { store.migrate (dest, ids, locks); } catch (IOError.FAILED e) { interrupted = true; }
+    assert (interrupted && locks.is_empty && !regular (path + "/moved"));
+    assert (encode (store.read ().root) == encode (last.root) && store.in_use (last.lookup (id)));
+    var moved = store.migrate (path + "-ok", ids, locks);
+    assert (locks.size == 1 && moved.in_use (last.lookup (id)));
+    assert (read_text (path + "/moved") == moved.path);
+    assert (read_text (path + "/catalog.previous.json") == read_text (moved.path + "/catalog.previous.json"));
+    var d = docs (moved.read ().lookup (id)).get_object_element (0);
+    assert (moved.payload (d, "draft") == "draft two");
+    assert (moved.payload (d.get_object_member ("previous_draft"), "draft") == "draft one");
+    assert (owner.owns (path + "/locks/" + wid));
+}
+
+private void remove_records (string path) throws Error {
+    var store = new PrivacyStore (path);
+    var mine = new Gee.ArrayList<Lease> ();
+    var wid = uuid ();
+    var first = make_snapshot (wid, "", "private draft");
+    string id = str (first.record, "session_id");
+    var d = docs (first.record).get_object_element (0);
+    string docid = str (d, "document_id");
+    var files = new string[] {Path.build_filename (Environment.get_tmp_dir (), wid)};
+    var original = store.commit (first, 0);
+    // Reuse a content object in an unrelated, retained session.
+    var other = make_snapshot (uuid (), "", "shared");
+    store.commit (other, 0);
+    var preview = store.review_exclusions (files, mine);
+    assert (preview.files.size == 1 && preview.draft_count == 1);
+    var next = make_snapshot (wid, "", "shared", id, docid);
+    var updated = store.commit (next, num (original.lookup (id), "generation"));
+    bool stale = false;
+    try { store.review_exclusions (files, mine, preview); } catch (IOError.BUSY e) { stale = true; }
+    assert (stale && encode (store.read ().root) == encode (updated.root));
+    preview = store.review_exclusions (files, mine);
+    assert (preview.sessions.size == 1 && preview.draft_count == 2);
+    Lease? foreign = store.claim (wid);
+    stale = false;
+    try { store.review_exclusions (files, mine, preview); } catch (IOError.BUSY e) { stale = true; }
+    assert (stale);
+    var blocked = store.review_exclusions (files, mine);
+    assert (blocked.blocked.size == 1);
+    store.review_exclusions (files, mine, blocked);
+    assert (store.read ().lookup (id) != null && foreign.owns (path + "/locks/" + wid));
+    foreign = null;
+
+    // Stop after the previous catalog, then after the current catalog
+    // but before object collection. Each restart must be safe to retry.
+    store.interrupt = path + "/catalog.json";
+    foreach (bool after in new bool[] {false, true}) {
+        store.after = after;
+        preview = store.review_exclusions (files, mine);
+        bool failed = false;
+        try { store.review_exclusions (files, mine, preview); } catch (IOError.FAILED e) { failed = true; }
+        assert (failed && (store.read ().lookup (id) == null) == after);
+        assert (!read_text (path + "/catalog.previous.json").contains (wid));
+    }
+    store.interrupt = null;
+    preview = store.review_exclusions (files, mine);
+    assert (preview.sessions.is_empty);
+    string object_path = path + "/objects/" + str (d, "draft_object");
+    assert (regular (object_path));
+    store.review_exclusions (files, mine, preview);
+    assert (!regular (object_path) && !read_text (path + "/catalog.json").contains (wid));
+    var remaining = store.read ().lookup (str (other.record, "session_id"));
+    assert (store.payload (docs (remaining).get_object_element (0), "draft") == "shared");
+
+    // A previous-only session must be discoverable, including via its
+    // last known resolved location when the lexical alias is long gone.
+    var hidden = make_snapshot (wid, "", "previous only");
+    var meta = docs (hidden.record).get_object_element (0);
+    meta.set_string_member ("source_mount", "/");
+    meta.set_string_member ("source_relative_path", "old-disk/private/config");
+    store.commit (hidden, 0);
+    store.manage (hidden.record, null);
+    string[] rules = {"/old-disk/private"};
+    preview = store.review_exclusions (rules, mine);
+    assert (preview.draft_count == 1);
+    store.review_exclusions (rules, mine, preview);
+    assert (!read_text (path + "/catalog.previous.json").contains ("old-disk"));
+    assert (!regular (path + "/objects/" + str (meta, "draft_object")));
+}
+
+private void queued_policy (string path) throws Error {
+    var store = new PrivacyStore (path);
+    var prefs = new Settings.with_backend ("com.github.tudo75.xed-sessionsaver-plugin",
+        SettingsBackend.memory_settings_backend_new ());
+    store.policy = prefs;
+    var wid = uuid ();
+    string[] rules = {Path.build_filename (Environment.get_tmp_dir (), wid)};
+    var queued = make_snapshot (wid, "", "queued");
+    var saved = make_snapshot (wid, "", "was saved");
+    var active = store.commit (saved, 0);
+    var mine = new Gee.ArrayList<Lease> ();
+    var review = store.review_exclusions (rules, mine);
+    bool stale = false;
+    try { store.review_exclusions (rules, mine, review); } catch (IOError.BUSY e) { stale = true; }
+    assert (stale && encode (store.read ().root) == encode (active.root));
+    assert (prefs.set_strv ("exclude", rules));
+    store.review_exclusions (rules, mine, review);
+    // The queued snapshot targets a new session. Its generation still
+    // matches even though the exclusion and cleanup have taken effect.
+    stale = false;
+    try { store.commit (queued, 0); } catch (IOError.BUSY e) { stale = true; }
+    assert (stale && store.read ().sessions.get_size () == 0);
+    assert (Dir.open (path + "/objects").read_name () == null);
+    assert (prefs.set_int ("document-mib", 1));
+    var large = make_snapshot (uuid (), "", string.nfill (1024 * 1024 + 1, 'x'));
+    stale = false;
+    try { store.commit (large, 0); } catch (IOError.BUSY e) { stale = true; }
+    assert (stale && store.read ().sessions.get_size () == 0);
+}
+
+internal void privacy_tests (string path, Mounts mounts) throws Error {
+    private_modes (path + "-modes");
+    limit_boundaries (path + "-limit", mounts);
+    transfer_checks (path + "-move");
+    remove_records (path + "-cleanup");
+    queued_policy (path + "-policy");
+}

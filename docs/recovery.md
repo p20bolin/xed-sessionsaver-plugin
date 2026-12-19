@@ -16,7 +16,7 @@ The [normal build](../README.md#build-and-test) now saves version 2 layouts. If 
 | Save Files and Session | Save modified files through Xed, including uncovered files, then capture the layout. An unfinished save stops the layout update. Files already saved remain on disk even if the layout fails. |
 | Cancel | Leave the layout and save history alone. Ordinary timed checkpoints continue. |
 
-**Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** USB drives, network shares, vaults and files over the trial’s 10 MiB limit can leave a location in a name. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. Earlier snapshots can still contain it. Existing-record cleanup and configurable size limits are scheduled for Group I.
+**Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** A named layout can retain a location for USB drives, network shares, vaults and files over the size limit. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. [Review existing records](#privacy-and-maintenance) separately.
 
 Xed opens accessible references from their original locations. Inaccessible ones get read-only placeholders with **Retry** and **Locate Original…**. A reference alone does not put a layout in **Unresolved / Error**. Reopen the name to see these tabs again. Automatic resume currently skips files over the size limit, even clean ones on a covered disk.
 
@@ -167,11 +167,35 @@ Recovery includes ordinary local files on the root filesystem, home (including l
 
 ## Privacy and maintenance
 
-The store is **plaintext**. Directories are owner-only (0700) and files are owner-only (0600). Eligibility as a source does not qualify a disk for the recovery folder. Use a filesystem that enforces private permissions. This check cannot identify sensitive text copied into a scratchpad. Exclude directories before opening them or use **Toggle Recovery for This Tab** before editing. Existing snapshots, the preceding generation, backups and merge exports can retain older contents. Excluding a path does not erase history.
+**Recovery data is plaintext.** Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
 
-Use **Recovery Preferences…** to move the store to an empty private folder. The plugin copies and verifies referenced objects and catalogs and switches active leases. It leaves the previous store with a `moved` marker. Keep it until the new location is verified. Avoid editing the location setting manually. **Clean Unused Objects** removes objects referenced by neither catalog. Routine commits also retire objects that age out of both generations.
+### Document size
+
+**Maximum document size (MiB)** defaults to 10 and accepts 1–1024. Both the source bytes and the editor’s UTF-8 text must fit. A tab marked **Over size limit — edits not recovered** needs a normal save. The last eligible draft can still be recovered, but newer edits are outside that checkpoint. Closing asks what to do with those edits. Shrink a scratchpad or use Save As for a smaller file to restore coverage. For a clean oversized file, open its named layout to reopen the file. Automatic resume skips it.
+
+### Excluding a directory after saving
+
+When you add a rule, review the counts for matching files, sessions and stored draft versions. The scan includes named layouts, automatic sets, set-aside originals and earlier versions in both catalogs.
+
+- **Keep Them** applies the rule to future captures. Earlier filenames, paths and drafts can remain readable in the recovery folder.
+- **Remove Stored Records** removes matches from this store. Check the file list before confirming **Discard Stored Drafts**. Open buffers keep their unsaved edits. Save them normally to retain those edits. Other tabs and objects still used by either catalog survive cleanup.
+- **Cancel** at either prompt leaves the new exclusion unapplied and the records unchanged.
+
+Use **Remove Excluded Records…** later to repeat cleanup with the saved rules. If another Xed process owns a listed window, close it and retry. If cleanup was interrupted, retry even if only unused objects remain. Review the new counts if the matching records changed.
+
+Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merge exports and Xed’s recent-file history can retain copies or paths. **Clean Unused Objects** removes objects referenced by neither catalog. Routine commits also retire objects that age out of both generations.
+
+### Recovery folder
+
+Running Xed as root disables recovery and leaves ordinary saving available. Use a folder owned by your user on a filesystem that enforces private permissions. The plugin checks directories (0700), files and locks (0600) and rejects unsafe links. A disk that supplies a source file may still be unsuitable for storing drafts.
+
+Choose an empty private folder in **Recovery Preferences…**. Moving outside your home requires an extra confirmation because a different disk may lack your home’s encryption. This confirmation cannot override permission checks. The plugin verifies both catalogs and their referenced objects and obtains the new window locks before switching. A failed move leaves the original active. A successful move leaves the previous store with a `moved` marker. Keep it until the new location is verified. Avoid editing the location setting manually.
 
 The current and previous manifests are `catalog.json` and `catalog.previous.json`. Immutable UTF-8 content lives in `objects/`. The catalog maps object UUIDs to tabs and records SHA-256 fingerprints. Lock files contain no document text. GLib stages atomic file replacements in the destination directory. Keep the entire store together when backing it up with Xed closed.
+
+### Group I verification
+
+The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. Physical FAT and NTFS mounts and the daily-use defaults still need maintainer testing.
 
 ## Troubleshooting and rollback
 

@@ -18,7 +18,9 @@ namespace SessionSaverPlugin {
         public bool allowed;
         public string newline = "LF";
         public SourceMount mount;
-        public Disk (Json.Object d, string[] excluded, Mounts? mounts = null) {
+        private int limit;
+        public Disk (Json.Object d, string[] excluded, Mounts? mounts = null, int limit = LAYOUT_LIMIT) {
+            this.limit = limit;
             string uri = str (d, "source_uri");
             mount = (mounts ?? new Mounts ()).inspect (uri, excluded, d);
             allowed = mount.covered;
@@ -46,10 +48,13 @@ namespace SessionSaverPlugin {
             inode = ((uint64) st.st_ino).to_string ();
             identity_changed = str (d, "source_inode") != "" && inode != str (d, "source_inode");
             mtime = (int64) st.st_mtim.tv_sec * 1000000 + st.st_mtim.tv_nsec / 1000;
+            size = st.st_size;
+            if (size > limit) { status = "over size limit"; return; }
             try {
                 uint8[] data;
                 file.load_contents (null, out data, out etag);
                 size = data.length;
+                if (size > limit) { status = "over size limit"; return; }
                 raw_hash = Checksum.compute_for_data (ChecksumType.SHA256, data);
                 string charset = str (d, "encoding");
                 if (charset == "") charset = "UTF-8";
@@ -67,6 +72,7 @@ namespace SessionSaverPlugin {
                     else if (decoded.has_suffix ("\n") || decoded.has_suffix ("\r"))
                         decoded = decoded.substring (0, decoded.length - 1);
                 }
+                if (decoded.length > limit) { status = "over size limit"; return; }
                 text = decoded;
                 status = "available";
             } catch (Error e) { status = "unreadable"; }
@@ -82,7 +88,7 @@ namespace SessionSaverPlugin {
             int fd = Posix.open (parent, Posix.O_DIRECTORY | Posix.O_RDONLY | Posix.O_CLOEXEC);
             if (fd < 0) throw new IOError.FAILED ("Cannot open the original directory.");
             try {
-                var current = new Disk (d, filters, mounts);
+                var current = new Disk (d, filters, mounts, limit);
                 Posix.Stat pinned, live;
                 if (Posix.fstat (fd, out pinned) != 0)
                     throw new IOError.FAILED ("Cannot inspect the original directory.");
@@ -140,22 +146,22 @@ namespace SessionSaverPlugin {
     }
 
     internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded,
-                                 Mounts? table = null) throws Error {
+                                 Mounts? table = null, int limit = LAYOUT_LIMIT) throws Error {
         if (flag (c.root, "imported")) return;
         var mounts = table ?? new Mounts ();
         foreach (Variant list in saved) {
             string[] items = list.dup_strv ();
-            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded, mounts);
+            if (items.length > 1 && items[0] != "") import_list (c, items[0], items[1:items.length], excluded, mounts, limit);
         }
-        import_list (c, "", uris, excluded, mounts);
+        import_list (c, "", uris, excluded, mounts, limit);
         c.root.set_boolean_member ("imported", true);
     }
-    private void import_list (Catalog c, string name, string[] uris, string[] excluded, Mounts mounts) throws Error {
+    private void import_list (Catalog c, string name, string[] uris, string[] excluded, Mounts mounts, int limit) throws Error {
         var s = session (name == "" ? uuid () : "", name);
         foreach (var uri in uris) {
             if (uri == "") continue;
             if (num (c.root, "version") == 2) {
-                var tab = new LayoutTab (document (uri, ""), "", false, false, false);
+                var tab = new LayoutTab (document (uri, ""), "", false, false, false, limit);
                 tab.classify (mounts, excluded);
                 if (tab.kind == Coverage.OMITTED ||
                     (!named (s) && tab.kind == Coverage.REFERENCE)) continue;

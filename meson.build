@@ -58,11 +58,12 @@ subdir('src')
 subdir('data')
 
 store_tests = executable('store-tests',
-    ['tests/store.vala', 'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala',
+    ['tests/store.vala', 'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/privacy.vala',
      'tests/layout.vala', 'src/layout.vala', 'tests/routing.vala', 'src/routing.vala', 'tests/manager.vala',
-     'src/session.vala', 'src/storage.vala', 'src/source.vala', 'src/mounts.vala'],
+     'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/mounts.vala'],
     dependencies: mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
     vala_args: ['--pkg=posix'])
-test('recovery store and decisions', store_tests, env: ['G_DEBUG=fatal-warnings'])
+test('recovery store and decisions', store_tests, depends: test_schemas,
+    env: ['G_DEBUG=fatal-warnings', 'GSETTINGS_SCHEMA_DIR=' + (meson.current_build_dir() / 'data')])
 
 meson.add_install_script('build-aux/post_install.py')
