@@ -316,6 +316,16 @@ namespace SessionSaverPlugin {
             if (paths.size == 0) return;
             view.get_clipboard (Gdk.SELECTION_CLIPBOARD).set_text (string.joinv ("\n", paths.to_array ()), -1);
         }
+        private static void position_path_menu (Gtk.Menu menu, ref int x, ref int y, out bool push_in) {
+            push_in = true;
+            var tree = (Gtk.TreeView) menu.get_attach_widget ();
+            Gtk.TreePath? path;
+            tree.get_cursor (out path, null);
+            if (path == null) return;
+            Gdk.Rectangle cell;
+            tree.get_cell_area (path, tree.get_column (Col.TITLE), out cell);
+            tree.get_bin_window ().get_root_coords (cell.x, cell.y + cell.height, out x, out y);
+        }
         private bool path_menu (uint button, uint32 time) {
             var paths = selected_locations ();
             var menu = new Gtk.Menu ();
@@ -326,8 +336,9 @@ namespace SessionSaverPlugin {
             menu.append (copy);
             menu.selection_done.connect ((shell) => shell.destroy ());
             menu.show_all ();
-            // Keep compatibility with GTK 3.20.
-            menu.popup (null, null, null, button, time);
+            // GTK 3.20 predates popup_at_rect. Anchor keyboard requests to the focused row.
+            if (button == 0) menu.popup (null, null, position_path_menu, button, time);
+            else menu.popup (null, null, null, button, time);
             return true;
         }
         private void update_actions () {
@@ -435,11 +446,6 @@ namespace SessionSaverPlugin {
                 return true;
             });
             view.key_press_event.connect ((event) => {
-                if (Gdk.keyval_to_lower (event.keyval) == Gdk.Key.c &&
-                    (event.state & Gtk.accelerator_get_default_mod_mask ()) == Gdk.ModifierType.CONTROL_MASK) {
-                    copy_locations (selected_locations ());
-                    return true;
-                }
                 Gtk.TreePath? path;
                 view.get_cursor (out path, null);
                 if (path == null) return false;
@@ -709,6 +715,16 @@ namespace SessionSaverPlugin {
         }
         public void display () {
             open = true;
+            // GTK matches across keyboard groups. Insert also works without a Latin layout.
+            var shortcuts = new Gtk.AccelGroup ();
+            foreach (uint key in new uint[] { Gdk.Key.c, Gdk.Key.Insert }) {
+                shortcuts.connect (key, Gdk.ModifierType.CONTROL_MASK, Gtk.AccelFlags.VISIBLE, () => {
+                    if (!view.has_focus) return false;
+                    copy_locations (selected_locations ());
+                    return true;
+                });
+            }
+            dialog.add_accel_group (shortcuts);
             FileMonitor? catalog_monitor = null;
             try {
                 catalog_monitor = File.new_for_path (w.core.store.path + "/catalog.json").monitor_file (FileMonitorFlags.NONE);
@@ -747,6 +763,7 @@ namespace SessionSaverPlugin {
             open = false;
             catalog_monitor?.cancel ();
             w.core.refreshed.disconnect (updated);
+            dialog.remove_accel_group (shortcuts);
             dialog.destroy ();
         }
     }

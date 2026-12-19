@@ -2651,7 +2651,7 @@ def manager_paths():
     for path in files:
         path.write_text('example\n')
     remote = 'sftp://user:password@example.invalid/file?secret=1'
-    fresh_store('paths-store', [['A', files[0].as_uri(), files[1].as_uri(), remote]])
+    fresh_store('paths-store', [['A', files[0].as_uri(), files[1].as_uri(), remote, files[2].as_uri()]])
     settings(2, 'order', SCHEMA)
     settings('false', 'descending', SCHEMA)
     app = start(str(files[2]))
@@ -2676,23 +2676,41 @@ def manager_paths():
     # Collapsed session, individual file, reverse range, parent plus child.
     safe = 'sftp://example.invalid/file'
     keys('Control_L+c')
-    check_paths(*files[:2], safe)
+    check_paths(*files[:2], safe, files[2])
     keys('Right', 'Down', 'Control_L+c')
     check_paths(files[0])
     keys('Down', 'Shift_L+Up', 'Control_L+c')
     check_paths(*files[:2])
     keys('Home', 'Shift_L+Down', 'Return', 'Alt_L+d', 'Control_L+c')
     assert len(windows()) == 2 and 'Manage Sessions' in windows()
-    check_paths(*files[:2], safe)
-    keys('Home', 'Left', 'Shift_L+Down', 'Return', 'Control_L+c')
     check_paths(*files[:2], safe, files[2])
+    # Two distinct file rows in different sessions can refer to the same path.
+    keys('Home', 'Left', 'Shift_L+Down', 'Return', 'Control_L+c')
+    check_paths(*files[:2], safe, files[2], files[2])
     keys('End', 'Right', 'Down', 'Control_L+c')
     check_paths(files[2])
     # A scratchpad without a location must leave the previous clipboard intact.
     keys('Down', 'Control_L+c')
     check_paths(files[2])
-    keys('Home', 'Right', 'Down', 'Down', 'Shift_L+F10', 'Down', 'Return')
+    xtest.fake_input(screen, X.MotionNotify, x=35, y=42)
+    keys('Home', 'Right', 'Down', 'Down', 'Shift_L+F10')
+    shot('keyboard-menu')
+    keys('Down', 'Return')
     check_paths(files[1])
+    # On this private Xvfb display the same physical key now types Cyrillic es.
+    from Xlib.keysymdef.cyrillic import XK_Cyrillic_es
+    code = screen.keysym_to_keycode(XK.string_to_keysym('c'))
+    try:
+        subprocess.run(['setxkbmap', '-layout', 'ru,us'], check=True)
+        assert screen.get_keyboard_mapping(code, 1)[0][0] == XK_Cyrillic_es
+        keys('Up', 'Control_L+c')
+        check_paths(files[0])
+        subprocess.run(['setxkbmap', '-layout', 'ru'], check=True)
+        assert XK.string_to_keysym('c') not in screen.get_keyboard_mapping(code, 1)[0]
+        keys('Down', 'Control_L+Insert')
+        check_paths(files[1])
+    finally:
+        subprocess.run(['setxkbmap', '-layout', 'us'], check=True)
     keys('Escape')
     wait_for_focused_xed(1, lambda title: title.startswith('*'), 'back to scratchpad')
     select_first(2)

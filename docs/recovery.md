@@ -113,7 +113,9 @@ Moving the cursor, selecting text or switching tabs alone leaves the idle timer 
 
 **Manage Sessions…** (Ctrl+Alt+M) shows the current name, last named save, automatic status and the layout a window was opened from. Use **[+]** and **[−]** or the right and left arrow keys to inspect a row’s files, folders and status. **Expand All** and **Collapse All** affect the file lists. The manager follows selected rows and expanded lists when a checkpoint, rename or sort moves them.
 
-**Copy Path** — Select a file and press **Ctrl+C**, or right-click it and choose **Copy Path**. Select a layout or recovery row to copy every file it lists, even when collapsed. Use Ctrl+click, Shift+click or Shift+arrow keys to select several rows. Xed copies one full path per line in list order. Selecting a file and its parent together includes the file once. Session actions such as **Open**, **Rename** and **Delete** require a single session row.
+**Copy Path** — Select a file and press **Ctrl+C**, or right-click it and choose **Copy Path**. **Shift+F10** opens the menu at the focused row. Use **Ctrl+Insert** if your keyboard layouts have no Latin C. Select a layout or recovery row to copy every file it lists, even when collapsed. Use Ctrl+click, Shift+click or Shift+arrow keys to select several rows.
+
+Xed copies one full path per file row in list order. Selecting a file and its parent together includes the file once. If two selected sessions list the same file, its path appears once for each session. Session actions such as **Open**, **Rename** and **Delete** require a single session row.
 
 Scratchpads have no path. If the selection has no locations, your clipboard stays unchanged. Remote references use sanitized URIs. Local names containing line breaks or invalid UTF-8 use escaped file URIs to keep each entry on one line.
 
