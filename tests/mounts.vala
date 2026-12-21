@@ -290,7 +290,7 @@ private void removable_media (string folder, string dir, string uri, string root
     durable (info, live);
     var table = new TestMounts (folder);
     var empty = new Json.Object ();
-    var offers = table.candidates (true);
+    var offers = table.candidates (MountGroup.REMOVABLE);
     assert (offers.get_size () == 1 && table.candidates ().get_size () == 0);
     assert (!table.inspect (uri, {}).covered && !table.inspect (uri, {}).blocked);
     var d = document (uri, "config");
@@ -298,31 +298,31 @@ private void removable_media (string folder, string dir, string uri, string root
     layout.classify (table, {});
     assert (layout.kind == Coverage.REFERENCE && flag (layout.reference (), "reference_only"));
     var plain = new Store (folder + "/media-local", 2);
-    must_reject (() => { plain.configure_mounts (empty, offers, table, false, true); });
+    must_reject (() => { plain.configure_mounts (empty, offers, table, false, MountGroup.REMOVABLE); });
     var store = plain.start_encrypted (folder + "/media-sealed", "disposable media phrase");
     must_reject (() => { store.configure_mounts (empty, offers, table); });
     // Reject stale selection on a different device with a cloned filesystem.
     durable (info, live.replace ("/dev/usb", "/dev/usb-clone"));
-    must_reject (() => { store.configure_mounts (empty, offers, new TestMounts (folder), false, true); });
+    must_reject (() => { store.configure_mounts (empty, offers, new TestMounts (folder), false, MountGroup.REMOVABLE); });
     durable (info, live);
     // Simulate a concurrent registration in the other preference group.
     var other = new Json.Object ();
     other.set_string_member (folder + "/separate", "fixed:ext4:/");
     store.change ((c) => { c.root.set_object_member ("protected_mounts", other); });
-    store.configure_mounts (empty, offers, table, false, true);
-    var granted = store.mounts ().registrations (true);
-    assert (store.mounts ().registrations (false).equal (other));
+    store.configure_mounts (empty, offers, table, false, MountGroup.REMOVABLE);
+    var granted = store.mounts ().registrations (MountGroup.REMOVABLE);
+    assert (store.mounts ().registrations (MountGroup.PROTECTED).equal (other));
     store.configure_mounts (other, empty, table);
     assert (store.mounts ().registered.equal (granted));
     table.registered = granted;
-    assert (table.candidates (true).equal (granted));
-    assert (Removable.describe (str (offers, dir)) == "usb");
-    assert (Removable.describe (str (granted, dir)) == "usb");
-    assert (Removable.describe ("removable:bad") == "");
+    assert (table.candidates (MountGroup.REMOVABLE).equal (granted));
+    assert (MountGrant.describe (str (offers, dir)) == "usb");
+    assert (MountGrant.describe (str (granted, dir)) == "usb");
+    assert (MountGrant.describe ("removable:bad") == "");
     var disk = new Disk (d, {}, table);
     assert (disk.status == "available" && disk.allowed);
     disk.establish (d, "base");
-    assert (str (d, "protected_id").has_prefix (Removable.PREFIX));
+    assert (str (d, "protected_id").has_prefix (MountGrant.REMOVABLE));
     assert (!table.inspect (uri, {dir}, d).covered);
     string private_uri = File.new_for_path (dir + "/private/file").get_uri ();
     var hidden = new LayoutTab (document (private_uri, "file"), "file", false, false, false);
@@ -368,7 +368,7 @@ private void removable_media (string folder, string dir, string uri, string root
     durable (info, live);
     foreach (var option in new string[] {"noauto", "_netdev"}) {
         durable (tab, boot_line (dir, "auto", option, "UUID=usb"));
-        assert (new TestMounts (folder).candidates (true).has_member (dir) == (option == "noauto"));
+        assert (new TestMounts (folder).candidates (MountGroup.REMOVABLE).has_member (dir) == (option == "noauto"));
     }
     // A registered noauto parent cannot cover the bare directory of
     // an absent child mount, even if it contains an unrelated file.
@@ -400,17 +400,17 @@ private void removable_media (string folder, string dir, string uri, string root
     assert (!present.save_as_blocked (under + "-copy", d));
     durable (info, live);
     durable (tab, boot_line (dir, "auto", "defaults", "UUID=something-else"));
-    assert (!new TestMounts (folder).candidates (true).has_member (dir));
+    assert (!new TestMounts (folder).candidates (MountGroup.REMOVABLE).has_member (dir));
     durable (tab, "");
-    store.configure_mounts (granted, empty, table, false, true);
+    store.configure_mounts (granted, empty, table, false, MountGroup.REMOVABLE);
     table.registered = store.mounts ().registered;
     assert (!table.inspect (uri, {}, d).covered && table.inspect (uri, {}, d).blocked);
     must_reject (() => { store.commit (snap, num (snap.record, "generation")); });
-    store.configure_mounts (empty, offers, table, false, true);
+    store.configure_mounts (empty, offers, table, false, MountGroup.REMOVABLE);
     table.registered = store.mounts ().registered;
     assert (!table.inspect (uri, {}, d).covered && table.inspect (uri, {}, d).blocked);
     assert (table.inspect (uri, {}).available);
-    must_reject (() => { store.configure_mounts (granted, empty, table, false, true); });
+    must_reject (() => { store.configure_mounts (granted, empty, table, false, MountGroup.REMOVABLE); });
     inspect_locked (store.path);
     durable (store.path + "/catalog.json", "damaged");
     assert (store.read ().fallback && store.mounts ().registered.get_size () == 0);
@@ -430,6 +430,7 @@ internal void mounts (string folder) throws Error {
     mount_tables (folder, dir, uri, root, local);
     mapped_disks (folder, dir, uri, root);
     removable_media (folder, dir, uri, root);
+    network_mounts (folder, dir, uri, root);
     durable (tab, boot);
     foreach (string fs in new string[] {"ext2","ext3","ext4","btrfs","xfs","zfs","f2fs","ntfs3","vfat","exfat"}) {
         durable (info, root + mount_line (dir, fs, "/dev/disk"));

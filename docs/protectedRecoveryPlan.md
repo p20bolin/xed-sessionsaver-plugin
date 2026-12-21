@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. [Remote folders opened by URI](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/28) have merged. This group adds [USB and removable drives](recovery.md#removable-drives). Locally mounted network shares follow in a separate PR.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. [Remote folders opened by URI](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/28) have merged. [USB and removable drives](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/29) have merged. This group adds [locally mounted network shares](recovery.md#network-shares).
 
 ## 1. Scope and goals
 
@@ -122,7 +122,7 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 - [x] Cache clean remote documents and modified drafts.
 - [x] Implement remote offline editing and reconnection.
 - [x] Add opt-in encrypted recovery for USB and removable media in a separate PR. Test removal, device and path reuse, changed files, revocation and reattachment on disposable media.
-- [ ] Add opt-in encrypted recovery for locally mounted network shares in a separate PR. Check the server, share or export and mount root. Test stale mounts, offline startup, missing credentials, mount substitution and reconnection.
+- [x] Add opt-in encrypted recovery for locally mounted network shares in a separate PR. Check the server, share or export and mount root. Test stale mounts, offline startup, missing credentials, mount substitution and reconnection.
 - [ ] Verify conflict and merge workflows across protected disks, vaults and remote sources.
 - [x] Validate URI-based recovery using controlled remote storage.
 
@@ -147,6 +147,14 @@ In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through
 Require an unlocked encrypted store and a separate selection for each mounted volume. Detect USB ancestry and kernel removable flags on the backing disk, including through recognized single-disk mapper chains. An unknown backing chain cannot qualify. Accept desktop mounts without a boot entry. Bind the mount path, filesystem UUID or volume ID, mounted subtree, filesystem type and a digest of the available hardware ID. Identical clones remain indistinguishable. A fresh registration gets a fresh permission ID. Keep the other mount selections intact when applying or clearing a drive.
 
 The storage tests exercise plaintext refusal, stale selection, independent permission groups, case-insensitive exclusions, changed serials with the same filesystem ID, path and subtree reuse, revocation, re-registration and catalog fallback. The `--removable` GUI scenario checks clean caching, offline edits, substitution, conflict detection, reattachment, explicit saving, backups and withdrawal of permission. A separate offline virtual machine exercised the regular plugin with two disposable USB mass-storage devices, using ext4 and exFAT in separate runs. Xed retained the draft with the first disk unmounted and with the second disk mounted at the same location. Reattachment left the original unchanged until an explicit Save. On exFAT, the Save As check also blocked a case variant of the original after accepting the file chooser’s overwrite prompt. The automated fixture uses a hard link to exercise the same live device and inode check.
+
+#### Locally mounted network shares
+
+Use **Network Shares** to opt in to one Linux SMB or NFS mount at a time with an unlocked encrypted store. Keep permissions independent of desktop URI connections, removable drives and protected disks. Bind the mount point, filesystem type, server and share or export, subtree and available account and connection details to a new registration ID. Do not store raw mount options or write markers on the server. Reject multiuser SMB and indirect paths. A matching mapping cannot prove server ownership.
+
+Check the live mount table before source access and verify the opened file’s mount ID before reading. Limit the wait to five seconds for a recovery read. Allow one pending read per mount point and four in the process. A late result cannot change the recovered document. Avoid resolving registered paths against the server during checkpoint and exclusion checks. Before native save, pin the parent directory and recheck the mount, file identity and contents. Holding the old file open instead prevented Samba from replacing the destination during testing. Native file operations can still block if the server becomes unresponsive.
+
+The storage tests use SMB and NFS mount tables to exercise opt-in, stale registration, altered endpoints, subtrees, accounts, permission loss, exclusions, mount ID changes and revocation. The `--shares` Xed fixture covers clean caching, offline edits across restarts, a different server and account, conflicts, reattachment, backup and explicit saves. In a separate offline virtual machine, Xed 3.4.3 used the regular plugin and a Linux CIFS mount backed by loopback Samba. Recovery survived unmount, rejected credentials and another share mounted at the same path. Reattachment kept server contents unchanged until explicit save. With Samba paused and the mount still present, Xed opened the encrypted copy, accepted an edit and quit before service resumed. Live NFS remains an acceptance check.
 
 #### Remote folders
 

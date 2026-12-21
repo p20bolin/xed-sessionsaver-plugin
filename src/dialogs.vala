@@ -51,7 +51,7 @@ namespace SessionSaverPlugin {
             }
             var file = doc.get_location ();
             var binding = str (tab.meta, "protected_id");
-            if (binding.has_prefix (Removable.PREFIX) ||
+            if (MountGrant.managed (binding) ||
                 (file != null && !file.is_native () && (tab.probing || binding.has_prefix ("remote:"))))
                 selected.add (tab);
             else others.add (tab);
@@ -258,10 +258,15 @@ namespace SessionSaverPlugin {
         drives.sensitive = volumes.sensitive;
         drives.tooltip_text = "Encrypt and unlock recovery to select USB and removable drives.";
         drives.clicked.connect (() => dialog.response (104));
+        var shares = new Gtk.Button.with_mnemonic ("_Network Shares…");
+        shares.sensitive = volumes.sensitive;
+        shares.tooltip_text = "Encrypt and unlock recovery to select SMB or NFS mounts at local paths.";
+        shares.clicked.connect (() => dialog.response (105));
         var locations = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
         locations.pack_start (volumes, true, true);
         locations.pack_start (remote, true, true);
         locations.pack_start (drives, true, true);
+        locations.pack_start (shares, true, true);
         grid.attach (locations, 1, row++);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
@@ -303,7 +308,9 @@ namespace SessionSaverPlugin {
         }
         dialog.destroy ();
         if (response == 101) protection_dialog.begin (w, false);
-        if (response >= 102 && response <= 104) mount_dialog.begin (w, response == 103, response == 104);
+        if (response >= 102 && response <= 105)
+            mount_dialog.begin (w, response == 103, response == 105 ? MountGroup.NETWORK :
+                response == 104 ? MountGroup.REMOVABLE : MountGroup.PROTECTED);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
@@ -752,7 +759,7 @@ namespace SessionSaverPlugin {
                                 var source = mounts.inspect (uri, excluded, d);
                                 if (!source.covered) state = "excluded";
                                 else if (!source.available) state = "unavailable";
-                                else if (source.remote) continue; // Opening the manager must not poll remote servers.
+                                else if (source.remote || source.network) continue; // Opening the manager must not poll remote servers.
                                 else if (draft == null) state = file_status (File.new_for_uri (uri));
                                 else {
                                     var disk = new Disk (d, excluded, mounts, store.limit);

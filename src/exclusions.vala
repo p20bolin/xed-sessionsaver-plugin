@@ -37,6 +37,7 @@ namespace SessionSaverPlugin {
         // proposed edit is valid. No data is published until confirmation.
         public bool scan (Store store, Catalog c, string catalog, Gee.List<Lease> owned,
                           Gee.List<Lease> guards) throws Error {
+            var table = store.mounts ();
             var ids = new Gee.ArrayList<string> ();
             foreach (var id in c.sessions.get_members ()) ids.add (id);
             bool changed = false;
@@ -50,7 +51,7 @@ namespace SessionSaverPlugin {
                     // exactly the same document and original URI.
                     string? safe = safe_location (uri);
                     if (uri == "" || safe == null ||
-                        (!explicitly_excluded (safe, rules) && !known_exclusion (d, rules))) {
+                        (!explicitly_excluded (safe, rules, table) && !known_exclusion (d, rules, table))) {
                         keep.add_object_element (d);
                         continue;
                     }

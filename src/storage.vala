@@ -161,25 +161,25 @@ namespace SessionSaverPlugin {
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
                                          Mounts? table = null, bool allow_markers = false,
-                                         bool removable = false) throws Error {
+                                         MountGroup kind = MountGroup.PROTECTED) throws Error {
             if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
             return change ((c) => {
                 var current = mounts ();
-                if (c.fallback || !current.registrations (removable).equal (expected))
+                if (c.fallback || !current.registrations (kind).equal (expected))
                     throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
                 var sources = table ?? current;
-                var live = sources.candidates (removable);
-                // Editing one group must preserve the other, including
+                var live = sources.candidates (kind);
+                // Editing one group must preserve the others, including
                 // changes committed by another Xed process in the meantime.
-                var approved = current.registrations (!removable);
+                var approved = current.registrations (kind, true);
                 foreach (var root in selected.get_members ()) {
                     var id = str (selected, root);
                     if (id == "" || approved.has_member (root) ||
                         (id != str (expected, root) && id != str (live, root)))
                         throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
-                    if (removable && !expected.has_member (root)) {
-                        approved.set_string_member (root, Removable.PREFIX + uuid () + ":" + id);
-                    } else if (!removable && id.has_prefix (VaultMount.OFFER)) {
+                    if (kind != MountGroup.PROTECTED && !expected.has_member (root)) {
+                        approved.set_string_member (root, MountGrant.prefix (kind) + uuid () + ":" + id);
+                    } else if (kind == MountGroup.PROTECTED && id.has_prefix (VaultMount.OFFER)) {
                         if (!allow_markers || expected.has_member (root))
                             throw new IOError.PERMISSION_DENIED ("Confirm vault registration first.");
                         approved.set_string_member (root, sources.enroll_vault (root, id));
@@ -815,8 +815,9 @@ namespace SessionSaverPlugin {
             if (policy != null) {
                 var rules = policy.get_strv ("exclude");
                 rules += path;
+                var table = mounts ();
                 for (uint i = 0; i < docs (s).get_length (); i++)
-                    check_location (docs (s).get_object_element (i), rules);
+                    check_location (docs (s).get_object_element (i), rules, table);
             }
             var prior = by_document (before);
             var index = new Gee.HashMap<string,string> ();
@@ -931,11 +932,11 @@ namespace SessionSaverPlugin {
                 }
             });
         }
-        private void check_location (Json.Object d, string[] rules) throws Error {
+        private void check_location (Json.Object d, string[] rules, Mounts table) throws Error {
             string uri = str (d, "source_uri");
             if (uri == "") return;
             var safe = safe_location (uri);
-            if (safe == null || explicitly_excluded (safe, rules) || known_exclusion (d, rules))
+            if (safe == null || explicitly_excluded (safe, rules, table) || known_exclusion (d, rules, table))
                 throw new IOError.BUSY ("File exclusions changed. Retry the checkpoint.");
         }
 

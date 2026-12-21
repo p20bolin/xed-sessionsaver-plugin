@@ -45,7 +45,7 @@ def launch():
         raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
-    if sys.argv[1:2] in (['--mounts'], ['--vaults'], ['--removable']):
+    if sys.argv[1:2] in (['--mounts'], ['--vaults'], ['--removable'], ['--shares']):
         module = ROOT / 'build/libmount-lab.so'
         if not module.exists():
             raise SystemExit('Build the fixture module with meson compile -C build mount-lab')
@@ -1879,8 +1879,29 @@ def removable_drive():
     print('removable_drive passed', flush=True)
 
 
-def offline_cycle(path, table, root, live, device=None, removable=False):
-    vault = device is None and not removable
+def network_share():
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    point = Path('locked-volume').resolve()
+    point.mkdir()
+    path = point / 'private-file.txt'
+    path.write_text('originaltext\n')
+    mount = str(point).replace(' ', '\\040')
+    with path.open() as source:
+        info = Path(f'/proc/self/fdinfo/{source.fileno()}').read_text()
+        mid = re.search(r'mnt_id:\s*(\d+)', info)[1]
+    root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
+    live = root + f'{mid} 1 0:45 / {mount} rw - cifs //fileserver/team rw,username=tester\n'
+    (point / 'inner').mkdir()
+    Path('fstab').write_text(f'//fileserver/team {mount} cifs _netdev,noauto 0 0\n'
+                            f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
+    offline_cycle(path, Path('mountinfo'), root, live, network=True)
+    print('network_share passed', flush=True)
+
+
+def offline_cycle(path, table, root, live, device=None, removable=False, network=False):
+    vault = device is None and not (removable or network)
+    shortcut = 'Alt_L+n' if network else 'Alt_L+d' if removable else 'Alt_L+m'
+    title = 'Network Shares' if network else 'Removable Drives' if removable else 'Protected Mounts'
     marker = path.parent / '.xed-recovery-id'
     fresh_store('disk-store')
     table.write_text(live)
@@ -1894,8 +1915,8 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     keys('Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'encrypted store ready')
     recovery_preferences()
-    keys('Alt_L+d' if removable else 'Alt_L+m')
-    check_protection_dialog('Removable Drives' if removable else 'Protected Mounts')
+    keys(shortcut)
+    check_protection_dialog(title)
     keys('space', 'Alt_L+a')
     if vault:
         wait_for_dialog('', 2)
@@ -1909,7 +1930,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
         wait_for_dialog('', 2)
         keys('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
-    if removable:
+    if removable or network:
         # Save As must not create a file underneath an absent nested mount.
         dest = path.parent / 'inner' / 'copy.txt'
         keys('Control_L+Shift_L+s')
@@ -1944,13 +1965,18 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     assert path.read_text() == 'unrelated\n'
     if vault:
         marker.unlink()
-    table.write_text(live.replace('/dev/usb' if removable else '/dev/dm-0', '/dev/other'))
+    if network:
+        table.write_text(live.replace('//fileserver/team', '//replacement/team'))
+    else:
+        table.write_text(live.replace('/dev/usb' if removable else '/dev/dm-0', '/dev/other'))
     app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
     keys('Control_L+End', 'g')
     quit_app(app)
-    # Also reject a cloned filesystem UUID with a different device serial.
+    # Also reject a changed SMB user or a cloned filesystem UUID on another drive.
     table.write_text(live)
-    if removable:
+    if network:
+        table.write_text(live.replace('username=tester', 'username=another'))
+    elif removable:
         table.write_text(live.replace('/dev/usb', '/dev/usb-clone'))
     elif vault:
         assert not marker.exists()
@@ -1963,7 +1989,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     keys('Escape')
     quit_app(app)
     assert path.read_text() == 'unrelated\n'
-    if removable:
+    if removable or network:
         table.write_text(live)
     elif vault:
         assert marker.read_text() == 'ba1d4ac3-491c-4be3-bc29-e1f8f8a87e90'
@@ -1971,7 +1997,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     else:
         (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
     app = resume(lambda title: 'Conflict' in title)
-    if removable:
+    if removable or network:
         # Simulate an alternate spelling of the live file on a Linux fixture.
         # Even accepting GTK's overwrite prompt cannot bypass the conflict.
         alias = path.with_name('alias.txt')
@@ -2035,11 +2061,11 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     path.write_text('changedoutsidex\n')
     table.write_text(live)
     app = resume(lambda title: title.startswith(path.name))
-    if removable:
+    if removable or network:
         assert not marker.exists()
         recovery_preferences()
-        keys('Alt_L+d')
-        check_protection_dialog('Removable Drives')
+        keys(shortcut)
+        check_protection_dialog(title)
         keys('space', 'Alt_L+a')
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'drive unselected')
         keys('End', 'v', 'Control_L+s')
@@ -2062,7 +2088,8 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
         if file.is_file():
             raw = file.read_bytes()
             assert all(token not in raw for token in
-                       (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'removable:', b'protected_mounts'))
+                       (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'removable:', b'protected_mounts',
+                        b'network:', b'fileserver', b'tester'))
             if vault:
                 assert identity.encode() not in raw and b'fuse-nio-adapter' not in raw
 
@@ -4489,6 +4516,9 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--vaults']:
             scenarios = ['protected_vault']
+            requested = requested[1:]
+        elif requested[:1] == ['--shares']:
+            scenarios = ['network_share']
             requested = requested[1:]
         elif requested[:1] == ['--removable']:
             scenarios = ['removable_drive']

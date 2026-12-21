@@ -234,14 +234,14 @@ namespace SessionSaverPlugin {
                 yield owner.core.run (() => { disk = new Disk (info, filters, store.mounts (), limit); });
                 if (sequence != probe_sequence || meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
-                large_source = disk.status == "over size limit" && !(disk.mount.remote && detached);
+                large_source = disk.status == "over size limit" && !((disk.mount.remote || disk.mount.network) && detached);
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
                 if (disk.mount.available && disk.mount.protected_id != "") {
                     disk.mount.remember (meta);
                     inhibit_autosave ();
                 }
-                if (disk.allowed && (disk.mount.blocked || (disk.mount.remote &&
+                if (disk.allowed && (disk.mount.blocked || ((disk.mount.remote || disk.mount.network) &&
                     disk.status != "available" && !large_source)) && !detached) mount_lost (initial);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (detached && protected_source) indicate (str (meta, "source_status"));
@@ -315,7 +315,8 @@ namespace SessionSaverPlugin {
             // belongs to the previous metadata and will be ignored.
             probing = false;
             meta = duplicate (d);
-            large_source = state == "over size limit" && str (d, "origin") != "remote";
+            large_source = state == "over size limit" && str (d, "origin") != "remote" &&
+                !str (d, "protected_id").has_prefix (NetworkShare.PREFIX);
             recovered = draft != null;
             if (recovered) inhibit_autosave ();
             pending_load = false;
@@ -369,7 +370,8 @@ namespace SessionSaverPlugin {
             if (monitor != null) { monitor.cancel (); monitor = null; }
         }
         private void watch () {
-            if (monitor != null || owner == null || !str (meta, "source_uri").has_prefix ("file:///")) return;
+            if (monitor != null || owner == null || !str (meta, "source_uri").has_prefix ("file:///") ||
+                str (meta, "protected_id").has_prefix (NetworkShare.PREFIX)) return;
             var f = File.new_for_uri (str (meta, "source_uri"));
             try {
                 var parent = f.get_parent ();
@@ -497,8 +499,8 @@ namespace SessionSaverPlugin {
                     // mount safe to write to via Xed's native save action.
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
-                    if (str (source, "protected_id").has_prefix (Removable.PREFIX)) {
-                        notice (owner.window, "Removable drive recovery is inactive for this tab. Use Save As to keep a separate copy.");
+                    if (MountGrant.managed (str (source, "protected_id"))) {
+                        notice (owner.window, "Recovery for this mount is inactive for this tab. Use Save As to keep a separate copy.");
                         return;
                     }
                     if (protected_source && !uri.has_prefix ("file:///")) {
@@ -570,7 +572,7 @@ namespace SessionSaverPlugin {
                         int fd = -1;
                         try {
                             yield owner.core.run (() => {
-                                if (str (d, "protected_id").has_prefix (Removable.PREFIX)) store.read ();
+                                if (MountGrant.managed (str (d, "protected_id"))) store.read ();
                                 fd = disk.pin_for_save (d, filters, store.mounts ());
                             });
                             if (owner == null || doc == null || initial != meta || before != revision ||
@@ -733,7 +735,7 @@ namespace SessionSaverPlugin {
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
                 // Recheck consent after a confirmation dialog.
-                if (seen.mount.remote || seen.mount.protected_id.has_prefix (Removable.PREFIX)) store.read ();
+                if (seen.mount.remote || MountGrant.managed (seen.mount.protected_id)) store.read ();
                 seen.write_original (d, filters, bytes, create, store.mounts (), backup, consent?.guard);
                 if (seen.mount.remote) {
                     verified = new Disk (d, filters, store.mounts (), store.limit);

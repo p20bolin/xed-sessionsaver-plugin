@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-only
+using SessionSaverPlugin;
+
+internal void network_mounts (string folder, string point, string uri, string root) throws Error {
+    string info = folder + "/mountinfo";
+    string tab = folder + "/fstab";
+    var kind = MountGroup.NETWORK;
+    int fd = Posix.open (point, Posix.O_DIRECTORY | Posix.O_RDONLY);
+    int mid = VaultMount.mount_id (fd);
+    Posix.close (fd);
+    string prefix = "%d 1 0:43 / %s rw - ".printf (mid, escaped_mount (point));
+    string smb = "cifs //files/team rw,username=tester,domain=lab,port=445,password=ignored";
+    string live = root + prefix + smb + "\n";
+    var empty = new Json.Object ();
+    durable (tab, boot_line (point, "cifs", "_netdev,noauto", "//files/team"));
+    foreach (string invalid in new string[] {"cifs //files rw", "smb3 //user:pass@files/team rw",
+             "cifs //files/team rw,multiuser", "cifs //files/../team rw", "nfs /dev/disk rw",
+             "nfs4 files:/team?password=secret rw", "fuse.sshfs files:/team rw"}) {
+        durable (info, root + prefix + invalid + "\n");
+        assert (new TestMounts (folder).candidates (kind).get_size () == 0);
+    }
+    var plain = new Store (folder + "/net-local", 2);
+    var store = plain.start_encrypted (folder + "/net-sealed", "disposable share phrase");
+    foreach (string source in new string[] {smb, "smb3 //files/team rw,username=tester",
+             "nfs4 files:/export/team rw,sec=sys", "nfs [::1]:/ rw"}) {
+        durable (info, root + prefix + source + "\n");
+        var table = new TestMounts (folder);
+        var choices = table.candidates (kind);
+        assert (choices.get_size () == 1 && table.candidates ().get_size () == 0 &&
+                table.candidates (MountGroup.REMOVABLE).get_size () == 0);
+        assert (!table.inspect (uri, {}).covered && !table.inspect (uri, {}).blocked);
+        assert (!encode (choices).contains ("tester") && !encode (choices).contains ("ignored"));
+        assert (NetworkShare.describe (str (choices, point)) == source.split (" ")[1]);
+        must_reject (() => { plain.configure_mounts (empty, choices, table, false, kind); });
+        must_reject (() => { store.configure_mounts (empty, choices, table, false, MountGroup.REMOVABLE); });
+        store.configure_mounts (empty, choices, table, false, kind);
+        var grants = store.mounts ().registrations (kind);
+        table.registered = grants;
+        var doc = document (uri, "config");
+        var disk = new Disk (doc, {}, table);
+        assert (disk.allowed && disk.mount.network && disk.text == "base");
+        disk.establish (doc, "base");
+        assert (str (doc, "origin") == "protected" && table.candidates (kind).equal (grants));
+        assert (table.save_as_blocked (uri, doc) && !table.save_as_blocked (uri + "-copy", doc));
+        assert (!table.inspect (uri, {point}, doc).covered);
+        assert (!table.inspect (uri, {point + "/CONFIG"}, doc).covered);
+        assert (table.inspect (uri, {point + "/other"}, doc).covered);
+        // Keeping the file itself open during a native save can prevent
+        // the SMB client from replacing it. Pin the parent instead.
+        int pin = disk.pin_for_save (doc, {}, table);
+        Posix.Stat pinned;
+        assert (Posix.fstat (pin, out pinned) == 0 && Posix.S_ISDIR (pinned.st_mode));
+        Posix.close (pin);
+        string link = point + "/indirect";
+        assert (Posix.symlink ("config", link) == 0);
+        var indirect = document (File.new_for_path (link).get_uri (), "indirect");
+        assert (!new Disk (indirect, {}, table).allowed);
+        assert (Posix.unlink (link) == 0);
+        var layout = new LayoutTab (doc, "config", true, false, false);
+        layout.classify (table, {});
+        assert (layout.kind == Coverage.COVERED && !layout.reference ().has_member ("base_object"));
+        var snap = new Snapshot (session (uuid ()));
+        snap.add (doc, "base", null);
+        store.commit (snap, 0);
+        foreach (string replacement in new string[] {root, root + prefix + source.replace ("team", "wrong") + "\n",
+                 root + prefix + source.replace ("files", "other") + "\n", root + mount_line (point, "ext4", "/dev/disk"),
+                 root + prefix.replace ("0:43 / ", "0:43 /elsewhere ") + source + "\n",
+                 root + prefix + source + ",port=999\n",
+                 root + prefix + source + ",addr=192.0.2.22\n",
+                 root + prefix + source + ",prefixpath=other\n"}) {
+            if (replacement == root + prefix + source + "\n") continue;
+            durable (info, replacement);
+            var wrong = new TestMounts (folder);
+            wrong.registered = grants;
+            var cached = new Disk (doc, {}, wrong);
+            assert (cached.allowed && cached.status == "unavailable" && !cached.can_recreate && cached.text == null);
+            assert (!wrong.inspect (uri, {}).covered && wrong.save_as_blocked (uri + "-copy", doc));
+            must_reject (() => { disk.write_original (doc, {}, "wrong".data, false, wrong); });
+        }
+        // A stale mount table must not allow reading the exposed file.
+        durable (info, root + prefix.replace (mid.to_string () + " 1 ", "999999 1 ") + source + "\n");
+        var stale = new TestMounts (folder);
+        stale.registered = grants;
+        assert (new Disk (doc, {}, stale).status == "unavailable");
+        must_reject (() => { disk.pin_for_save (doc, {}, stale); });
+        assert (!new Disk (document (uri, "config"), {}, stale).allowed);
+        assert (FileUtils.chmod (point + "/config", 0000) == 0);
+        if (Posix.access (point + "/config", Posix.R_OK) != 0)
+            assert (new Disk (doc, {}, table).status == "unreadable");
+        assert (FileUtils.chmod (point + "/config", 0600) == 0);
+        store.configure_mounts (grants, empty, table, false, kind);
+        table.registered = store.mounts ().registered;
+        assert (!table.inspect (uri, {}, doc).covered && table.inspect (uri, {}, doc).blocked);
+        must_reject (() => { store.commit (snap, num (snap.record, "generation")); });
+    }
+    durable (info, live);
+    var offered = new TestMounts (folder).candidates (kind);
+    durable (info, live.replace ("username=tester", "username=other"));
+    must_reject (() => { store.configure_mounts (empty, offered, new TestMounts (folder), false, kind); });
+    inspect_locked (store.path);
+}
