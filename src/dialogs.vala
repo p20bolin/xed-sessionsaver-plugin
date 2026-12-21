@@ -122,6 +122,8 @@ namespace SessionSaverPlugin {
         return new DateTime.from_unix_local (time / 1000000).format ("%b %e, %Y  %H:%M");
     }
     internal void preferences (SessionSaverWindow w, bool focus_exclusions = false) {
+        if (!w.core.ready || w.core.moving || w.core.prompting) return;
+        if (w.core.locked) { protection_dialog.begin (w, false); return; }
         var dialog = new Gtk.Dialog.with_buttons ("Recovery Preferences", w.window, Gtk.DialogFlags.MODAL,
             "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
         var grid = new Gtk.Grid ();
@@ -165,12 +167,12 @@ namespace SessionSaverPlugin {
             if (chooser.run () == Gtk.ResponseType.ACCEPT) dir.text = chooser.get_filename ();
             chooser.destroy ();
         });
-        var dir_label = new Gtk.Label.with_mnemonic ("_Private recovery directory (plaintext)");
+        var dir_label = new Gtk.Label.with_mnemonic (w.core.store.encrypted ? "_Private recovery directory (encrypted)" : "_Private recovery directory (plaintext)");
         dir_label.mnemonic_widget = dir;
         grid.attach (dir_label, 0, row++, 2);
         grid.attach (dir, 0, row);
         grid.attach (browse, 1, row++);
-        var privacy = new Gtk.Label (PRIVACY_NOTICE);
+        var privacy = new Gtk.Label (w.core.store.encrypted ? PROTECTED_NOTICE : PRIVACY_NOTICE);
         privacy.wrap = true;
         privacy.max_width_chars = 60;
         grid.attach (privacy, 0, row++, 2);
@@ -193,11 +195,16 @@ namespace SessionSaverPlugin {
         grid.attach (usage, 0, row);
         grid.attach (clean, 1, row++);
         show_usage.begin (w, usage, false);
+        var protect = new Gtk.Button.with_mnemonic (w.core.store.encrypted ? "Password and _Keyring…" : "Encrypt Recovery (_Key Setup)…");
+        protect.sensitive = !w.core.incompatible;
+        protect.clicked.connect (() => dialog.response (101));
+        grid.attach (protect, 0, row++, 2);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
         if (focus_exclusions) exclude.grab_focus ();
         else if (w.core.incompatible) dir.grab_focus ();
-        while (dialog.run () == Gtk.ResponseType.APPLY) {
+        int response;
+        while ((response = dialog.run ()) == Gtk.ResponseType.APPLY) {
             var skips = new GenericArray<string> ();
             bool valid = true;
             foreach (var line in exclude.buffer.text.split ("\n")) {
@@ -216,7 +223,7 @@ namespace SessionSaverPlugin {
             }
             bool move = dir.text.strip () != w.core.store.path;
             if (move) {
-                if (!below (Filename.canonicalize (dir.text.strip ()), Environment.get_home_dir ()) &&
+                if (!w.core.store.encrypted && !below (Filename.canonicalize (dir.text.strip ()), Environment.get_home_dir ()) &&
                     !confirm (dialog, "Move recovery outside your home directory?\n\nPlaintext drafts, filenames and session metadata may remain readable at rest on another disk, even if your home is encrypted. Private permissions are still required.")) continue;
                 if (!confirm (dialog, w.core.incompatible ? "Start a new recovery store here? The old folder will remain untouched." :
                     "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
@@ -231,6 +238,7 @@ namespace SessionSaverPlugin {
             break;
         }
         dialog.destroy ();
+        if (response == 101) protection_dialog.begin (w, false);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
@@ -248,6 +256,7 @@ namespace SessionSaverPlugin {
         } catch (Error e) { if (w.alive) notice (w.window, "Recovery directory unchanged.\n" + e.message); }
     }
     internal void manage_sessions (SessionSaverWindow w) {
+        if (w.core.locked) { protection_dialog.begin (w, false); return; }
         var manager = new Manager (w);
         manager.display ();
     }

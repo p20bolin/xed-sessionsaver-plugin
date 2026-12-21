@@ -58,7 +58,7 @@ namespace SessionSaverPlugin {
             label.max_width_chars = 68;
             return label;
         }
-        public LayoutChoice prompt (Gtk.Window parent, bool update, ref string name, bool name_taken) {
+        public LayoutChoice prompt (Gtk.Window parent, bool update, ref string name, bool name_taken, bool encrypted) {
             string title = update ? "Update Named Session" : "Save Session As";
             if (name_taken) title = "Choose Another Session Name";
             var d = new Gtk.Dialog.with_buttons (title,
@@ -88,7 +88,7 @@ namespace SessionSaverPlugin {
                 box.add (scroll);
             }
             if (references) {
-                box.add (line (PRIVACY_NOTICE));
+                box.add (line (encrypted ? PROTECTED_NOTICE : PRIVACY_NOTICE));
                 var link = new Gtk.LinkButton.with_label ("about:blank", "E_xcluded directories");
                 link.use_underline = true;
                 link.halign = Gtk.Align.START;
@@ -122,5 +122,6 @@ namespace SessionSaverPlugin {
             return answer < 0 ? LayoutChoice.CANCEL : (LayoutChoice) answer;
         }
     }
+    internal const string PROTECTED_NOTICE = "Recovery data is encrypted. References can still appear in Xed’s recent files.";
     internal const string PRIVACY_NOTICE = "Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.";
 }

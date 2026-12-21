@@ -251,6 +251,11 @@ namespace SessionSaverPlugin {
             Idle.add (() => {
                 if (!alive) return false;
                 ready = true;
+                if (core.locked) {
+                    show_summary ("Recovery is locked. Use Recovery Preferences to unlock. Save edits normally meanwhile.");
+                    if (first_window && startup) protection_dialog.begin (this, true);
+                    return false;
+                }
                 if (core.incompatible) {
                     if (ask (window, core.problem, {"Choose Another Folder…", "Cancel"}) == 0)
                         preferences (this);
@@ -268,13 +273,19 @@ namespace SessionSaverPlugin {
                 return false;
             });
         }
+        internal void unlocked (bool launch) {
+            if (!alive) return;
+            show_summary ("");
+            if (!launch) startup = false;
+            initialize ();
+        }
         private bool untouched () {
             var all = window.get_documents ();
             return all.length () == 1 && all.data.is_untouched () && !flag (tracked (all.data).meta, "detached") &&
                 Xed.Tab.get_from_document (all.data).get_state () == Xed.TabState.STATE_NORMAL;
         }
         private bool automatic () {
-            return alive && ready && !suspended && !core.incompatible && prefs.get_boolean ("automatic");
+            return alive && ready && !suspended && !core.blocked && prefs.get_boolean ("automatic");
         }
         private bool focus (Gdk.EventFocus e) {
             check_mounts ();
@@ -353,7 +364,7 @@ namespace SessionSaverPlugin {
             accepting?.cancel ();
             t.opted_out = !t.opted_out;
             changed ();
-            if (t.opted_out && ready && !core.incompatible)
+            if (t.opted_out && ready && !core.blocked)
                 forget_tab.begin (str (t.meta, "document_id"));
             t.probe.begin ();
         }
@@ -586,7 +597,7 @@ namespace SessionSaverPlugin {
         }
 
         private void pause_tracking () {
-            if (!ready || core.incompatible || suspended || (paused_state != null && paused_state.pending)) return;
+            if (!ready || core.blocked || suspended || (paused_state != null && paused_state.pending)) return;
             var p = park_identity ();
             paused_state = p;
             p.pending = true;
@@ -714,7 +725,7 @@ namespace SessionSaverPlugin {
                 Timeout.add (25, review.callback);
                 yield;
             }
-            if (!alive || closing || suspended || core.incompatible || busy (true))
+            if (!alive || closing || suspended || core.blocked || busy (true))
                 throw new IOError.BUSY ("Recovery is busy or paused. Please retry.");
             var plan = new LayoutReview (automatic ());
             int64 before = revision;
@@ -860,7 +871,7 @@ namespace SessionSaverPlugin {
                     named_pending = false;
                     repeat_save_as = false;
                     var shown = yield review ();
-                    var choice = shown.prompt (window, target != null, ref name, name_taken);
+                    var choice = shown.prompt (window, target != null, ref name, name_taken, core.store.encrypted);
                     name_taken = false;
                     if (!alive || choice == LayoutChoice.CANCEL) return;
                     if (choice == LayoutChoice.REVIEW) { preferences (this, true); continue; }
@@ -920,7 +931,7 @@ namespace SessionSaverPlugin {
         private void quit_requested () { if (!closing && !reverting) exit_window.begin (); }
         private bool on_event (Gdk.Event event) {
             if (event.type != Gdk.EventType.DELETE) return false;
-            if (closing_native || !prefs.get_boolean ("automatic") || suspended || core.incompatible) return false;
+            if (closing_native || !prefs.get_boolean ("automatic") || suspended || core.blocked) return false;
             quit_requested ();
             return true;
         }
@@ -1012,7 +1023,7 @@ namespace SessionSaverPlugin {
 
         private async void exit_window () {
             announcing?.cancel ();
-            if (suspended || !prefs.get_boolean ("automatic") || core.incompatible) { native_close (); return; }
+            if (suspended || !prefs.get_boolean ("automatic") || core.blocked) { native_close (); return; }
             cancel_timers ();
             closing = true;
             for (int i = 0; i < 100 && alive && busy (); i++) {
@@ -1150,7 +1161,7 @@ namespace SessionSaverPlugin {
                 Timeout.add (25, wait_for_revert.callback);
                 yield;
             }
-            if (!alive || closing || suspended || core.incompatible || busy ())
+            if (!alive || closing || suspended || core.blocked || busy ())
                 throw new IOError.BUSY ("Recovery is busy or paused. Please retry.");
         }
 
@@ -1444,7 +1455,7 @@ namespace SessionSaverPlugin {
         }
 
         internal async void open_session (Json.Object? selected, bool append, bool separate = false) {
-            if (restoring || closing || suspended || core.moving || core.incompatible ||
+            if (restoring || closing || suspended || core.moving || core.blocked ||
                 (paused_state != null && paused_state.pending)) {
                 if (selected != null && alive && !closing)
                     show_summary ("Recovery is busy or paused. Retry the session request when ready.");

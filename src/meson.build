@@ -16,11 +16,14 @@ sources = files(
     'revert.vala',
     'named-dialog.vala',
     'dialogs.vala',
+    'protection-dialog.vala',
     'storage.vala',
+    'vault.vala', 'protection.vapi',
     'exclusions.vala',
     'privacy-dialog.vala',
     'document.vala',
     'source.vala',
+    'merge-export.vala',
     'mounts.vala',
     'coordinator.vala',
     'lifecycle.vala',
@@ -30,6 +33,7 @@ libsessionsaver = library(
     'sessionsaver',
     sources,
     vala_header: 'sessionsaver.h',
+    link_with: protection,
     dependencies : dependencies,
     vala_args: [
         '--abi-stability', '--pkg=posix'

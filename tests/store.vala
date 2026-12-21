@@ -184,7 +184,9 @@ private void decisions (string path, Mounts table) throws Error {
     durable (file.get_path (), "ccc\r\n");
     disk = new Disk (d, {}, table);
     assert (disk.compare (d, "aaa", "bbb") == "conflict");
-    var folder = disk.export_merge (new Store (path), d, "aaa", "bbb");
+    var files = new MergeExport (new Store (path), null, path);
+    files.save (d, "aaa", "bbb", disk.text);
+    var folder = files.folder;
     assert (read_text (folder + "/Å notes.base") == "aaa");
     assert (read_text (folder + "/Å notes.recovered") == "bbb");
     assert (read_text (folder + "/Å notes.current") == "ccc");
@@ -232,6 +234,7 @@ int main (string[] args) {
         if (args.length == 4 && args[1] == "--publication-test")
             return publication_child (args[2], args[3]);
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
+        protection_tests (folder + "/protected");
         transactions (folder + "/storage");
         window_lifecycle (folder + "/lifecycle");
         reclaim_stopped (folder + "/reclaim");

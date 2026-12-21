@@ -16,7 +16,7 @@ The [normal build](../README.md#build-and-test) now saves version 2 layouts. If 
 | Save Files and Session | Save modified files through Xed, including uncovered files, then capture the layout. An unfinished save stops the layout update. Files already saved remain on disk even if the layout fails. |
 | Cancel | Leave the layout and save history alone. Ordinary timed checkpoints continue. |
 
-**Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** A named layout can retain a location for USB drives, network shares, vaults and files over the size limit. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. [Review existing records](#privacy-and-maintenance) separately.
+**By default, paths and filenames are stored in plaintext. Exclude sensitive locations before saving.** A named layout can retain a location for USB drives, network shares, vaults and files over the size limit. Their edits have no automatic coverage. The dialog lists reference-only and omitted tabs, including clean tabs. The privacy link opens **Excluded directories** when a reference-only file will be kept. Use one absolute directory or remote prefix per line, for example `sftp://example.org/private`. Check the updated list before saving. Explicit exclusions omit even the location from new saves. [Review existing records](#privacy-and-maintenance) separately.
 
 Xed opens accessible references from their original locations. Inaccessible ones get read-only placeholders with **Retry** and **Locate Original…**. A reference alone does not put a layout in **Unresolved / Error**. Reopen the name to see these tabs again. Automatic resume currently skips files over the size limit, even clean ones on a covered disk.
 
@@ -168,21 +168,21 @@ A detached draft retains its original URI and editing base. The tab names the pr
 
 When a source has changed independently, its editable draft shows **Conflict**. Choose **Resolve…** or press Ctrl+S to compare versions. **Decide Later** is the default. **Use Disk Version** requires confirmation to discard the working draft. **Recover My Changes** keeps the draft editable. To deliberately replace conflicting text, use Ctrl+S, choose **Recover My Changes** and confirm replacement. A fresh comparison and conditional write protect against a further disk edit. Ordinary Save As uses Xed’s filename and overwrite prompts.
 
-**Prepare Merge…** writes private UTF-8 text files ending in `.base`, `.recovered` and `.current` in a separate `merge-<uuid>` folder and opens the default file manager. The dialog reports when the original editing base is unavailable, such as activation after editing has already begun. Compare and merge externally. Remove the exported folder manually after finishing. The files contain editor text, which may omit an implicit final newline.
+**Prepare Merge…** writes private UTF-8 text files ending in `.base`, `.recovered` and `.current` in a separate private folder and opens the default file manager. The dialog reports when the original editing base is unavailable, such as activation after editing has already begun. Compare and merge externally. With [encrypted recovery](#encrypted-recovery), review the destination and the cleanup offer. Otherwise remove the exported folder manually after finishing. The files contain editor text, which may omit an implicit final newline.
 
 ## Covered locations and exclusions
 
 Recovery includes ordinary local files on the root filesystem, home (including login-mounted eCryptfs), temporary storage on the root disk and local data volumes mounted at boot through `/etc/fstab`. A configured filesystem type of `auto` uses the live type. Supported types include ext2/3/4, XFS, Btrfs, ZFS, F2FS, overlay, NTFS, FAT and exFAT. A `fuseblk` volume qualifies only when device metadata identifies local NTFS.
 
 - **Check exclusions before opening sensitive files on a boot disk.** Add directories under **Tools → Recovery Preferences…**. Exclusions apply through symlinks as well. A nested mount has its own rules.
-- **Encrypted internal data disks unlocked at boot are covered like other local disks.** Recovery stores their drafts in plaintext. Until encrypted recovery is available, add each disk’s mount point to **Excluded directories**.
+- **Encrypted internal data disks unlocked at boot are covered like other local disks.** Before working on sensitive files, encrypt recovery or add each disk’s mount point to **Excluded directories**.
 - USB and removable media, network filesystems, remote URIs, vaults, other FUSE mounts, `noauto` and `_netdev` entries stay outside content recovery. Additional mounts defined only by systemd units are outside this stage. Explicitly save edits to uncovered tabs before quitting.
 - A mapped volume such as LVM or dm-crypt stays outside recovery if any backing disk is USB or removable, or if the plugin cannot inspect the backing devices. If `/etc/fstab` is missing or unreadable, only the usual system and home locations qualify. Xed can still save ordinary files on other mounted disks.
 - A writable folder left behind by a missing `nofail` mount cannot stand in for the volume. The plugin checks the mount root, relative path and filesystem UUID where available. On a stacked home it can use the backing volume’s UUID. Without a stable identifier, compare the source carefully when reconnecting. File contents still determine conflicts.
 
 ## Privacy and maintenance
 
-**Recovery data is plaintext.** Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
+**Recovery defaults to plaintext.** You can [encrypt the recovery folder](#encrypted-recovery). Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
 
 Turning recovery off for one tab immediately starts removing that tab’s automatic record, including its base and previous draft, from both catalogs. You can keep editing. Save the tab normally before closing it, or turn recovery back on to resume checkpoints. Other windows, separately saved layouts and other copies of the same file keep their records. Only objects no longer needed by either catalog are removed.
 
@@ -206,13 +206,38 @@ Use **Remove Excluded Records…** later to repeat cleanup with the saved rules.
 
 Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merge exports and Xed’s recent-file history can retain copies or paths. **Clean Unused Objects** removes objects referenced by neither catalog. Routine commits also retire objects that age out of both generations.
 
+### Encrypted recovery
+
+Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. It does not change which sources are eligible. Protected mount registration and offline remote editing are later work.
+
+1. Apply any preference changes first. Close other Xed processes that use the folder. Keep a backup and try this with disposable work first.
+2. Open **Tools → Recovery Preferences… → Encrypt Recovery (Key Setup)…**. Choose a separate empty private folder, enter a strong unique password twice and choose **Encrypt**. Keep the password somewhere safe. There is no reset that can recover a lost key. Setup and password changes warn below 15 characters. **Choose Another Password** is the default. **Use Anyway** accepts a nonempty short password. Length alone cannot establish strength.
+3. The plugin verifies both available generations, reads back their objects and claims the new locks before switching. It leaves the original folder marked as moved. If copying fails, keep the original, inspect the error and retry with another empty destination. A partial destination marked as incomplete cannot be used for recovery.
+4. Quit Xed, launch it without arguments and unlock. Check recent work and older named layouts. **The previous folder and backups still contain plaintext.** Retire them separately after verification. Deleting files cannot guarantee secure erasure.
+
+A plain launch prompts for the password. Cancel keeps the editor usable with ordinary save confirmations. Launching with a file or `--new-document` skips the modal password prompt. When recovery is locked, open **Recovery Preferences…** to unlock, then **Manage Sessions…** to choose earlier work. Save changes normally while locked. Missing keys and failed authentication never authorize creating a replacement plaintext catalog.
+
+**If you cannot unlock the folder**, check that the intended volume is mounted and look for a complete backup, including `key.header`. When the key is accepted but both catalogs are unusable, retrying the password cannot repair them.
+
+To continue separately, choose **Start New Encrypted Folder…** in **Unlock Recovery**. Record the old path first. Enter an absolute path to a different empty private folder, choose a new password and select **Create**. Cancel leaves recovery locked. A successful switch starts an empty encrypted store without importing any earlier sessions. It turns off automatic unlock for the new store and leaves the old folder and its keyring entry untouched. Save any open edits normally until setup succeeds.
+
+**Password and Keyring…** accepts the current password and a new password twice. This updates the wrapped key without rewriting the drafts. Restart any other process still using the previous header. An earlier header and its old password can still unlock copies using the same master key. Changing the password cannot revoke those copies.
+
+**Automatic keyring unlock is off by default.** To enable it, enter the current password, leave the new password fields empty and check the keyring option. The desktop Secret Service stores a wrapping key specific to the header. Other applications with access to the unlocked keyring may be able to unlock recovery. Turn it off separately before changing the password. If removal fails, check the desktop keyring for an Xed recovery entry. Keep the password even when automatic unlock works.
+
+The editor keeps its key while the plugin is active. Locking the desktop does not lock an already running editor. Quit all Xed processes to release their keys. Other visible information includes the recovery directory and exclusions in settings, opaque IDs, approximate sizes and update times. Xed’s recent files, legacy settings, swap, backups, and deliberate plaintext exports are outside this protection. Authentication cannot detect replacement by a complete older backup.
+
+With encrypted recovery, **Prepare Merge…** shows the exact path before writing readable files. It prefers a private folder in `$XDG_RUNTIME_DIR`, falling back to a private folder under the user cache (`$XDG_CACHE_HOME/xed/merge/`, normally `~/.cache/xed/merge/`). Check the destination before accepting. Cache files may persist after logout. Cancel creates no copies.
+
+After the file manager opens, choose **Remove Unchanged Copies** when finished or **Keep Files** to clean up manually later. Cleanup checks the exported contents and leaves edited files and unrelated files in place. If the editor closes before cleanup, check the displayed location yourself.
+
 ### Recovery folder
 
 Running Xed as root disables recovery and leaves ordinary saving available. Use a folder owned by your user on a filesystem that enforces private permissions. The plugin checks directories (0700), files and locks (0600) and rejects unsafe links. A disk that supplies a source file may still be unsuitable for storing drafts.
 
-Choose an empty private folder in **Recovery Preferences…**. Moving outside your home requires an extra confirmation because a different disk may lack your home’s encryption. This confirmation cannot override permission checks. The plugin verifies both catalogs and their referenced objects and obtains the new window locks before switching. A failed move leaves the original active. A successful move leaves the previous store with a `moved` marker. Keep it until the new location is verified. Avoid editing the location setting manually.
+Choose an empty private folder in **Recovery Preferences…**. Moving plaintext recovery outside your home requires an extra confirmation because a different disk may lack your home’s encryption. This confirmation cannot override permission checks. The plugin verifies both catalogs and their referenced objects and obtains the new window locks before switching. A failed move leaves the original active. A successful move leaves the previous store with a `moved` marker. Keep it until the new location is verified. Avoid editing the location setting manually.
 
-The current and previous manifests are `catalog.json` and `catalog.previous.json`. Immutable UTF-8 content lives in `objects/`. The catalog maps object UUIDs to tabs and records SHA-256 fingerprints. Lock files contain no document text. GLib stages atomic file replacements in the destination directory. Keep the entire store together when backing it up with Xed closed.
+The current and previous manifests are `catalog.json` and `catalog.previous.json`. Immutable objects live in `objects/`. With encryption enabled, both catalogs and the objects are binary. Include `key.header` in backups. The catalog maps object UUIDs to tabs and records SHA-256 fingerprints. Lock files contain no document text. GLib stages atomic file replacements in the destination directory. Keep the entire store together when backing it up with Xed closed.
 
 ### Group I verification
 
