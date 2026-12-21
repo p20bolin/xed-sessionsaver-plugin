@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. This group adds [Cryptomator FUSE vaults](recovery.md#cryptomator-fuse-vaults). Remote sources including WebDAV follow separately.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. This group adds [remote folders](recovery.md#remote-folders) opened by URI. Separate PRs will cover removable media including USB, then locally mounted network shares.
 
 ## 1. Scope and goals
 
@@ -56,11 +56,11 @@ Protect the entire catalog because paths, session history and names can disclose
 
 Cryptomator can expose unlocked files through FUSE or WebDAV, so a local-looking pathname alone is insufficient to classify a document. [Cryptomator volume types](https://docs.cryptomator.org/desktop/volume-type/)
 
-Internal data volumes sharing the system root’s single dm-crypt container retain ordinary recovery under the [maintainer decision](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25#issuecomment-7914006199). A different or additional dm-crypt layer requires encrypted recovery and registration, including beneath LVM. Compare live mapper devices across all backing paths. Keep USB and removable storage excluded. The recovery folder location does not change the classification.
+Internal data volumes sharing the system root’s single dm-crypt container retain ordinary recovery under the [maintainer decision](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25#issuecomment-7914006199). A different or additional dm-crypt layer requires encrypted recovery and registration, including beneath LVM. Compare live mapper devices across all backing paths. Keep USB and removable storage outside ordinary recovery. The recovery folder location does not change the classification.
 
 Associate protected sources with a configured source identity, mount root and relative document path.
 
-Maintain separate opt-in settings for protected mounts and remote connections.
+Maintain separate opt-in settings for protected mounts and remote connections. On 2026-12-21 the maintainer also approved separate review groups for USB and removable drives, then network shares mounted as local paths. Both require encrypted recovery and explicit selection. Each should cache clean documents as well as edits, retain detached copies across disconnection and verify the source before any write. Keep the Phase 1 reference policy for unregistered locations.
 
 Cache the complete last-known clean content of each opted-in document. When edited, retain that clean original as the merge base and checkpoint the draft independently.
 
@@ -118,11 +118,13 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 - [x] Exercise clean caching, offline edits, reconnection, explicit saves and conflicts for that group.
 - [x] Register dynamically mounted Cryptomator FUSE vaults.
 - [x] Exercise clean caching, offline edits, reconnection and conflicts with simulated mounts and validate the offline cycle with a disposable Cryptomator vault.
-- [ ] Implement remote source preferences including WebDAV.
-- [ ] Cache clean remote documents and modified drafts.
-- [ ] Implement remote offline editing and reconnection.
+- [x] Implement separate remote folder preferences including WebDAV.
+- [x] Cache clean remote documents and modified drafts.
+- [x] Implement remote offline editing and reconnection.
+- [ ] Add opt-in encrypted recovery for USB and removable media in a separate PR. Test removal, device and path reuse, changed files, revocation and reattachment on disposable media.
+- [ ] Add opt-in encrypted recovery for locally mounted network shares in a separate PR. Check the server, share or export and mount root. Test stale mounts, offline startup, missing credentials, mount substitution and reconnection.
 - [ ] Verify conflict and merge workflows across protected disks, vaults and remote sources.
-- [ ] Validate using controlled remote storage.
+- [x] Validate URI-based recovery using controlled remote storage.
 
 #### Fixed encrypted disks
 
@@ -140,10 +142,25 @@ Storage tests cover owner and adapter selection, stale consent, invalid or symli
 
 In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through Cryptomator 1.20.0’s CryptoFS and FUSE NIO Adapter libraries (`fuse.fuse-nio-adapter`). The regular plugin registered the vault, cached a clean document, resumed it after unmount and retained an offline edit across restart. After remount, reattachment left the file unchanged until an explicit save. This exercised the filesystem through the libraries. Desktop unlock, reboot and other adapters still need separate acceptance checks.
 
+#### Remote folders
+
+Select the containing folder of an open WebDAV, SFTP or SMB file or any ancestor through the desktop connection root. Cover opened files throughout that tree. Bind the exact selected URI, desktop connection root, random permission ID and complete relative path in the encrypted catalog. Match whole path segments on the same account and connection. Directory exclusions compare decoded, case-folded paths across accounts. Exclusions and per-tab opt-outs always win. Server-side aliases can hide a target outside the tree.
+
+Preserve direct-only registrations until explicit expansion. When selections overlap, use the outermost selected tree for new records and write confirmation. Retain earlier nested identities only for bound drafts. Clearing the tree withdraws all those grants together.
+
+Allow a user name in the encrypted folder identity and automatic records. Strip it from named references and exclusion rules. Reject passwords, authentication parameters, noncanonical locations, query strings, fragments and ambiguous separators. Do not place a marker file on a shared server. A reused endpoint with an identical mount root cannot establish account or server identity on its own. Show the destination and selected root before the first write anywhere in each registered tree. Remember a successful confirmation in memory across windows in one Xed process. Invalidate it when the desktop reports a mount change for that connection or a source becomes unavailable. Re-registering a folder creates a new permission ID. Keep backup consent, conflict decisions and version checks separate for every write.
+
+Only use existing desktop connections. Unavailable files remain editable from the automatic set. Checkpointing and listing sessions do not fetch remote file contents. Bound each content read by the document size limit and request cancellation after five seconds. Before replacement, compare the full contents and version tag again and pass the tag to [GIO replacement](https://docs.gtk.org/gio/method.File.replace_contents.html). Verify the saved bytes before marking a draft clean. Provider version tags can have coarse time resolution. A concurrent change after the final comparison may escape a provider with weak concurrency controls. Decline replacement when the tag is absent or explicitly weak.
+
+The `--remote` Xed test uses the normal plugin and a loopback WebDAV server on a private desktop bus. It covers a clean cached file, unmount, offline edits, denied access, a same-size external change, safe cancellation, reattachment, concurrent writes during confirmation and at conditional PUT, one-time backup handling, encrypted storage and folder revocation. The server accepts unconditional PUTs so the tests can detect a missing version check. Ctrl+W and mixed local and remote Close All selections exercise cancellation, conflict detection and successful conditional writes to different levels of a single tree. Tests also cover a user name in the connection address, password rejection, sanitized named references, repeat saves, reconnection, permission scope, stale selection and revocation. In a separate VM without an external network interface, Xed 3.4.3 used OpenSSH SFTP and Samba SMB shares over loopback. Both connections recovered a clean file after disconnection, kept offline edits across a restart, reattached the draft after reconnection and changed the server copy only on explicit save.
+
+The acceptance pass still needs loss of connectivity during a live connection and expired credentials.
+
 ### Phase 2C — Acceptance and rollout
 
 - [ ] Test reboot with a locked vault.
-- [ ] Test unavailable network sources.
+- [ ] Test unavailable network sources, including desktop connections and shares mounted as local paths.
+- [ ] Repeat offline recovery with a missing removable drive and with a different device at its former mount point.
 - [ ] Test changes made independently while disconnected.
 - [ ] Test mount-point reuse and incorrect source identity.
 - [ ] Test keyring availability and password fallback.

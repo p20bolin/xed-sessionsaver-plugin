@@ -42,6 +42,10 @@ namespace SessionSaverPlugin {
         public string id = "";
         public string backing = "";
         public string protected_id = "";
+        // Live consent can be broader than an older document binding.
+        public string remote_tree = "";
+        public string remote_consent_id = "";
+        public bool remote { get { return protected_id.has_prefix ("remote:"); } }
         public bool available;
         public bool covered;
         public bool blocked;
@@ -69,7 +73,7 @@ namespace SessionSaverPlugin {
             if (!available || root == "") return;
             if (protected_id != "") {
                 record.set_string_member ("protected_id", protected_id);
-                record.set_string_member ("origin", "protected");
+                record.set_string_member ("origin", remote ? "remote" : "protected");
             }
             record.set_string_member ("source_mount", root);
             record.set_string_member ("source_relative_path", relative);
@@ -91,6 +95,7 @@ namespace SessionSaverPlugin {
         // Supplied from the unlocked catalog only. Paths and volume IDs
         // must never be written to the desktop settings backend.
         internal Json.Object registered = new Json.Object ();
+        internal Json.Object remotes = new Json.Object ();
 
         // HOME can point inside the login mount (e.g. an isolated test run).
         // Only trust the exact account mount, never an arbitrary ancestor.
@@ -331,7 +336,12 @@ namespace SessionSaverPlugin {
         // Save As may target a different file on the absent disk. Check both
         // its own fstab rule and the volume expected by the working document.
         public bool save_as_blocked (string uri, Json.Object d) {
-            if (!uri.has_prefix ("file:///")) return false;
+            if (!uri.has_prefix ("file:///")) {
+                string source = str (d, "source_uri");
+                return source != "" && !source.has_prefix ("file:///") &&
+                    (File.new_for_uri (uri).equal (File.new_for_uri (source)) ||
+                     safe_location (uri, true) == safe_location (source, true));
+            }
             string? dest = File.new_for_uri (uri).get_path ();
             if (dest == null) return true;
             string? actual = resolved_path (dest);
@@ -358,7 +368,7 @@ namespace SessionSaverPlugin {
                 result.covered = true;
                 return result;
             }
-            if (!uri.has_prefix ("file:///")) return result;
+            if (!uri.has_prefix ("file:///")) return Remote.inspect (uri, excluded, record, remotes);
             if (record != null && known_exclusion (record, excluded)) return result;
             var path = File.new_for_uri (uri).get_path ();
             if (path == null) return result;

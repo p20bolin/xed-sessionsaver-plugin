@@ -22,11 +22,11 @@ namespace SessionSaverPlugin {
                 decoded.contains (";") || decoded.contains ("=") ||
                 !(scheme in new string[] {"sftp", "ssh", "ftp", "ftps", "smb",
                     "dav", "davs", "http", "https", "nfs", "afp"})) return null;
-            // Keep the previous conservative alias matching for exclusions
-            // only. A server can distinguish %2F from / and // from /.
+            // Compare decoded, case-folded aliases for exclusions even
+            // when the server ignores case. Never widen grants this way.
             if (for_exclusion)
                 return Uri.join (UriFlags.NONE, scheme, null, host.ascii_down (), port,
-                                 Filename.canonicalize (decoded), null, null);
+                                 Filename.canonicalize (decoded.casefold ().normalize ()), null, null);
             return Uri.join (UriFlags.ENCODED_PATH, scheme, null, host.ascii_down (),
                              port, path, null, null);
         } catch (UriError e) { return null; }
@@ -105,11 +105,14 @@ namespace SessionSaverPlugin {
             location = safe_location (str (info, "source_uri"));
             if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters)) return;
             kind = Coverage.REFERENCE;
-            if (large || !location.has_prefix ("file:///")) return;
-            var disk = mounts.inspect (location, {}, info);
+            if (large) return;
+            // Only the exact account-bearing URI can match a remote grant.
+            // Keep location sanitized for the separate named reference.
+            string source = location.has_prefix ("file:///") ? location : str (info, "source_uri");
+            var disk = mounts.inspect (source, {}, info);
             if (!disk.covered) return;
             Posix.Stat st = {};
-            if (disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
+            if (!disk.remote && disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
                 st.st_size > limit) { large = true; return; }
             kind = Coverage.COVERED;
             if (disk.blocked) {
@@ -131,11 +134,13 @@ namespace SessionSaverPlugin {
             var d = new Json.Object ();
             d.set_string_member ("document_id", str (info, "document_id"));
             d.set_string_member ("source_uri", location);
-            if (kind == Coverage.REFERENCE) {
+            if (kind == Coverage.REFERENCE ||
+                (!location.has_prefix ("file:///") && location != str (info, "source_uri"))) {
                 d.set_boolean_member ("reference_only", true);
                 return d;
             }
-            d.set_string_member ("origin", str (info, "protected_id") == "" ? "local" : "protected");
+            d.set_string_member ("origin", !location.has_prefix ("file:///") ? "remote" :
+                (str (info, "protected_id") == "" ? "local" : "protected"));
             d.set_string_member ("display_name", File.new_for_uri (location).get_basename () ?? location);
             SourceMount.copy_identity (info, d);
             foreach (var key in new string[] {"encoding", "newline", "implicit_newline", "bom",

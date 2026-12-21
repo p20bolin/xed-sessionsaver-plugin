@@ -22,7 +22,7 @@ sources = files(
     'exclusions.vala',
     'privacy-dialog.vala',
     'document.vala',
-    'source.vala',
+    'source.vala', 'remote.vala',
     'merge-export.vala',
     'mounts.vala',
     'vault-mount.vala',

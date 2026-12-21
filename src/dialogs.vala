@@ -9,7 +9,19 @@ namespace SessionSaverPlugin {
     internal bool guard_save_dialog (SignalInvocationHint hint, Value[] args) {
         var button = args[0].get_object () as Gtk.Button;
         if (button == null || button.get_parent () == null) return true;
-        var dialog = button.get_toplevel () as Xed.FileChooserDialog;
+        var top = button.get_toplevel ();
+        if (top.get_type ().name () == "XedCloseConfirmationDialog") {
+            var close = (Gtk.Dialog) top;
+            // Xed has connected the handler that collects the checked rows,
+            // but has not yet connected the handler that writes and closes.
+            if (close.get_response_for_widget (button) == Gtk.ResponseType.YES &&
+                !close.get_data<bool> ("recovery-guard")) {
+                close.set_data<bool> ("recovery-guard", true);
+                close.response.connect (guard_close_response);
+            }
+            return true;
+        }
+        var dialog = top as Xed.FileChooserDialog;
         if (dialog != null && !dialog.get_data<bool> ("recovery-guard")) {
             dialog.set_data<bool> ("recovery-guard", true);
             dialog.show.connect (suggest_copy_name);
@@ -17,6 +29,39 @@ namespace SessionSaverPlugin {
         }
         return true;
     }
+    [CCode (cname = "xed_close_confirmation_dialog_get_selected_documents",
+            cheader_filename = "xed/xed-close-confirmation-dialog.h")]
+    private extern GLib.List<weak Xed.Document> close_selection (
+        [CCode (type = "XedCloseConfirmationDialog*")] Gtk.Dialog dialog);
+
+    private void guard_close_response (Gtk.Dialog dialog, int response) {
+        if (response != Gtk.ResponseType.YES) return;
+        var window = dialog.get_transient_for () as Xed.Window;
+        if (window == null) return;
+        var w = window.get_data<SessionSaverWindow> ("sessionsaver-owner");
+        if (w == null || !w.alive) return;
+        var selected = new Gee.ArrayList<Tracked> ();
+        var others = new Gee.ArrayList<Tracked> ();
+        foreach (var doc in close_selection (dialog)) {
+            var tab = doc.get_data<Tracked> ("recovery-document");
+            if (tab == null || tab.owner != w) {
+                Signal.stop_emission_by_name (dialog, "response");
+                dialog.response (Gtk.ResponseType.CANCEL);
+                return;
+            }
+            var file = doc.get_location ();
+            if (file != null && !file.is_native () &&
+                (tab.probing || str (tab.meta, "protected_id").has_prefix ("remote:")))
+                selected.add (tab);
+            else others.add (tab);
+        }
+        if (selected.is_empty) return;
+        Signal.stop_emission_by_name (dialog, "response");
+        dialog.hide ();
+        selected.add_all (others);
+        w.checked_close.begin (dialog, selected);
+    }
+
     private void suggest_copy_name (Gtk.Widget sender) {
         var dialog = (Xed.FileChooserDialog) sender;
         if (dialog.get_action () != Gtk.FileChooserAction.SAVE) return;
@@ -47,7 +92,8 @@ namespace SessionSaverPlugin {
             return;
         }
         var uri = dialog.get_uri ();
-        if (uri == null || !uri.has_prefix ("file:///")) return;
+        if (uri == null || (!uri.has_prefix ("file:///") &&
+            !str (w.tracked (window.get_active_document ()).meta, "protected_id").has_prefix ("remote:"))) return;
         if (!dialog.sensitive) {
             Signal.stop_emission_by_name (dialog, "response");
             return;
@@ -133,7 +179,7 @@ namespace SessionSaverPlugin {
         var p = w.core.settings;
         var toggles = new Gee.ArrayList<Gtk.CheckButton> ();
         string[] flags = {"automatic", "resume", "positions"};
-        string[] names = {"Checkpoint local documents and keep changes on quit",
+        string[] names = {"Checkpoint covered documents and keep changes on quit",
             "Resume the latest available window on blank launch", "Restore cursor and selection"};
         int row = 0;
         for (int i = 0; i < flags.length; i++) {
@@ -203,7 +249,14 @@ namespace SessionSaverPlugin {
         volumes.sensitive = w.core.store.encrypted && !w.core.incompatible;
         volumes.tooltip_text = "Encrypt and unlock recovery to select data disks and mounted vaults for offline editing.";
         volumes.clicked.connect (() => dialog.response (102));
-        grid.attach (volumes, 1, row++);
+        var remote = new Gtk.Button.with_mnemonic ("Remote _Folders…");
+        remote.sensitive = volumes.sensitive;
+        remote.tooltip_text = "Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB files.";
+        remote.clicked.connect (() => dialog.response (103));
+        var locations = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+        locations.pack_start (volumes, true, true);
+        locations.pack_start (remote, true, true);
+        grid.attach (locations, 1, row++);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
         if (focus_exclusions) exclude.grab_focus ();
@@ -244,7 +297,7 @@ namespace SessionSaverPlugin {
         }
         dialog.destroy ();
         if (response == 101) protection_dialog.begin (w, false);
-        if (response == 102) mount_dialog.begin (w);
+        if (response == 102 || response == 103) mount_dialog.begin (w, response == 103);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
@@ -693,6 +746,7 @@ namespace SessionSaverPlugin {
                                 var source = mounts.inspect (uri, excluded, d);
                                 if (!source.covered) state = "excluded";
                                 else if (!source.available) state = "unavailable";
+                                else if (source.remote) continue; // Opening the manager must not poll remote servers.
                                 else if (draft == null) state = file_status (File.new_for_uri (uri));
                                 else {
                                     var disk = new Disk (d, excluded, mounts, store.limit);

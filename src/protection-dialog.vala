@@ -1,28 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
-    internal async void mount_dialog (SessionSaverWindow w) {
+    internal async void mount_dialog (SessionSaverWindow w, bool remote = false) {
         var core = w.core;
         var store = core.store;
         if (core.blocked || core.prompting || core.moving || !store.encrypted) return;
         core.prompting = true;
         try {
+            var parents = new Gee.TreeSet<string> ();
+            if (remote) {
+                foreach (var doc in w.window.get_documents ()) {
+                    var location = doc.get_location ();
+                    if (location == null || w.tracked (doc).pending_load ||
+                        Xed.Tab.get_from_document (doc).get_state () != Xed.TabState.STATE_NORMAL) continue;
+                    var parent = Remote.folder (location.get_uri ());
+                    if (parent != null) parents.add (parent);
+                }
+            }
             Json.Object current = null;
             Json.Object choices = null;
             yield core.run (() => {
                 if (store.read ().fallback)
                     throw new IOError.INVALID_DATA ("Repair the damaged catalog before registering volumes.");
                 var table = store.mounts ();
-                current = table.registered;
-                choices = table.candidates ();
+                if (remote) {
+                    current = table.remotes;
+                    choices = new Json.Object ();
+                    foreach (var point in current.get_members ()) parents.add (point);
+                    foreach (var point in parents) {
+                        var root = Remote.connection (point);
+                        if (root == null) continue;
+                        foreach (var ancestor in Remote.ancestors (point, root)) {
+                            var id = str (current, ancestor);
+                            choices.set_string_member (ancestor, Remote.matches (id, root) ? id : root);
+                        }
+                    }
+                } else {
+                    current = table.registered;
+                    choices = table.candidates ();
+                }
             });
             if (!w.alive || store != core.store || core.moving) return;
-            var dialog = new Gtk.Dialog.with_buttons ("Protected Mounts", w.window,
+            var dialog = new Gtk.Dialog.with_buttons (remote ? "Remote Folders" : "Protected Mounts", w.window,
                 Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
                 "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
             var box = dialog.get_content_area ();
             box.margin = 16;
             box.spacing = 12;
-            var info = new Gtk.Label ("Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
+            var info = new Gtk.Label (remote ?
+                "Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain." :
+                "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
             box.add (info);
@@ -33,11 +59,23 @@ namespace SessionSaverPlugin {
             scroll.add (list);
             box.add (scroll);
             var toggles = new Gee.TreeMap<string,Gtk.CheckButton> ();
-            var roots = new Gee.TreeSet<string> ();
+            var expansions = new Gee.TreeMap<string,Gtk.CheckButton> ();
+            var visible = duplicate (current);
+            // Present the narrowest choice first. Hide descendants already
+            // governed by one tree, including any inherited document IDs.
+            var roots = new Gee.TreeSet<string> ((a, b) => remote ? strcmp (b, a) : strcmp (a, b));
             foreach (var point in current.get_members ()) roots.add (point);
             foreach (var point in choices.get_members ()) roots.add (point);
             foreach (var point in roots) {
                 bool enabled = current.has_member (point);
+                if (remote) {
+                    var root = enabled ? Remote.connection_root (str (current, point)) : str (choices, point);
+                    var tree = Remote.scope (current, point, root);
+                    if (tree != null && tree != point) {
+                        if (enabled) visible.remove_member (point);
+                        continue;
+                    }
+                }
                 bool missing = enabled && str (choices, point) != str (current, point);
                 var button = new Gtk.CheckButton ();
                 string id = str (enabled ? current : choices, point);
@@ -50,21 +88,33 @@ namespace SessionSaverPlugin {
                 label.max_width_chars = 52;
                 button.add (label);
                 button.active = enabled;
-                button.tooltip_text = vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
+                button.tooltip_text = remote ? point : vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
                 list.add (button);
                 toggles[point] = button;
+                if (remote && enabled && !Remote.recursive (id)) {
+                    var expand = new Gtk.CheckButton.with_label ("Include subfolders for this earlier selection");
+                    expand.margin_start = 24;
+                    button.bind_property ("active", expand, "sensitive", BindingFlags.SYNC_CREATE);
+                    expansions[point] = expand;
+                    list.add (expand);
+                }
             }
-            if (roots.is_empty) list.add (new Gtk.Label ("No eligible disks or unlocked vaults detected."));
+            if (roots.is_empty) list.add (new Gtk.Label (remote ?
+                "Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password." :
+                "No eligible disks or unlocked vaults detected."));
             dialog.show_all ();
             int response = dialog.run ();
             var selected = new Json.Object ();
             if (response == Gtk.ResponseType.APPLY) {
-                foreach (var point in roots)
-                    if (toggles[point].active)
-                        selected.set_string_member (point, str (current.has_member (point) ? current : choices, point));
+                foreach (var point in toggles.keys) {
+                    if (!toggles[point].active) continue;
+                    string id = str (current.has_member (point) ? current : choices, point);
+                    if (expansions.has_key (point) && expansions[point].active) id = Remote.expand (id);
+                    selected.set_string_member (point, id);
+                }
             }
             dialog.destroy ();
-            if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (current) ||
+            if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (visible) ||
                 core.moving || core.store != store) return;
             var vaults = new Gee.ArrayList<string> ();
             foreach (var point in selected.get_members ())
@@ -76,7 +126,10 @@ namespace SessionSaverPlugin {
                 "the vault and stays there if you stop caching.")) return;
             if (!w.alive || core.store != store || core.moving) return;
             Catalog updated = null;
-            yield core.run (() => { updated = store.configure_mounts (current, selected, null, !vaults.is_empty); });
+            yield core.run (() => {
+                updated = remote ? store.configure_remotes (current, selected) :
+                    store.configure_mounts (current, selected, null, !vaults.is_empty);
+            });
             if (store == core.store) {
                 core.publish (updated);
                 core.mount_policy_changed ();

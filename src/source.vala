@@ -27,6 +27,16 @@ namespace SessionSaverPlugin {
             if (uri == "") { status = "none"; return; }
             if (!mount.available) { status = "unavailable"; return; }
             var file = File.new_for_uri (uri);
+            if (mount.remote) {
+                try {
+                    var data = Remote.read (file, limit, out etag);
+                    decode (data, d);
+                } catch (IOError.MESSAGE_TOO_LARGE e) { status = "over size limit"; }
+                  catch (IOError.NOT_FOUND e) { status = "missing"; }
+                  catch (IOError.PERMISSION_DENIED e) { status = "unreadable"; }
+                  catch (Error e) { status = "unavailable"; }
+                return;
+            }
             string path = file.get_path ();
             Posix.Stat st;
             if (Posix.stat (path, out st) != 0) {
@@ -53,6 +63,11 @@ namespace SessionSaverPlugin {
             try {
                 uint8[] data;
                 file.load_contents (null, out data, out etag);
+                decode (data, d);
+            } catch (Error e) { status = "unreadable"; }
+        }
+        private void decode (uint8[] data, Json.Object d) {
+            try {
                 size = data.length;
                 if (size > limit) { status = "over size limit"; return; }
                 raw_hash = Checksum.compute_for_data (ChecksumType.SHA256, data);
@@ -133,7 +148,19 @@ namespace SessionSaverPlugin {
         // Pin the parent before the final check. A disappearing mount cannot
         // redirect exclusive creation into its newly exposed mount directory.
         public void write_original (Json.Object d, string[] filters, uint8[] bytes,
-                                    bool create, Mounts? mounts = null, bool backup = false) throws Error {
+                                    bool create, Mounts? mounts = null, bool backup = false,
+                                    Cancellable? connection = null) throws Error {
+            if (mount.remote) {
+                var current = new Disk (d, filters, mounts, limit);
+                if (create || !current.mount.remote || current.status != "available" ||
+                    current.mount.remote_consent_id != mount.remote_consent_id ||
+                    current.raw_hash != raw_hash || current.etag != etag)
+                    throw new IOError.BUSY ("Remote source changed or disconnected. Retry to review the current version.");
+                if (connection == null || connection.is_cancelled ())
+                    throw new IOError.BUSY ("Remote connection changed. Check the account and retry.");
+                Remote.replace (File.new_for_uri (str (d, "source_uri")), bytes, etag, backup);
+                return;
+            }
             string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
             if (path == null || !mount.available)
                 throw new IOError.FAILED ("Source unavailable.");
