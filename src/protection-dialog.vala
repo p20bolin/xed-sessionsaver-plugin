@@ -49,7 +49,7 @@ namespace SessionSaverPlugin {
             box.spacing = 12;
             var info = new Gtk.Label (remote ?
                 "Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain." :
-                removable ? "Select trusted USB and removable drives. Clean files and edits are cached in encrypted recovery. Exclusions and size limits apply. Reconnect the same drive at the same location. Save pending edits before clearing a drive. Earlier copies may remain." :
+                removable ? "Select trusted USB and removable drives. Xed keeps encrypted copies of every eligible file you open, including clean files and edits, in this computer’s recovery folder. Ejecting or unchecking a drive leaves copies there until the records are removed. Exclusions and size limits apply. Save edits before unchecking a drive." :
                 "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;

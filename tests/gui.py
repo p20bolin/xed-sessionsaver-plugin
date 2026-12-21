@@ -1971,6 +1971,25 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
     else:
         (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
     app = resume(lambda title: 'Conflict' in title)
+    if removable:
+        # Simulate an alternate spelling of the live file on a Linux fixture.
+        # Even accepting GTK's overwrite prompt cannot bypass the conflict.
+        alias = path.with_name('alias.txt')
+        os.link(path, alias)
+        keys('Control_L+Shift_L+s')
+        wait_for(lambda: len(windows()) == 2, 'conflicted Save As')
+        keys('Control_L+l')
+        enter_path(alias)
+        keys('Return')
+        wait_for_dialog('', 3)
+        before = set(client_ids())
+        keys('Return')
+        wait_for(lambda: set(client_ids()) - before, 'alias warning after overwrite prompt')
+        wait_for_dialog('', 3)
+        keys('Return', 'Escape')
+        wait_for_focused_xed(1, lambda title: 'Conflict' in title, 'alias save blocked')
+        assert alias.samefile(path) and path.read_text() == 'unrelated\n'
+        alias.unlink()
     keys('Control_L+s')
     wait_for_dialog('', 2)
     keys('Return')

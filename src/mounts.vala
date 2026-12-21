@@ -444,6 +444,16 @@ namespace SessionSaverPlugin {
             return false;
         }
 
+        // realpath can preserve the caller's spelling on FAT and exFAT.
+        // Compare both live names, since a remount or external replacement
+        // can invalidate the device and inode saved with the draft.
+        private static bool same_existing_file (string path, string dest) {
+            Posix.Stat original, target;
+            if (Posix.stat (path, out original) != 0) return false;
+            if (Posix.stat (dest, out target) != 0) return false;
+            return original.st_dev == target.st_dev && original.st_ino == target.st_ino;
+        }
+
         // Save As may target a different file on the absent disk. Check both
         // its own fstab rule and the volume expected by the working document.
         public bool save_as_blocked (string uri, Json.Object d) {
@@ -462,7 +472,7 @@ namespace SessionSaverPlugin {
             if (!old.has_prefix ("file:///")) return false;
             string? path = File.new_for_uri (old).get_path ();
             if (path == null) return false;
-            if (path == dest || actual == resolved_path (path))
+            if (path == dest || actual == resolved_path (path) || same_existing_file (path, dest))
                 return flag (d, "detached") || str (d, "protected_id").has_prefix (Removable.PREFIX) ||
                     inspect (old, {}, d).blocked;
             string root = str (d, "source_mount");

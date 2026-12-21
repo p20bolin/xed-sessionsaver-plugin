@@ -331,6 +331,20 @@ private void removable_media (string folder, string dir, string uri, string root
     assert (!table.inspect (private_uri, {dir + "/PRIVATE"}).covered);
     assert (table.inspect (private_uri, {dir + "/PRIV"}).covered);
     assert (table.save_as_blocked (uri, d) && !table.save_as_blocked (uri + "-copy", d));
+    // Different spellings can name one live file on exFAT. Simulate
+    // that identity on the case-sensitive fixture with a hard link.
+    string alias = dir + "/CONFIG";
+    string alternate = File.new_for_path (alias).get_uri ();
+    assert (Posix.link (dir + "/config", alias) == 0);
+    assert (table.save_as_blocked (alternate, d));
+    var detached = duplicate (d);
+    detached.set_boolean_member ("detached", true);
+    detached.set_string_member ("source_device", "0");
+    detached.set_string_member ("source_inode", "0");
+    assert (table.save_as_blocked (alternate, detached));
+    assert (FileUtils.unlink (alias) == 0);
+    durable (alias, "base");
+    assert (!table.save_as_blocked (alternate, detached));
     layout = new LayoutTab (d, "config", true, false, false);
     layout.classify (table, {});
     var reference = layout.reference ();
