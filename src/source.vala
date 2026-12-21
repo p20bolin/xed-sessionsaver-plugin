@@ -164,17 +164,6 @@ namespace SessionSaverPlugin {
                 (str (d, "source_sha256") != "" && raw_hash != str (d, "source_sha256"))) return "conflict";
             return "modified";
         }
-        public string export_merge (Store store, Json.Object d, string? original, string draft) throws Error {
-            string folder = store.encrypted ? DirUtils.make_tmp ("xed-merge-XXXXXX") : store.path + "/merge-" + uuid ();
-            private_dir (folder);
-            string name = Path.get_basename (str (d, "display_name"));
-            if (name.length > 200 || name == "/") name = "document";
-            string prefix = folder + "/" + name;
-            if (original != null) durable (prefix + ".base", original);
-            durable (prefix + ".recovered", draft);
-            if (text != null) durable (prefix + ".current", text);
-            return folder;
-        }
     }
 
     internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded,

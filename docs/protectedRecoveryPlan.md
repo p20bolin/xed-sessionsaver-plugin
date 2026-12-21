@@ -108,7 +108,7 @@ Format 1 keeps the existing version 2 catalog inside the encrypted envelope. The
 
 A separate encrypted directory preference prevents a missing header or volume from silently starting a plaintext store. The verified handoff records the pending destination before marking the source moved. Startup checks the source marker under the writer lock. Password-only unlock is the default. Automatic unlock stores a per-header wrapping key with libsecret. [Keyring removal](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_clear_sync.html) operates on unlocked entries. The editor reports unsuccessful removal.
 
-The storage tests cover truncation, mismatched slots, damaged keys, fallback, named history, interrupted copies, password changes, stale writers and encrypted moves. The isolated Xed tests cover setup, canceled unlock, a missing header, interrupted preference publication, recovered edits verified through Save As, a separate disposable keyring and password fallback. The [guide](recovery.md#encrypted-recovery) records backup, desktop lock and rollback limitations.
+The storage tests cover truncation, mismatched slots, damaged keys, fallback, named history, interrupted copies, password changes, stale writers and encrypted moves. The isolated Xed tests cover setup, short-password warnings, canceled unlock, a missing header, starting a separate encrypted store, interrupted preference publication, recovered edits verified through Save As, a separate disposable keyring, password fallback, and merge export consent and cleanup. The [guide](recovery.md#encrypted-recovery) records backup, desktop lock and rollback limitations.
 
 ### Phase 2B — Offline documents
 

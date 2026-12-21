@@ -1744,14 +1744,14 @@ def recovery_keyring():
     recovery_preferences()
     keys('Alt_L+k')
     wait_for_dialog('Encrypt Recovery', 2)
-    keys(*'test', 'Tab', *'test', 'Return')
+    keys(*'keyringtestphrase', 'Tab', *'keyringtestphrase', 'Return')
     wait_for_dialog('', 2)
     keys('Return')
     encrypted_editor()
     recovery_preferences()
     keys('Alt_L+k')
     wait_for_dialog('Password and Keyring', 2)
-    keys(*'test', 'Alt_L+u', 'Alt_L+a')
+    keys(*'keyringtestphrase', 'Alt_L+u', 'Alt_L+a')
     encrypted_editor()
     quit_app(app)
     app = start()
@@ -1766,7 +1766,7 @@ def recovery_keyring():
     # must fail back to the password prompt, never a new plain store.
     settings('true', 'keyring', SCHEMA)
     app = encrypted_start()
-    keys(*'test', 'Return')
+    keys(*'keyringtestphrase', 'Return')
     encrypted_editor()
     quit_app(app)
     print('recovery_keyring passed', flush=True)
@@ -1787,6 +1787,15 @@ def encrypted_editor():
 
 def encryption():
     fresh_store('before-encryption')
+    # Keep folder launches inside the lab and avoid opening a real file manager.
+    apps = Path(os.environ['XDG_DATA_HOME']) / 'applications'
+    apps.mkdir(exist_ok=True)
+    (apps / 'merge-test.desktop').write_text(
+        '[Desktop Entry]\nType=Application\nName=Test Folder Handler\nExec=/usr/bin/true %f\nMimeType=inode/directory;\n')
+    (Path(os.environ['XDG_CONFIG_HOME']) / 'mimeapps.list').write_text(
+        '[Default Applications]\ninode/directory=merge-test.desktop;\n')
+    handler = subprocess.check_output(['gio', 'mime', 'inode/directory'], text=True)
+    assert 'merge-test.desktop' in handler.splitlines()[0], handler
     settings(1, 'idle-seconds', SCHEMA)
     app = start('--new-document')
     keys(*'private')
@@ -1796,6 +1805,13 @@ def encryption():
     keys('Alt_L+k')
     wait_for_dialog('Encrypt Recovery', 2)
     keys(*'first', 'Tab', *'first', 'Return')
+    wait_for_dialog('', 3)
+    keys('Return')  # default goes back to password selection
+    wait_for_dialog('Encrypt Recovery', 2)
+    assert not (store / 'moved').exists()
+    keys('Return')
+    wait_for_dialog('', 3)
+    keys('Alt_L+a')
     wait_for_dialog('', 2)
     keys('Return')
     encrypted_editor()
@@ -1842,6 +1858,8 @@ def encryption():
     keys('Alt_L+k')
     wait_for_dialog('Password and Keyring', 2)
     keys(*'first', 'Tab', *'second', 'Tab', *'second', 'Return')
+    wait_for_dialog('', 3)
+    keys('Alt_L+a')
     encrypted_editor()
     keys('End', 'z')
     quit_app(app)
@@ -1859,6 +1877,67 @@ def encryption():
     wait_for_focused_xed(1, lambda title: title.startswith(dest.name), 'finished save')
     quit_app(app)
     check_store()
+    # Exercise both responses to consent, then remove the verified copies.
+    app = encrypted_start()
+    keys(*'second', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith(dest.name), 'restored clean file')
+    keys('Control_L+End', 'x')
+    dest.write_text('other')
+    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+    for accept in (False, True):
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        assert not list(runtime.glob('xed-merge-*'))
+        if not accept:
+            keys('Return')
+            encrypted_editor()
+            continue
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        folder, = runtime.glob('xed-merge-*')
+        assert folder.stat().st_mode & 0o777 == 0o700
+        assert {f.name: f.read_text() for f in folder.iterdir()} == {
+            'verified.txt.base': 'privatenotesz', 'verified.txt.recovered': 'privatenoteszx',
+            'verified.txt.current': 'other'}
+        keys('Left', 'Return')
+        wait_for(lambda: not folder.exists(), 'decrypted merge cleanup')
+    quit_app(app)
+    assert dest.read_text() == 'other'
+    check_store()
+    # Start over without the original key. Neither a canceled request
+    # nor a successful switch may mark or write to the locked folder.
+    header.rename(sealed / 'held-header')
+
+    def locked_contents():
+        return {p.relative_to(sealed): (p.read_bytes(), p.stat().st_mtime_ns)
+                for p in sealed.rglob('*') if p.is_file()}
+
+    untouched = locked_contents()
+    new = Path('replacement').resolve()
+    app = encrypted_start()
+    keys('Alt_L+n')
+    wait_for_dialog('Start New Encrypted Recovery', 2)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'still locked')
+    assert locked_contents() == untouched
+    keys('Control_L+Alt_L+p')
+    wait_for_dialog('Unlock Recovery', 2)
+    keys('Alt_L+n')
+    wait_for_dialog('Start New Encrypted Recovery', 2)
+    enter_path(new)
+    keys('Tab', *'replacementphrase', 'Tab', *'replacementphrase', 'Return')
+    wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'new empty store')
+    assert (new / 'key.header').exists()
+    keys(*'newnote')
+    quit_app(app)
+    app = encrypted_start()
+    keys(*'replacementphrase', 'Return')
+    encrypted_editor()
+    quit_app(app)
+    assert locked_contents() == untouched
+    assert all(b'newnote' not in f.read_bytes() for f in new.rglob('*') if f.is_file())
     print('encryption passed', flush=True)
 
 

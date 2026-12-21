@@ -184,7 +184,9 @@ private void decisions (string path, Mounts table) throws Error {
     durable (file.get_path (), "ccc\r\n");
     disk = new Disk (d, {}, table);
     assert (disk.compare (d, "aaa", "bbb") == "conflict");
-    var folder = disk.export_merge (new Store (path), d, "aaa", "bbb");
+    var files = new MergeExport (new Store (path), null, path);
+    files.save (d, "aaa", "bbb", disk.text);
+    var folder = files.folder;
     assert (read_text (folder + "/Å notes.base") == "aaa");
     assert (read_text (folder + "/Å notes.recovered") == "bbb");
     assert (read_text (folder + "/Å notes.current") == "ccc");

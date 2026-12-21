@@ -58,7 +58,14 @@ internal void protection_tests (string path) throws Error {
     string partial = path + "-partial";
     must_reject (() => source.migrate (partial, ids, locks, password));
     assert (!regular (path + "/moved") && regular (partial + "/moved"));
-    must_reject (() => new Store (partial, 2).unlock (password));
+    try {
+        new Store (partial, 2).unlock (password);
+        assert_not_reached ();
+    } catch (IOError.CLOSED e) { assert (e.message.contains ("incomplete")); }
+    try {
+        source.migrate (partial, ids, locks, password);
+        assert_not_reached ();
+    } catch (IOError.EXISTS e) { assert (e.message.contains ("empty")); }
     inspect_locked (partial);
     durable (path + file, "private draft");
     string root = path + "-sealed";
@@ -99,6 +106,15 @@ internal void protection_tests (string path) throws Error {
     var previous = private_bytes (root + "/catalog.previous.json");
     durable_bytes (root + "/catalog.json", previous);
     assert (reopened.read ().fallback); // valid data in the wrong slot
+    durable_bytes (root + "/catalog.previous.json", catalog);
+    var damaged_store = new Store (root, 2);
+    try {
+        damaged_store.unlock ("new password");
+        assert_not_reached ();
+    } catch (IOError.INVALID_DATA e) { assert (e.message.contains ("key accepted")); }
+    assert (!damaged_store.encrypted);
+    must_reject (() => damaged_store.read ());
+    durable_bytes (root + "/catalog.previous.json", previous);
     durable_bytes (root + "/catalog.json", catalog);
     var header = private_bytes (root + "/key.header");
     durable (root + "/key.header", "bad");
@@ -108,6 +124,19 @@ internal void protection_tests (string path) throws Error {
     var missing = new Store (root, 2);
     missing.require_encryption = true;
     must_reject (() => missing.change ((data) => {}));
+    must_reject (() => missing.start_encrypted (root, "new password"));
+    must_reject (() => missing.start_encrypted (root + "/child", "new password"));
+    must_reject (() => missing.start_encrypted (path, "new password"));
+    var fresh = missing.start_encrypted (path + "-new", "a new test passphrase");
+    assert (fresh.encrypted && fresh.read ().sessions.get_size () == 0);
+    assert (flag (fresh.read ().root, "imported"));
+    assert (!regular (root + "/key.header") && !regular (root + "/moved"));
+    assert (catalog.compare (private_bytes (root + "/catalog.json")) == 0);
+    var again = new Store (fresh.path, 2);
+    must_reject (() => again.unlock ("new password"));
+    again.unlock ("a new test passphrase");
+    assert (again.read ().events.get_length () == 0);
+    inspect_locked (fresh.path);
     durable_bytes (root + "/key.header", header);
     var third = make_snapshot (window, "", "private latest", id, doc);
     reopened.commit (third, num (c.lookup (id), "generation"));
@@ -116,10 +145,37 @@ internal void protection_tests (string path) throws Error {
     assert (moved.encrypted && moved.restore (id, out damaged).payloads[doc + "draft"] == "private latest");
     inspect_locked (root);
     inspect_locked (moved.path);
+    merge_export_tests (moved, path + "-exports");
     var key = new RecoveryKey ();
     var empty = key.seal ("draft", "");
     assert (key.open ("draft", empty) == "");
     assert (key.seal ("draft", "").compare (empty) != 0);
     must_reject (() => key.open ("other", empty));
     must_reject (() => new RecoveryKey ().open ("draft", empty));
+}
+
+private void merge_export_tests (Store store, string path) throws Error {
+    string runtime = path + "/runtime";
+    string cache = path + "/cache";
+    private_dir (runtime);
+    var doc = document ("", "private note");
+    var files = new MergeExport (store, runtime, cache);
+    assert (files.decrypted && below (files.folder, runtime));
+    assert (!FileUtils.test (files.folder, FileTest.EXISTS));
+    files.save (doc, "base", "draft", "disk");
+    assert (regular (files.folder + "/private note.recovered"));
+    files.cleanup ();
+    assert (!FileUtils.test (files.folder, FileTest.EXISTS));
+    assert (Posix.chmod (runtime, 0755) == 0);
+    var fallback = new MergeExport (store, runtime, cache);
+    assert (below (fallback.folder, cache) && !FileUtils.test (cache, FileTest.EXISTS));
+    fallback.save (doc, null, "draft", "disk");
+    string changed = fallback.folder + "/private note.recovered";
+    string other = fallback.folder + "/notes";
+    durable (changed, "user merge");
+    durable (other, "unrelated");
+    must_reject (() => fallback.cleanup ());
+    assert (read_text (changed) == "user merge" && read_text (other) == "unrelated");
+    assert (!regular (fallback.folder + "/private note.current"));
+    must_reject (() => new MergeExport (store, null, store.path));
 }

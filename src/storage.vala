@@ -123,11 +123,19 @@ namespace SessionSaverPlugin {
         // when the header or both catalogs have disappeared.
         public void unlock (string? password) throws Error {
             require_encryption = true;
+            if (!regular (header)) throw new IOError.NOT_FOUND ("Recovery key.header is missing. Check the location or restore a complete backup.");
             private_dir (path);
             var candidate = new Vault.unlock (private_bytes (header), password);
             vault = candidate;
             try { read (); }
-            catch (Error e) { vault = null; throw e; }
+            catch (Error e) {
+                vault = null;
+                // Header authentication succeeded. Re-entering the same
+                // password cannot repair a missing or invalid catalog.
+                if (e is IOError.INVALID_DATA || e is IOError.NOT_FOUND)
+                    throw new IOError.INVALID_DATA ("Recovery key accepted, but no valid catalog is available. Check the recovery folder or restore a complete backup.");
+                throw e;
+            }
         }
 
         public void keyring (bool enable, string password) throws Error {
@@ -150,6 +158,8 @@ namespace SessionSaverPlugin {
             var replacement = verified.rewrap (password);
             var next = new Vault.unlock (replacement, password);
             durable_bytes (header, replacement);
+            if (replacement.compare (private_bytes (header)) != 0)
+                throw new IOError.INVALID_DATA ("Could not verify the new recovery header. Keep your backup and check the recovery folder.");
             vault = next;
         }
         public Store (string dir = "", int version = 1) {
@@ -169,7 +179,12 @@ namespace SessionSaverPlugin {
                 private_dir (path + "/staging");
             }
             var guard = new Lease (path + "/locks/writer", true);
-            if (regular (path + "/moved")) throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+            var marker = path + "/moved";
+            if (regular (marker)) {
+                if (private_bytes (marker).compare (new Bytes ("incomplete".data)) == 0)
+                    throw new IOError.CLOSED ("This encrypted copy is incomplete. Retry from the original store into a different empty folder.");
+                throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+            }
             if (creating) {
                 if (regular (header) || regular (current) || regular (previous))
                     throw new IOError.EXISTS ("Destination is in use.");
@@ -949,6 +964,50 @@ namespace SessionSaverPlugin {
             }
             return total;
         }
+
+        // Both operations hold the destination writer lease until the
+        // verified catalogs and their header are visible together.
+        private void begin_encrypted (Vault key) throws Error {
+            durable (path + "/moved", "incomplete");
+            require_encryption = true;
+            vault = key;
+            durable_bytes (header, key.header);
+            if (key.header.compare (private_bytes (header)) != 0)
+                throw new IOError.INVALID_DATA ("Recovery key verification failed.");
+        }
+
+        private void finish_encrypted () throws Error {
+            if (FileUtils.unlink (path + "/moved") != 0)
+                throw new IOError.FAILED ("Could not finalize the new encrypted store.");
+            int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
+            bool synced = fd >= 0 && Posix.fsync (fd) == 0;
+            if (fd >= 0) Posix.close (fd);
+            if (!synced) throw new IOError.FAILED ("Cannot sync encrypted directory.");
+        }
+
+        // Starting over must not read or mark the locked folder, including
+        // when the old volume is absent. Do not import legacy paths either.
+        public Store start_encrypted (string destination, string password) throws Error {
+            if (below (destination, path) || below (path, destination))
+                throw new IOError.INVALID_ARGUMENT ("Choose a separate empty recovery folder.");
+            private_dir (destination);
+            if (Dir.open (destination).read_name () != null)
+                throw new IOError.EXISTS ("Choose an empty recovery directory.");
+            var dest = new Store (destination, version);
+            var guard = dest.writer (false, true);
+            dest.begin_encrypted (new Vault.create (password));
+            var empty = new Catalog (version);
+            empty.root.set_int_member ("generation", 1);
+            empty.root.set_boolean_member ("imported", true);
+            dest.publish_file (dest.current, dest.serialize (empty));
+            if (encode (dest.parse (dest.current).root) != encode (empty.root))
+                throw new IOError.INVALID_DATA ("New encrypted catalog verification failed.");
+            dest.finish_encrypted ();
+            dest.policy = policy;
+            dest.retention = retention;
+            return dest;
+        }
+
         public Store migrate (string destination, Gee.Collection<string> owned_windows, Gee.List<Lease>? new_locks = null,
                               string? password = null, Verify? before_mark = null) throws Error {
             var dest = new Store (destination, version);
@@ -970,15 +1029,8 @@ namespace SessionSaverPlugin {
                 var test = claim (wid);
             }
             var lock2 = dest.writer (false, true);
-            if (password != null || encrypted) {
-                // An interrupted destination is never an eligible store.
-                durable (dest.path + "/moved", "incomplete");
-                dest.require_encryption = true;
-                dest.vault = password == null ? vault : new Vault.create (password);
-                durable_bytes (dest.header, dest.vault.header);
-                if (dest.vault.header.compare (private_bytes (dest.header)) != 0)
-                    throw new IOError.INVALID_DATA ("Recovery key verification failed.");
-            }
+            if (password != null || encrypted)
+                dest.begin_encrypted (password == null ? vault : new Vault.create (password));
             // For first-time encryption only the destination can seal data.
             var output = dest.encrypted ? dest : this;
             var refs = references (source);
@@ -1001,14 +1053,7 @@ namespace SessionSaverPlugin {
             if (new_locks != null) {
                 foreach (var id in owned_windows) new_locks.add (dest.claim (id));
             }
-            if (dest.encrypted) {
-                if (FileUtils.unlink (dest.path + "/moved") != 0)
-                    throw new IOError.FAILED ("Could not finalize the new encrypted store.");
-                int fd = Posix.open (dest.path, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
-                bool synced = fd >= 0 && Posix.fsync (fd) == 0;
-                if (fd >= 0) Posix.close (fd);
-                if (!synced) throw new IOError.FAILED ("Cannot sync encrypted directory.");
-            }
+            if (dest.encrypted) dest.finish_encrypted ();
             if (new_locks != null) {
                 if (before_mark != null) before_mark ();
                 // Never put the destination pathname into an encrypted backup.

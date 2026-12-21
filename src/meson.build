@@ -23,6 +23,7 @@ sources = files(
     'privacy-dialog.vala',
     'document.vala',
     'source.vala',
+    'merge-export.vala',
     'mounts.vala',
     'coordinator.vala',
     'lifecycle.vala',

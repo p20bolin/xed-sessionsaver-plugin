@@ -168,7 +168,7 @@ A detached draft retains its original URI and editing base. The tab names the pr
 
 When a source has changed independently, its editable draft shows **Conflict**. Choose **Resolve…** or press Ctrl+S to compare versions. **Decide Later** is the default. **Use Disk Version** requires confirmation to discard the working draft. **Recover My Changes** keeps the draft editable. To deliberately replace conflicting text, use Ctrl+S, choose **Recover My Changes** and confirm replacement. A fresh comparison and conditional write protect against a further disk edit. Ordinary Save As uses Xed’s filename and overwrite prompts.
 
-**Prepare Merge…** writes private UTF-8 text files ending in `.base`, `.recovered` and `.current` in a separate private folder and opens the default file manager. The dialog reports when the original editing base is unavailable, such as activation after editing has already begun. Compare and merge externally. Remove the exported folder manually after finishing. The files contain editor text, which may omit an implicit final newline.
+**Prepare Merge…** writes private UTF-8 text files ending in `.base`, `.recovered` and `.current` in a separate private folder and opens the default file manager. The dialog reports when the original editing base is unavailable, such as activation after editing has already begun. Compare and merge externally. With [encrypted recovery](#encrypted-recovery), review the destination and the cleanup offer. Otherwise remove the exported folder manually after finishing. The files contain editor text, which may omit an implicit final newline.
 
 ## Covered locations and exclusions
 
@@ -211,11 +211,15 @@ Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merg
 Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. It does not change which sources are eligible. Protected mount registration and offline remote editing are later work.
 
 1. Apply any preference changes first. Close other Xed processes that use the folder. Keep a backup and try this with disposable work first.
-2. Open **Tools → Recovery Preferences… → Encrypt Recovery (Key Setup)…**. Choose a separate empty private folder, enter a strong unique password twice and choose **Encrypt**. Keep the password somewhere safe. There is no reset that can recover a lost key.
+2. Open **Tools → Recovery Preferences… → Encrypt Recovery (Key Setup)…**. Choose a separate empty private folder, enter a strong unique password twice and choose **Encrypt**. Keep the password somewhere safe. There is no reset that can recover a lost key. Setup and password changes warn below 15 characters. **Choose Another Password** is the default. **Use Anyway** accepts a nonempty short password. Length alone cannot establish strength.
 3. The plugin verifies both available generations, reads back their objects and claims the new locks before switching. It leaves the original folder marked as moved. If copying fails, keep the original, inspect the error and retry with another empty destination. A partial destination marked as incomplete cannot be used for recovery.
 4. Quit Xed, launch it without arguments and unlock. Check recent work and older named layouts. **The previous folder and backups still contain plaintext.** Retire them separately after verification. Deleting files cannot guarantee secure erasure.
 
 A plain launch prompts for the password. Cancel keeps the editor usable with ordinary save confirmations. Launching with a file or `--new-document` skips the modal password prompt. When recovery is locked, open **Recovery Preferences…** to unlock, then **Manage Sessions…** to choose earlier work. Save changes normally while locked. Missing keys and failed authentication never authorize creating a replacement plaintext catalog.
+
+**If you cannot unlock the folder**, check that the intended volume is mounted and look for a complete backup, including `key.header`. When the key is accepted but both catalogs are unusable, retrying the password cannot repair them.
+
+To continue separately, choose **Start New Encrypted Folder…** in **Unlock Recovery**. Record the old path first. Enter an absolute path to a different empty private folder, choose a new password and select **Create**. Cancel leaves recovery locked. A successful switch starts an empty encrypted store without importing any earlier sessions. It turns off automatic unlock for the new store and leaves the old folder and its keyring entry untouched. Save any open edits normally until setup succeeds.
 
 **Password and Keyring…** accepts the current password and a new password twice. This updates the wrapped key without rewriting the drafts. Restart any other process still using the previous header. An earlier header and its old password can still unlock copies using the same master key. Changing the password cannot revoke those copies.
 
@@ -223,7 +227,9 @@ A plain launch prompts for the password. Cancel keeps the editor usable with ord
 
 The editor keeps its key while the plugin is active. Locking the desktop does not lock an already running editor. Quit all Xed processes to release their keys. Other visible information includes the recovery directory and exclusions in settings, opaque IDs, approximate sizes and update times. Xed’s recent files, legacy settings, swap, backups, and deliberate plaintext exports are outside this protection. Authentication cannot detect replacement by a complete older backup.
 
-With encrypted recovery, **Prepare Merge…** asks before writing readable files outside the store in a private temporary folder. Remove that folder manually when finished.
+With encrypted recovery, **Prepare Merge…** shows the exact path before writing readable files. It prefers a private folder in `$XDG_RUNTIME_DIR`, falling back to a private folder under the user cache (`$XDG_CACHE_HOME/xed/merge/`, normally `~/.cache/xed/merge/`). Check the destination before accepting. Cache files may persist after logout. Cancel creates no copies.
+
+After the file manager opens, choose **Remove Unchanged Copies** when finished or **Keep Files** to clean up manually later. Cleanup checks the exported contents and leaves edited files and unrelated files in place. If the editor closes before cleanup, check the displayed location yourself.
 
 ### Recovery folder
 

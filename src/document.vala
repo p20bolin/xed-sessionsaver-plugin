@@ -596,15 +596,32 @@ namespace SessionSaverPlugin {
             finally { passive_check = false; checking = false; }
         }
         private async void prepare_merge (Json.Object d, Disk disk, string draft) throws Error {
-            string folder = null;
-            var store = owner.core.store;
+            var core = owner.core;
+            var store = core.store;
             var loaded = original;
-            if (store.encrypted && !confirm (owner.window,
-                "Export readable copies to a private temporary folder outside encrypted recovery? Anyone with access to your account can read them. Delete these copies when finished.")) return;
-            yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
-            if (store.encrypted && owner != null)
-                notice (owner.window, "Decrypted merge files are in " + folder + ". Remove this folder after merging.");
-            AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
+            MergeExport files = null;
+            yield core.run (() => {
+                files = new MergeExport (store, Environment.get_variable ("XDG_RUNTIME_DIR"),
+                                         Environment.get_user_cache_dir ());
+            });
+            if (owner == null || core.store != store || core.moving) return;
+            if (files.decrypted && !confirm (owner.window,
+                "Export readable copies here?\n" + files.folder +
+                "\n\nThis location may be unencrypted. Anyone with access to your account can read the files.")) return;
+            if (owner == null || core.store != store || core.moving) return;
+            yield core.run (() => {
+                if (store != core.store) throw new IOError.BUSY ("Recovery storage changed. Try again.");
+                files.save (d, loaded, draft, disk.text);
+            });
+            string message = "When you finish merging, you can remove the unchanged copies.";
+            try { AppInfo.launch_default_for_uri (File.new_for_path (files.folder).get_uri (), null); }
+            catch (Error e) {
+                if (!files.decrypted) throw e;
+                message = "Could not open the file manager. " + e.message;
+            }
+            if (files.decrypted && owner != null && ask (owner.window,
+                message + "\n" + files.folder, {"Remove Unchanged Copies", "Keep Files"}) == 0)
+                yield core.run (() => files.cleanup ());
         }
         private async void retry_reference (string? location, bool prompt) {
             checking = true;

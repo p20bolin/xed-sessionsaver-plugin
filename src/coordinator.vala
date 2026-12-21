@@ -153,10 +153,30 @@ namespace SessionSaverPlugin {
             publish (c);
         }
 
-        private void select_encrypted (string path) throws Error {
+        public async void start_encrypted (string path, string password) throws Error {
+            if (!locked || moving) throw new IOError.BUSY ("Recovery changed. Please retry.");
+            moving = true;
+            try {
+                Store fresh = null;
+                Catalog result = null;
+                yield run (() => {
+                    fresh = store.start_encrypted (path, password);
+                    result = fresh.read ();
+                });
+                select_encrypted (path, true);
+                store = fresh;
+                problem = null;
+                locked = false;
+                waiting = null;
+                publish (result);
+            } finally { moving = false; }
+        }
+
+        private void select_encrypted (string path, bool fresh = false) throws Error {
             var update = new Settings (SCHEMA);
             update.delay ();
-            if (!update.set_string ("encrypted-directory", path) ||
+            if ((fresh && !update.set_boolean ("keyring", false)) ||
+                !update.set_string ("encrypted-directory", path) ||
                 !update.set_string ("directory", path) ||
                 !update.set_string ("pending-encrypted-directory", ""))
                 throw new IOError.FAILED ("Cannot select the verified recovery folder. Restart Xed.");
