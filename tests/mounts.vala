@@ -81,6 +81,8 @@ private void mapped_disks (string folder, string dir, string uri, string root) t
     assert (Posix.symlink ("../../dm-1", devices + "/dm-0/slaves/dm-1") == 0);
     assert (Posix.symlink ("../../fixed/part1", devices + "/dm-1/slaves/internal") == 0);
     assert (new TestMounts (folder).inspect (uri, {}).available);
+    shared_container (folder, dir, uri, devices);
+    durable (folder + "/mountinfo", root + mount_line (dir, "ext4", "/dev/dm-0"));
     encrypted_disks (folder, dir, uri, root, devices);
     string link = devices + "/dm-1/slaves/extra";
     // Unknown mapper types exclude extra data volumes but do not turn
@@ -104,6 +106,51 @@ private void mapped_disks (string folder, string dir, string uri, string root) t
         assert (!m.covered && !m.blocked);
         assert (FileUtils.unlink (link) == 0);
     }
+}
+private void shared_container (string folder, string dir, string uri, string devices) throws Error {
+    // Separate root and data LVs on dm-1. The second crypt mapping has
+    // the same label and physical backing but is a distinct live device.
+    foreach (var node in new string[] {"dm-2/dm", "dm-2/slaves", "dm-3/dm", "dm-3/slaves"})
+        private_dir (devices + "/" + node);
+    durable (devices + "/dm-2/dm/uuid", "LVM-system");
+    durable (devices + "/dm-1/dm/uuid", "CRYPT-test");
+    durable (devices + "/dm-3/dm/uuid", "CRYPT-test");
+    string system_link = devices + "/dm-2/slaves/container";
+    assert (Posix.symlink ("../../dm-1", system_link) == 0);
+    assert (Posix.symlink ("../../fixed/part1", devices + "/dm-3/slaves/internal") == 0);
+    durable (folder + "/mountinfo", mount_line ("/", "ext4", "/dev/dm-2", 1) +
+        mount_line (dir, "ext4", "/dev/dm-0"));
+    var shared = new TestMounts (folder);
+    var m = shared.inspect (uri, {});
+    assert (m.covered && m.available && !m.blocked && m.protected_id == "");
+    assert (!shared.candidates ().has_member (dir) && !shared.inspect (uri, {dir}).covered);
+    string extra = devices + "/dm-0/slaves/extra";
+    foreach (var leg in new string[] {"dm-3", "fixed/part1", "usb/part1"}) {
+        assert (Posix.symlink ("../../" + leg, extra) == 0);
+        var mixed = new TestMounts (folder);
+        assert (!mixed.inspect (uri, {}).covered);
+        assert (mixed.candidates ().has_member (dir) == (leg != "usb/part1"));
+        assert (FileUtils.unlink (extra) == 0);
+    }
+    durable (devices + "/dm-0/dm/uuid", "CRYPT-nested");
+    assert (new TestMounts (folder).candidates ().has_member (dir));
+    durable (devices + "/dm-0/dm/uuid", "LVM-outer");
+    assert (FileUtils.unlink (system_link) == 0);
+    assert (Posix.symlink ("../../dm-3", system_link) == 0);
+    var separate = new TestMounts (folder);
+    assert (!separate.inspect (uri, {}).covered && separate.candidates ().has_member (dir));
+    // A registration made before the shared-container policy still owns
+    // its cached drafts. Changing the root must not bypass its checks.
+    var enrolled = separate.candidates ();
+    assert (FileUtils.unlink (system_link) == 0);
+    assert (Posix.symlink ("../../dm-1", system_link) == 0);
+    shared = new TestMounts (folder);
+    shared.registered = enrolled;
+    var previous = shared.inspect (uri, {});
+    assert (previous.available && previous.protected_id == str (enrolled, dir));
+    enrolled.set_string_member (dir, "other");
+    assert (shared.inspect (uri, {}).blocked);
+    durable (devices + "/dm-1/dm/uuid", "LVM-inner");
 }
 private void encrypted_disks (string folder, string dir, string uri, string root, string devices) throws Error {
     string info = folder + "/mountinfo";

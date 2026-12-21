@@ -22,7 +22,11 @@ namespace SessionSaverPlugin {
         public string id;
         public string type_name;
         public bool removable;
-        public bool crypt;
+        // Canonical sysfs paths identify live mappings only within this
+        // inspection. Never persist them or compare user-assigned labels.
+        public Gee.Set<string> crypt_devices = new Gee.HashSet<string> ();
+        public bool crypt { get { return !crypt_devices.is_empty; } }
+        public bool plain_leg;
         public bool unknown_mapper;
         public VolumeInfo (string id = "", string type_name = "", bool removable = false) {
             this.id = id;
@@ -150,9 +154,12 @@ namespace SessionSaverPlugin {
             var dev = devices.query_by_sysfs_path (path);
             return dev == null ? null : fixed_disk (dev);
         }
-        internal bool fixed_backing (string? disk, Gee.Set<string> seen, VolumeInfo volume) {
+        internal bool fixed_backing (string? disk, Gee.Set<string> seen, VolumeInfo volume,
+                                     bool encrypted = false) {
             if (disk == null) return false;
-            if (!seen.add (disk)) return true;
+            // Two legs can reach the same physical disk through both an
+            // encrypted and a plain path. Visit each protection state once.
+            if (!seen.add (encrypted ? "crypt:" + disk : disk)) return true;
             string slaves = disk + "/slaves";
             try {
                 // Inspect every mapper, including the physical volumes
@@ -161,17 +168,22 @@ namespace SessionSaverPlugin {
                     string kind;
                     try { FileUtils.get_contents (disk + "/dm/uuid", out kind); }
                     catch (FileError e) { kind = ""; }
-                    if (kind.has_prefix ("CRYPT-")) volume.crypt = true;
-                    else if (!kind.has_prefix ("LVM-")) volume.unknown_mapper = true;
+                    if (kind.has_prefix ("CRYPT-")) {
+                        volume.crypt_devices.add (disk);
+                        encrypted = true;
+                    } else if (!kind.has_prefix ("LVM-")) volume.unknown_mapper = true;
                     // Continue checking all backing disks. System and home
                     // allow other mapper types only on verified fixed media.
                 }
                 var dir = Dir.open (slaves);
                 string? name;
+                bool leaf = true;
                 while ((name = dir.read_name ()) != null) {
+                    leaf = false;
                     var path = Posix.realpath (slaves + "/" + name);
-                    if (path == null || !fixed_backing (backing_disk (path), seen, volume)) return false;
+                    if (path == null || !fixed_backing (backing_disk (path), seen, volume, encrypted)) return false;
                 }
+                if (leaf && !encrypted) volume.plain_leg = true;
             } catch (FileError e) {
                 // An unreadable backing chain cannot establish local storage.
                 return false;
@@ -246,6 +258,17 @@ namespace SessionSaverPlugin {
         private static bool system_mount (string root) {
             return root == "/" || root == "/home" || root == Environment.get_home_dir () ||
                 root == login_home.once (account_home);
+        }
+
+        // Root and data may be different LVs. Ordinary recovery applies
+        // only when every leg of both volumes uses one common container.
+        private bool shares_system_container (VolumeInfo data) {
+            if (data.removable || data.plain_leg || data.crypt_devices.size != 1) return false;
+            unowned var root = live.find ("/");
+            if (root == null || root.network ()) return false;
+            var system = device_info (root);
+            return system != null && !system.removable && !system.unknown_mapper && !system.plain_leg &&
+                system.crypt_devices.size == 1 && system.crypt_devices.contains_all (data.crypt_devices);
         }
 
         // List only verified, live, fixed data disks. Reuse inspect() for
@@ -393,7 +416,10 @@ namespace SessionSaverPlugin {
                 if (saved == "") result.covered = false;
                 return result;
             }
-            if (!system && device != null && device.crypt) {
+            // Existing registrations still need their identity checks and
+            // offline cache, including those made before this distinction.
+            if (!system && device != null && device.crypt &&
+                (saved != "" || registered.has_member (root) || !shares_system_container (device))) {
                 result.protected_id = binding (entry, device);
                 if (!preview && !registered.has_member (root)) {
                     // Unregistered data disks keep native editing and

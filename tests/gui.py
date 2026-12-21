@@ -1808,7 +1808,6 @@ def check_protection_dialog(title):
 def protected_disk():
     # This separate test module reads only the mount tables below. Xed,
     # password setup, storage, user actions and text files are real.
-    fresh_store('disk-store')
     settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
     point = Path('locked-volume').resolve()
     point.mkdir()
@@ -1823,6 +1822,24 @@ def protected_disk():
     root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
     live = root + f'2 1 8:2 / {mount} rw - ext4 /dev/dm-0 rw\n'
     table = Path('mountinfo')
+    # A data filesystem sharing the root mapper gets ordinary recovery
+    # without registering the volume or enabling store encryption.
+    system = Path('devices/dm-2')
+    (system / 'slaves').mkdir(parents=True)
+    (system / 'dm').mkdir()
+    (system / 'dm/uuid').write_text('LVM-system')
+    (system / 'slaves/container').symlink_to('../../dm-0')
+    table.write_text(live.replace('/dev/disk', '/dev/dm-2'))
+    fresh_store('shared-store')
+    app = start(str(path))
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'shared volume ready')
+    keys('Control_L+End', 'a')
+    quit_app(app)
+    shared = latest()['documents'][0]
+    assert shared['origin'] == 'local' and 'protected_id' not in shared
+    assert payload(shared) == 'originaltexta' and path.read_text() == 'originaltext\n'
+
+    fresh_store('disk-store')
     table.write_text(live)
     app = start(str(path))
     recovery_preferences()

@@ -17,9 +17,10 @@ private class TestMounts : Mounts {
     }
     internal override VolumeInfo? device_info (Mount.Entry entry) {
         switch (entry.source ()) {
-            case "/dev/dm-0":
-                var volume = new VolumeInfo ("volume-a", "ext4");
-                volume.removable = !fixed_backing (sysfs + "/dm-0", new Gee.HashSet<string> (), volume);
+            case "/dev/dm-0": case "/dev/dm-2":
+                var volume = new VolumeInfo (entry.source () == "/dev/dm-0" ? "volume-a" : "system", "ext4");
+                volume.removable = !fixed_backing (sysfs + "/" + Path.get_basename (entry.source ()),
+                                                   new Gee.HashSet<string> (), volume);
                 return volume;
             case "/dev/disk": case "/dev/renumbered": return new VolumeInfo ("volume-a", "ext4");
             case "/dev/other": return new VolumeInfo ("volume-b", "ext4");

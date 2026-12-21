@@ -22,7 +22,7 @@ namespace SessionSaverPlugin {
             var box = dialog.get_content_area ();
             box.margin = 16;
             box.spacing = 12;
-            var info = new Gtk.Label ("Select encrypted data disks for offline editing. Automatic recovery keeps clean text and unsaved edits in this encrypted store. Exclusions and size limits still apply. Turning off a disk stops new captures. Earlier copies can remain in recovery.");
+            var info = new Gtk.Label ("Select separate encrypted disks for offline editing. Volumes sharing the system container already have ordinary recovery. Selected disks keep clean text and edits in this encrypted store. Exclusions and size limits apply. Clearing a selection stops offline caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
             box.add (info);
