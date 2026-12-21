@@ -107,6 +107,38 @@ namespace SessionSaverPlugin {
         public bool require_encryption;
         public bool encrypted { get { return vault != null; } }
 
+        // Used on the coordinator's serial worker. The writer always
+        // refreshes this view before accepting any queued protected edits.
+        private Json.Object registrations = new Json.Object ();
+        public Mounts mounts () {
+#if MOUNT_LAB
+            var result = new TestMounts (Environment.get_home_dir ());
+#else
+            var result = new Mounts ();
+#endif
+            if (encrypted) result.registered = registrations;
+            return result;
+        }
+        private void load_registrations (Catalog c) {
+            registrations = encrypted && c.root.has_member ("protected_mounts") ?
+                duplicate (c.root.get_object_member ("protected_mounts")) : new Json.Object ();
+        }
+        public Catalog configure_mounts (Json.Object expected, Json.Object selected,
+                                         Mounts? table = null) throws Error {
+            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            return change ((c) => {
+                if (c.fallback || !registrations.equal (expected))
+                    throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
+                var live = (table ?? mounts ()).candidates ();
+                foreach (var root in selected.get_members ()) {
+                    var id = str (selected, root);
+                    if (id == "" || (id != str (expected, root) && id != str (live, root)))
+                        throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
+                }
+                c.root.set_object_member ("protected_mounts", duplicate (selected));
+            });
+        }
+
         private string read_record (string file) throws Error {
             if (encrypted) return vault.read (file);
             if (require_encryption) throw new IOError.PERMISSION_DENIED ("Recovery is locked.");
@@ -402,13 +434,17 @@ namespace SessionSaverPlugin {
                 if (encrypted) throw new IOError.INVALID_DATA ("Encrypted recovery catalogs are missing.");
                 return new Catalog (version);
             }
-            try { return parse (current); }
+            Catalog c;
+            try { c = parse (current); }
             catch (IOError.NOT_SUPPORTED e) { throw e; }
             catch (Error e) {
-                var c = parse (previous);
+                c = parse (previous);
                 c.fallback = true;
-                return c;
+                // An older catalog cannot renew a revoked opt-in.
+                c.root.remove_member ("protected_mounts");
             }
+            load_registrations (c);
+            return c;
         }
         public Catalog read () throws Error {
             var guard = writer ();
@@ -456,6 +492,7 @@ namespace SessionSaverPlugin {
             if (exclusions != null && (!exclusions.equal (policy.get_value ("exclude")) || size_limit != limit))
                 throw new IOError.BUSY ("Recovery preferences changed. Retry the operation.");
             publish_file (current, manifest);
+            load_registrations (c);
             if (expired != null && !expired.is_empty) {
                 var keep = references (c);
                 foreach (var id in expired.keys) {
@@ -736,6 +773,9 @@ namespace SessionSaverPlugin {
             foreach (var key in refs.keys) index[refs[key]] = key;
             for (uint i = 0; i < docs (s).get_length (); i++) {
                 var d = docs (s).get_object_element (i);
+                string binding = str (d, "protected_id");
+                if (binding != "" && (!encrypted || binding != str (registrations, str (d, "source_mount"))))
+                    throw new IOError.PERMISSION_DENIED ("Protected mount permission changed. Check Recovery Preferences.");
                 foreach (var kind in new string[] {"base","draft"}) {
                     string? text = snap.payloads[str (d, "document_id") + kind];
                     if (text == null) continue;
@@ -1071,6 +1111,7 @@ namespace SessionSaverPlugin {
             output.publish_file (dest.current, serialize (source));
             if (encode (dest.parse (dest.current).root) != encode (source.root))
                 throw new IOError.INVALID_DATA ("Destination verification failed.");
+            dest.load_registrations (source);
             dest.retention = retention;
             dest.policy = policy;
             if (new_locks != null) {

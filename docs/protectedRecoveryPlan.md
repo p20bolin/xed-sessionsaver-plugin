@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — [Phase 2A merged](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/21).** The maintainer approved proceeding after [Phase 1 acceptance](phase1Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) is opt-in. Protected mount and remote tracking remain disabled.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. The first offline group covers [fixed encrypted data disks](recovery.md#protected-data-disks). Vaults and remote sources remain separate review groups.
 
 ## 1. Scope and goals
 
@@ -56,7 +56,7 @@ Protect the entire catalog because paths, session history and names can disclose
 
 Cryptomator can expose unlocked files through FUSE or WebDAV, so a local-looking pathname alone is insufficient to classify a document. [Cryptomator volume types](https://docs.cryptomator.org/desktop/volume-type/)
 
-Include internal encrypted data disks unlocked at boot, including dm-crypt volumes behind LVM, in the Phase 2 protected mount policy. Phase 1 treats these as ordinary local disks. Check the backing devices to distinguish encryption from removable storage and ordinary LVM from encryption.
+Internal data volumes sharing the system root’s single dm-crypt container retain ordinary recovery under the [maintainer decision](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25#issuecomment-7914006199). A different or additional dm-crypt layer requires encrypted recovery and registration, including beneath LVM. Compare live mapper devices across all backing paths. Keep USB and removable storage excluded. The recovery folder location does not change the classification.
 
 Associate protected sources with a configured source identity, mount root and relative document path.
 
@@ -114,12 +114,20 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 
 ### Phase 2B — Offline documents
 
-- [ ] Implement protected source registration and mount identification.
+- [x] Register separately encrypted boot data volumes, including dm-crypt beneath LVM, and preserve ordinary recovery on a shared system container.
+- [x] Exercise clean caching, offline edits, reconnection, explicit saves and conflicts for that group.
+- [ ] Extend protected source registration and mount identification to dynamically mounted vaults.
 - [ ] Implement remote source preferences.
 - [ ] Cache clean documents and modified drafts.
 - [ ] Implement offline editing and reconnection.
 - [ ] Implement protected-document conflict and merge workflows.
 - [ ] Validate using a disposable Cryptomator vault and controlled remote storage.
+
+#### Fixed encrypted disks
+
+The encrypted catalog holds per-mount permissions. Registration binds the absolute mount point to the mounted subtree, filesystem type and UUID. The worker checks the device mapper and its backing disks. A protected automatic record carries this identity and a complete base even when clean. Named layouts remain references. Removing permission prevents queued edits from being published under obsolete consent.
+
+The storage fixtures exercise both mapper orders, shared and separate containers, mixed backing devices, revocation, plaintext refusal for protected records, mismatched disks and subtrees. The `--mounts` GUI lab changes the mount table between launches while retaining a writable unrelated file at the exposed path. The exercise checks clean offline editing, conflict detection, reattachment and an explicit save. A separate offline virtual machine exercised direct dm-crypt, LVM over dm-crypt and plain LVM on disposable block devices. With the probe rooted on a sibling logical volume, it covered the shared container and excluded the independently encrypted volume. Xed resumed a clean cached file after unmounting the encrypted LVM volume, retained the offline edit, then reattached after remount. Only the subsequent Save changed the file.
 
 ### Phase 2C — Acceptance and rollout
 
@@ -136,7 +144,7 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 | Locked store inspection, including recovery, fallback and staging artifacts | No recognizable content or identifying catalog fields | P2-R1, P2-R3 |
 | Incorrect password, unavailable keyring, password change or interrupted migration | No fallback to plaintext. Last verified store remains usable with the appropriate key | P2-R1, P2-R2 |
 | Corrupt or truncate an encrypted record | Authentication fails before use. Preserve other valid work | P2-R1, P2-R2 |
-| Boot with an unlocked internal encrypted data disk, with and without LVM | Require protected mount opt-in and encrypted recovery before tracking contents. Check that plain internal LVM alone does not trigger the encryption rule | P2-R3 |
+| Boot with an unlocked internal encrypted data disk, with and without LVM | Verify ordinary coverage on a shared system container and on plain LVM. Require opt-in and encrypted recovery for a separate or additional container | P2-R3 |
 | Reboot with a locked disposable vault or unavailable network, including expired credentials | Unlock recovery independently. Retain clean and modified documents and permit offline editing | P2-R3, P2-R4 |
 | Change a file at either end and reconnect. Substitute a different mount at the same path | Apply the reconnection table. Prevent writes to an incorrect or missing volume | P2-R4, P2-R5 |
 | Decline, then approve protected merge export and run cleanup | No decrypted file before consent. Only private requested exports remain until cleanup | P2-R6 |

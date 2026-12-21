@@ -62,7 +62,7 @@ subdir('data')
 
 store_tests = executable('store-tests',
     ['src/vault.vala', 'src/protection.vapi', 'tests/store.vala', 'tests/protection.vala',
-     'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/privacy.vala',
+     'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/test-mounts.vala', 'tests/privacy.vala',
      'tests/layout.vala', 'src/layout.vala', 'tests/routing.vala', 'src/routing.vala', 'tests/manager.vala',
      'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/merge-export.vala', 'src/mounts.vala'],
     link_with: protection,
@@ -74,3 +74,12 @@ test('recovery store and decisions', store_tests, depends: test_schemas,
     env: ['G_DEBUG=fatal-warnings', 'GIO_USE_VFS=local', 'GSETTINGS_SCHEMA_DIR=' + (meson.current_build_dir() / 'data')])
 
 meson.add_install_script('build-aux/post_install.py')
+
+# Built explicitly for the isolated GUI lab. Never installed or packaged.
+shared_module('mount-lab', sources, 'tests/test-mounts.vala',
+    link_with: protection,
+    dependencies: dependencies,
+    vala_args: ['--abi-stability', '--pkg=posix', '--define=MOUNT_LAB'],
+    include_directories: include_dirs,
+    build_by_default: false,
+    install: false)

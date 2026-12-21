@@ -60,7 +60,7 @@ namespace SessionSaverPlugin {
         foreach (var key in new string[] {"source_uri", "source_sha256", "encoding", "newline"})
             if (str (a, key) == "" || str (a, key) != str (b, key)) return false;
         foreach (var key in new string[] {"source_mount", "filesystem_uuid", "backing_uuid",
-                                         "source_device", "source_inode"})
+                                         "source_device", "source_inode", "protected_id"})
             if (str (a, key) != str (b, key)) return false;
         foreach (var key in new string[] {"bom", "implicit_newline"})
             if (!a.has_member (key) || !b.has_member (key) || flag (a, key) != flag (b, key)) return false;

@@ -109,10 +109,31 @@ namespace SessionSaverPlugin {
             } finally { Posix.close (fd); }
         }
 
+        // Keep the actual file open through Xed’s async save so a normal
+        // unmount cannot expose the bare directory during the handoff.
+        // Recheck both the mounted volume and the bytes after pinning.
+        public int pin_for_save (Json.Object d, string[] filters, Mounts mounts) throws Error {
+            string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
+            if (path == null || status != "available" || !mount.available)
+                throw new IOError.FAILED ("Source unavailable.");
+            int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_NONBLOCK);
+            if (fd < 0) throw new IOError.FAILED ("Cannot open the original file.");
+            Posix.Stat pinned;
+            var current = new Disk (d, filters, mounts, limit);
+            if (Posix.fstat (fd, out pinned) != 0 || !Posix.S_ISREG (pinned.st_mode) ||
+                ((uint64) pinned.st_dev).to_string () != device || ((uint64) pinned.st_ino).to_string () != inode ||
+                current.status != "available" || current.device != device || current.inode != inode ||
+                current.raw_hash != raw_hash || current.etag != etag) {
+                Posix.close (fd);
+                throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
+            }
+            return fd;
+        }
+
         // Pin the parent before the final check. A disappearing mount cannot
         // redirect exclusive creation into its newly exposed mount directory.
         public void write_original (Json.Object d, string[] filters, uint8[] bytes,
-                                    bool create, Mounts? mounts = null) throws Error {
+                                    bool create, Mounts? mounts = null, bool backup = false) throws Error {
             string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
             if (path == null || !mount.available)
                 throw new IOError.FAILED ("Source unavailable.");
@@ -136,7 +157,7 @@ namespace SessionSaverPlugin {
                     stream.write_all (bytes, null);
                     stream.close ();
                 } else {
-                    target.replace_contents (bytes, current.etag, true, FileCreateFlags.NONE, null);
+                    target.replace_contents (bytes, current.etag, backup, FileCreateFlags.NONE, null);
                 }
             } finally { Posix.close (fd); }
         }

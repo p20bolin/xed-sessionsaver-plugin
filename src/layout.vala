@@ -135,7 +135,7 @@ namespace SessionSaverPlugin {
                 d.set_boolean_member ("reference_only", true);
                 return d;
             }
-            d.set_string_member ("origin", "local");
+            d.set_string_member ("origin", str (info, "protected_id") == "" ? "local" : "protected");
             d.set_string_member ("display_name", File.new_for_uri (location).get_basename () ?? location);
             SourceMount.copy_identity (info, d);
             foreach (var key in new string[] {"encoding", "newline", "implicit_newline", "bom",

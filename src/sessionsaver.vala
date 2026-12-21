@@ -204,6 +204,7 @@ namespace SessionSaverPlugin {
             mount_monitor.mounts_changed.connect (check_mounts);
             mount_monitor.mountpoints_changed.connect (check_mounts);
             prefs.changed.connect (preference_changed);
+            core.mount_policy_changed.connect (refresh_coverage);
             plugins.changed.connect (plugin_changed);
             foreach (var d in window.get_documents ()) added (Xed.Tab.get_from_document (d));
             plugin_changed ("active-plugins");
@@ -226,6 +227,9 @@ namespace SessionSaverPlugin {
             var current = catalog.lookup (auto_id);
             if (lease != null && current != null && str (current, "window_id") == wid)
                 generation = num (current, "generation");
+        }
+        private void refresh_coverage () {
+            preference_changed ("exclude");
         }
         private void preference_changed (string key) {
             if (key == "automatic" || key == "exclude" || key == "directory" || key == "document-mib") {
@@ -285,6 +289,9 @@ namespace SessionSaverPlugin {
                 custom_title = null;
                 generation = 0;
             }
+            // A blank startup tab must stay idle until the resume decision.
+            foreach (var d in window.get_documents ())
+                if (d.get_location () != null) tracked (d).probe.begin ();
             show_summary ("");
             if (!launch) startup = false;
             initialize ();
@@ -321,7 +328,7 @@ namespace SessionSaverPlugin {
             var blocked = new Gee.ArrayList<int> ();
             try {
                 yield core.run (() => {
-                    var mounts = new Mounts ();
+                    var mounts = core.store.mounts ();
                     for (int i = 0; i < checks.size; i++) {
                         var d = checks[i];
                         if (mounts.inspect (str (d, "source_uri"), {}, d).blocked) blocked.add (i);
@@ -444,6 +451,7 @@ namespace SessionSaverPlugin {
             mount_monitor.mounts_changed.disconnect (check_mounts);
             mount_monitor.mountpoints_changed.disconnect (check_mounts);
             prefs.changed.disconnect (preference_changed);
+            core.mount_policy_changed.disconnect (refresh_coverage);
             plugins.changed.disconnect (plugin_changed);
             foreach (var d in window.get_documents ()) {
                 tracked (d).detach_handlers ();
@@ -573,7 +581,7 @@ namespace SessionSaverPlugin {
                         active = store.claim (id);
                     }
                     var a = docs (snap.record);
-                    var mounts = new Mounts ();
+                    var mounts = core.store.mounts ();
                     for (uint i = 0; i < a.get_length (); i++) {
                         var d = a.get_object_element (i);
                         string uri = str (d, "source_uri");
@@ -747,7 +755,7 @@ namespace SessionSaverPlugin {
                     t.opted_out, t.over_limit (), core.store.limit));
             }
             var filters = core.exclusions ();
-            yield core.run (() => plan.inspect (filters));
+            yield core.run (() => plan.inspect (filters, core.store.mounts ()));
             if (!alive || closing || suspended || before != revision || plan.automatic != automatic ())
                 throw new IOError.BUSY ("The window changed. Review the layout again.");
             return plan;
@@ -791,8 +799,7 @@ namespace SessionSaverPlugin {
                 var entry = plan.tabs[i];
                 if (str (entry.info, "document_id") != str (t.meta, "document_id"))
                     throw new IOError.BUSY ("Tabs changed during save.");
-                if (entry.dirty && !entry.opted_out &&
-                    (entry.kind == Coverage.OMITTED || entry.large))
+                if (entry.dirty && !entry.opted_out && entry.kind != Coverage.COVERED)
                     working.keep_previous (entry.info);
                 if (entry.kind == Coverage.OMITTED) continue;
                 if (entry.kind == Coverage.COVERED) {
@@ -842,7 +849,7 @@ namespace SessionSaverPlugin {
                     result = store.commit_layout (layout, expected, plan.automatic ? working : null,
                         old_generation, held, () => {
                             guard.set_error_if_cancelled ();
-                            plan.verify (filters);
+                            plan.verify (filters, store.mounts ());
                             guard.set_error_if_cancelled ();
                         });
                 });
@@ -1126,7 +1133,7 @@ namespace SessionSaverPlugin {
             bool detached_here = false;
             try {
                 var filters = core.exclusions ();
-                yield core.run (() => { item.verify (filters); });
+                yield core.run (() => { item.verify (filters, core.store.mounts ()); });
                 if (!alive || !item.current (this))
                     throw new IOError.BUSY ("Working document changed during review");
                 var d = item.info;
@@ -1146,7 +1153,7 @@ namespace SessionSaverPlugin {
                 var loaded = candidate.text ();
                 string expected = "";
                 filters = core.exclusions ();
-                yield core.run (() => { expected = item.verify (filters, loaded); });
+                yield core.run (() => { expected = item.verify (filters, core.store.mounts (), loaded); });
                 if (!alive || !item.current (this) || candidate.owner != this ||
                     candidate.tab.get_state () != Xed.TabState.STATE_NORMAL ||
                     candidate.doc.get_location ()?.get_uri () != str (d, "source_uri") ||
@@ -1205,7 +1212,7 @@ namespace SessionSaverPlugin {
                 }
                 var filters = core.exclusions ();
                 yield core.run (() => {
-                    var mounts = new Mounts ();
+                    var mounts = core.store.mounts ();
                     foreach (var item in rows) item.inspect (filters, mounts);
                 });
                 if (!alive || closing || !confirm_revert (window, rows)) return;
