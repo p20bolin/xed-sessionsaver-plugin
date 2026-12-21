@@ -165,7 +165,7 @@ namespace SessionSaverPlugin {
             return "modified";
         }
         public string export_merge (Store store, Json.Object d, string? original, string draft) throws Error {
-            string folder = store.path + "/merge-" + uuid ();
+            string folder = store.encrypted ? DirUtils.make_tmp ("xed-merge-XXXXXX") : store.path + "/merge-" + uuid ();
             private_dir (folder);
             string name = Path.get_basename (str (d, "display_name"));
             if (name.length > 200 || name == "/") name = "document";

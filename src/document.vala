@@ -599,7 +599,11 @@ namespace SessionSaverPlugin {
             string folder = null;
             var store = owner.core.store;
             var loaded = original;
+            if (store.encrypted && !confirm (owner.window,
+                "Export readable copies to a private temporary folder outside encrypted recovery? Anyone with access to your account can read them. Delete these copies when finished.")) return;
             yield owner.core.run (() => { folder = disk.export_merge (store, d, loaded, draft); });
+            if (store.encrypted && owner != null)
+                notice (owner.window, "Decrypted merge files are in " + folder + ". Remove this folder after merging.");
             AppInfo.launch_default_for_uri (File.new_for_path (folder).get_uri (), null);
         }
         private async void retry_reference (string? location, bool prompt) {

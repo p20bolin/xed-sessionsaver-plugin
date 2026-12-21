@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Deferred design, 2026-12-17.** The December review moved Phase 2 here. Begin implementation only after the [local recovery plan](keepUnsavedChgsPlan.md) passes its data-integrity, shutdown and maintainer daily-use criteria. Nothing here enables protected or remote tracking in the trial build.
+**Status — Phase 2A in review.** The maintainer approved proceeding after [Phase 1 acceptance](phase1Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) is opt-in. Protected mount and remote tracking remain disabled.
 
 ## 1. Scope and goals
 
@@ -97,12 +97,18 @@ A missing remote connection or locked volume remains an unavailable source. Do n
 
 ### Phase 2A — Encrypted storage
 
-- [ ] Implement the encryption provider and password setup.
-- [ ] Implement authenticated store migration.
-- [ ] Implement optional keyring integration.
-- [ ] Implement password changes and locked-store handling.
-- [ ] Test interrupted migrations, incorrect passwords and corrupted encrypted objects.
-- [ ] Verify protected content and session metadata never enter plaintext recovery storage.
+- [x] Implement the encryption provider and password setup.
+- [x] Implement authenticated store migration.
+- [x] Implement optional keyring integration.
+- [x] Implement password changes and locked-store handling.
+- [x] Test interrupted migrations, incorrect passwords and corrupted encrypted objects.
+- [x] Inspect encrypted local content, history and metadata for plaintext. Repeat with protected sources in 2B.
+
+Format 1 keeps the existing version 2 catalog inside the encrypted envelope. The fixed header profile records Argon2id 1.3, three passes and 64 MiB, followed by a random salt and a wrapped random master key. Unknown profiles are rejected before derivation. Each record has a fresh secretstream header and one authenticated final message. Additional data binds the wrapper to the profile and salt, and each record to its catalog slot or object UUID. Only ciphertext goes to atomic replacement files. Window UUIDs remain visible for process leases. See the [password hashing](https://doc.libsodium.org/password_hashing/default_phf) and [secretstream](https://doc.libsodium.org/secret-key_cryptography/secretstream) interfaces.
+
+A separate encrypted directory preference prevents a missing header or volume from silently starting a plaintext store. The verified handoff records the pending destination before marking the source moved. Startup checks the source marker under the writer lock. Password-only unlock is the default. Automatic unlock stores a per-header wrapping key with libsecret. [Keyring removal](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_clear_sync.html) operates on unlocked entries. The editor reports unsuccessful removal.
+
+The storage tests cover truncation, mismatched slots, damaged keys, fallback, named history, interrupted copies, password changes, stale writers and encrypted moves. The isolated Xed tests cover setup, canceled unlock, a missing header, interrupted preference publication, recovered edits verified through Save As, a separate disposable keyring and password fallback. The [guide](recovery.md#encrypted-recovery) records backup, desktop lock and rollback limitations.
 
 ### Phase 2B — Offline documents
 

@@ -232,6 +232,7 @@ int main (string[] args) {
         if (args.length == 4 && args[1] == "--publication-test")
             return publication_child (args[2], args[3]);
         string folder = DirUtils.make_tmp ("xed-recovery-XXXXXX");
+        protection_tests (folder + "/protected");
         transactions (folder + "/storage");
         window_lifecycle (folder + "/lifecycle");
         reclaim_stopped (folder + "/reclaim");

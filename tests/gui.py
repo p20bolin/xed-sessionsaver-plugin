@@ -29,7 +29,7 @@ def launch():
     print(folder, flush=True)
     env = os.environ.copy()
     for key in ['SESSION_MANAGER', 'AT_SPI_BUS_ADDRESS', 'DBUS_SESSION_BUS_ADDRESS',
-                'GSETTINGS_SCHEMA_DIR', 'GTK_MODULES']:
+                'GSETTINGS_SCHEMA_DIR', 'GTK_MODULES', 'GNOME_KEYRING_CONTROL']:
         env.pop(key, None)
     for field in ['DATA_HOME', 'STATE_HOME', 'CONFIG_HOME', 'CACHE_HOME', 'RUNTIME_DIR']:
         path = folder / field
@@ -1725,6 +1725,141 @@ def enter_path(path):
     for char in str(path):
         send_key(special.get(char, 'Shift_L+' + char.lower() if char.isupper() else char))
     time.sleep(.2)
+
+
+def recovery_keyring():
+    # Deliberately separate from the password-only test. Start a fresh
+    # Secret Service on this test's private bus with a disposable login.
+    assert Path(os.environ['HOME']) == Path.cwd()
+    assert Path(os.environ['XDG_RUNTIME_DIR']) == Path.cwd() / 'RUNTIME_DIR'
+    assert 'GNOME_KEYRING_CONTROL' not in os.environ
+    subprocess.run(['gnome-keyring-daemon', '--unlock', '--components=secrets'],
+                   input=b'isolated-test-login', check=True, timeout=10, stdout=log, stderr=log)
+    subprocess.run(['gnome-keyring-daemon', '--start', '--components=secrets'],
+                   check=True, timeout=10, stdout=log, stderr=log)
+    assert (Path(os.environ['XDG_DATA_HOME']) / 'keyrings/login.keyring').is_file()
+    fresh_store('before-keyring')
+    app = start('--new-document')
+    keys(*'notes')
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Encrypt Recovery', 2)
+    keys(*'test', 'Tab', *'test', 'Return')
+    wait_for_dialog('', 2)
+    keys('Return')
+    encrypted_editor()
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Password and Keyring', 2)
+    keys(*'test', 'Alt_L+u', 'Alt_L+a')
+    encrypted_editor()
+    quit_app(app)
+    app = start()
+    encrypted_editor()
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Password and Keyring', 2)
+    keys('Alt_L+u', 'Alt_L+a')
+    encrypted_editor()
+    quit_app(app)
+    # Simulate a stale preference with no credential. Automatic lookup
+    # must fail back to the password prompt, never a new plain store.
+    settings('true', 'keyring', SCHEMA)
+    app = encrypted_start()
+    keys(*'test', 'Return')
+    encrypted_editor()
+    quit_app(app)
+    print('recovery_keyring passed', flush=True)
+
+
+def encrypted_start():
+    # A modal unlock prompt can take focus before the editor settles.
+    app = subprocess.Popen(['xed'], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    running.append(app)
+    wait_for_dialog('Unlock Recovery', 2)
+    window_counts[app.pid] += 1
+    return app
+
+
+def encrypted_editor():
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'restored encrypted draft')
+
+
+def encryption():
+    fresh_store('before-encryption')
+    settings(1, 'idle-seconds', SCHEMA)
+    app = start('--new-document')
+    keys(*'private')
+    wait_for(lambda: (store / 'catalog.json').exists() and catalog()['sessions'], 'plain draft')
+    assert payload(latest()['documents'][0]) == 'private'
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Encrypt Recovery', 2)
+    keys(*'first', 'Tab', *'first', 'Return')
+    wait_for_dialog('', 2)
+    keys('Return')
+    encrypted_editor()
+    sealed = Path(str(store) + '-encrypted')
+    assert (store / 'moved').exists() and (sealed / 'key.header').exists()
+    keys(*'notes')
+    quit_app(app)
+
+    def check_store():
+        for item in sealed.rglob('*'):
+            if item.is_file():
+                raw = item.read_bytes()
+                for sample in (b'private', b'first', b'session_id', b'named_save_history', b'Untitled'):
+                    assert sample not in raw, (item.name, sample)
+
+    check_store()
+    current = sealed / 'catalog.json'
+    saved = current.read_bytes()
+    # Restore the exact handoff state after marking the old store moved
+    # and before publishing the new preferences.
+    settings("''", 'encrypted-directory', SCHEMA)
+    settings(str(store), 'directory', SCHEMA)
+    settings(str(sealed), 'pending-encrypted-directory', SCHEMA)
+    app = encrypted_start()
+    keys(*'wrong', 'Return')
+    time.sleep(.6)
+    wait_for_dialog('Unlock Recovery', 2)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'locked editor')
+    quit_app(app)
+    assert current.read_bytes() == saved
+    # A missing header must leave the folder locked even if an explicit
+    # file launch bypasses the startup unlock dialog.
+    header = sealed / 'key.header'
+    header.rename(sealed / 'held-header')
+    app = start('--new-document')
+    quit_app(app)
+    assert current.read_bytes() == saved and not header.exists()
+    (sealed / 'held-header').rename(header)
+    app = encrypted_start()
+    keys(*'first', 'Return')
+    encrypted_editor()
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Password and Keyring', 2)
+    keys(*'first', 'Tab', *'second', 'Tab', *'second', 'Return')
+    encrypted_editor()
+    keys('End', 'z')
+    quit_app(app)
+    check_store()
+    app = encrypted_start()
+    keys(*'second', 'Return')
+    encrypted_editor()
+    keys('Control_L+Shift_L+s')
+    wait_for(lambda: len(windows()) == 2, 'decrypted Save As')
+    dest = Path('verified.txt').resolve()
+    keys('Control_L+l')
+    enter_path(dest)
+    keys('Return')
+    wait_for(lambda: dest.is_file() and dest.read_text().rstrip('\n') == 'privatenotesz', 'exact restored text')
+    wait_for_focused_xed(1, lambda title: title.startswith(dest.name), 'finished save')
+    quit_app(app)
+    check_store()
+    print('encryption passed', flush=True)
 
 
 def recovery_preferences():
@@ -3636,7 +3771,13 @@ if __name__ == '__main__':
         scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'revert_history', 'named', 'recovery', 'crash', 'failure', 'explicit',
                      'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
         requested = sys.argv[2:]
-        if requested[:1] == ['--layouts']:
+        if requested[:1] == ['--keyring']:
+            scenarios = ['recovery_keyring']
+            requested = requested[1:]
+        elif requested[:1] == ['--protected']:
+            scenarios = ['encryption']
+            requested = requested[1:]
+        elif requested[:1] == ['--layouts']:
             scenarios = ['layouts', 'layout_off', 'layout_references', 'layout_empty_checkpoint',
                          'layout_timers', 'layout_duplicate_name', 'layout_update', 'layout_trial']
             requested = requested[1:]

@@ -102,14 +102,65 @@ namespace SessionSaverPlugin {
         private string current;
         private string previous;
         private string objects;
+        private string header;
+        private Vault? vault;
+        public bool require_encryption;
+        public bool encrypted { get { return vault != null; } }
+
+        private string read_record (string file) throws Error {
+            if (encrypted) return vault.read (file);
+            if (require_encryption) throw new IOError.PERMISSION_DENIED ("Recovery is locked.");
+            return read_private (file);
+        }
+
+        public bool needs_unlock () throws Error {
+            if (require_encryption) return true;
+            private_dir (path);
+            return regular (header);
+        }
+
+        // A pinned encrypted directory must never bootstrap an empty store
+        // when the header or both catalogs have disappeared.
+        public void unlock (string? password) throws Error {
+            require_encryption = true;
+            private_dir (path);
+            var candidate = new Vault.unlock (private_bytes (header), password);
+            vault = candidate;
+            try { read (); }
+            catch (Error e) { vault = null; throw e; }
+        }
+
+        public void keyring (bool enable, string password) throws Error {
+            Bytes wrapped;
+            {
+                var guard = writer ();
+                if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
+                wrapped = vault.header;
+            }
+            // Secret Service can prompt the desktop user. Never block a
+            // different process's checkpoint while waiting for that prompt.
+            if (enable) RecoveryKey.remember (wrapped, password);
+            else RecoveryKey.forget (wrapped);
+        }
+
+        public void change_password (string old_password, string password) throws Error {
+            var guard = writer ();
+            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
+            var verified = new Vault.unlock (vault.header, old_password);
+            var replacement = verified.rewrap (password);
+            var next = new Vault.unlock (replacement, password);
+            durable_bytes (header, replacement);
+            vault = next;
+        }
         public Store (string dir = "", int version = 1) {
             this.version = version;
             path = dir == "" ? default_path () : dir;
             current = path + "/catalog.json";
             previous = path + "/catalog.previous.json";
             objects = path + "/objects";
+            header = path + "/key.header";
         }
-        private Lease writer (bool catalog_only = false) throws Error {
+        private Lease writer (bool catalog_only = false, bool creating = false) throws Error {
             require_user (effective_uid ());
             private_dir (path);
             private_dir (path + "/locks");
@@ -119,6 +170,15 @@ namespace SessionSaverPlugin {
             }
             var guard = new Lease (path + "/locks/writer", true);
             if (regular (path + "/moved")) throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+            if (creating) {
+                if (regular (header) || regular (current) || regular (previous))
+                    throw new IOError.EXISTS ("Destination is in use.");
+            } else if (encrypted) {
+                if (vault.header.compare (private_bytes (header)) != 0)
+                    throw new IOError.CLOSED ("Recovery key changed. Restart Xed and unlock again.");
+            } else if (require_encryption || regular (header)) {
+                throw new IOError.PERMISSION_DENIED ("Recovery is locked. Open Recovery Preferences to unlock it.");
+            }
             return guard;
         }
         protected virtual Posix.uid_t effective_uid () { return Posix.geteuid (); }
@@ -262,7 +322,7 @@ namespace SessionSaverPlugin {
             return result;
         }
         private Catalog parse (string file) throws Error {
-            var node = Json.from_string (read_private (file));
+            var node = Json.from_string (read_record (file));
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
                 throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
             var c = new Catalog ();
@@ -317,7 +377,10 @@ namespace SessionSaverPlugin {
             return encode (manifest);
         }
         private Catalog latest () throws Error {
-            if (!regular (current) && !regular (previous)) return new Catalog (version);
+            if (!regular (current) && !regular (previous)) {
+                if (encrypted) throw new IOError.INVALID_DATA ("Encrypted recovery catalogs are missing.");
+                return new Catalog (version);
+            }
             try { return parse (current); }
             catch (IOError.NOT_SUPPORTED e) { throw e; }
             catch (Error e) {
@@ -339,7 +402,8 @@ namespace SessionSaverPlugin {
             return c;
         }
         protected virtual void publish_file (string file, string data) throws Error {
-            durable (file, data);
+            if (encrypted) vault.write (file, data);
+            else durable (file, data);
         }
         // Keep the lock through publication. GLib stages each file alongside its
         // destination and syncs both the replacement and its containing directory.
@@ -366,7 +430,7 @@ namespace SessionSaverPlugin {
             c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             var manifest = serialize (c);
             if (verify != null) verify ();
-            if (rotate) publish_file (previous, read_private (current));
+            if (rotate) publish_file (previous, read_record (current));
             if (verify != null) verify ();
             if (exclusions != null && (!exclusions.equal (policy.get_value ("exclude")) || size_limit != limit))
                 throw new IOError.BUSY ("Recovery preferences changed. Retry the operation.");
@@ -403,7 +467,7 @@ namespace SessionSaverPlugin {
         }
         private string fetch (string id, string hash) throws Error {
             if (!Uuid.string_is_valid (id)) throw new IOError.INVALID_DATA ("Invalid recovery object ID.");
-            var text = read_private (objects + "/" + id);
+            var text = read_record (objects + "/" + id);
             if (digest (text) != hash) throw new IOError.INVALID_DATA ("Recovery checksum mismatch.");
             return text;
         }
@@ -885,8 +949,11 @@ namespace SessionSaverPlugin {
             }
             return total;
         }
-        public Store migrate (string destination, Gee.Collection<string> owned_windows, Gee.List<Lease>? new_locks = null) throws Error {
+        public Store migrate (string destination, Gee.Collection<string> owned_windows, Gee.List<Lease>? new_locks = null,
+                              string? password = null, Verify? before_mark = null) throws Error {
             var dest = new Store (destination, version);
+            if (password != null && (dest.path == path || encrypted))
+                throw new IOError.INVALID_ARGUMENT ("Encrypt into a separate empty recovery directory.");
             if (dest.path == path) return this;
             var guard = writer ();
             var source = latest ();
@@ -902,27 +969,51 @@ namespace SessionSaverPlugin {
                 if (!Uuid.string_is_valid (wid) || owned_windows.contains (wid)) continue;
                 var test = claim (wid);
             }
-            var lock2 = dest.writer ();
+            var lock2 = dest.writer (false, true);
+            if (password != null || encrypted) {
+                // An interrupted destination is never an eligible store.
+                durable (dest.path + "/moved", "incomplete");
+                dest.require_encryption = true;
+                dest.vault = password == null ? vault : new Vault.create (password);
+                durable_bytes (dest.header, dest.vault.header);
+                if (dest.vault.header.compare (private_bytes (dest.header)) != 0)
+                    throw new IOError.INVALID_DATA ("Recovery key verification failed.");
+            }
+            // For first-time encryption only the destination can seal data.
+            var output = dest.encrypted ? dest : this;
             var refs = references (source);
             Catalog? prior = regular (previous) ? parse (previous) : null;
             if (prior != null) refs.set_all (references (prior));
             foreach (var id in refs.keys) {
-                publish_file (dest.objects + "/" + id, fetch (id, refs[id]));
+                output.publish_file (dest.objects + "/" + id, fetch (id, refs[id]));
                 dest.fetch (id, refs[id]);
             }
             if (prior != null) {
-                publish_file (dest.previous, serialize (prior));
+                output.publish_file (dest.previous, serialize (prior));
                 if (encode (dest.parse (dest.previous).root) != encode (prior.root))
                     throw new IOError.INVALID_DATA ("Previous catalog verification failed.");
             }
-            publish_file (dest.current, serialize (source));
+            output.publish_file (dest.current, serialize (source));
             if (encode (dest.parse (dest.current).root) != encode (source.root))
                 throw new IOError.INVALID_DATA ("Destination verification failed.");
             dest.retention = retention;
             dest.policy = policy;
             if (new_locks != null) {
                 foreach (var id in owned_windows) new_locks.add (dest.claim (id));
-                durable (path + "/moved", dest.path);
+            }
+            if (dest.encrypted) {
+                if (FileUtils.unlink (dest.path + "/moved") != 0)
+                    throw new IOError.FAILED ("Could not finalize the new encrypted store.");
+                int fd = Posix.open (dest.path, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
+                bool synced = fd >= 0 && Posix.fsync (fd) == 0;
+                if (fd >= 0) Posix.close (fd);
+                if (!synced) throw new IOError.FAILED ("Cannot sync encrypted directory.");
+            }
+            if (new_locks != null) {
+                if (before_mark != null) before_mark ();
+                // Never put the destination pathname into an encrypted backup.
+                if (encrypted) vault.write (path + "/moved", dest.path);
+                else durable (path + "/moved", dest.path);
             }
             return dest;
         }

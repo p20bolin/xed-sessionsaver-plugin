@@ -2,15 +2,15 @@
 
 This local Vala plugin saves named window layouts and checkpoints unsaved text in Xed 3.4.3. On a blank launch it resumes the newest eligible working window. The first window [reports other waiting work](docs/recovery.md#waiting-windows) once. Opening a name switches to its live window or offers pending work before opening the saved layout. Use **Tools → Manage Sessions…** to reopen others.
 
-**Recovery data is plaintext.** Check exclusions before working with sensitive material. The plugin now covers eligible local boot disks listed in `/etc/fstab`, including verified local NTFS. Named layouts can retain paths and filenames for USB and removable media, network shares, vaults, other FUSE mounts and oversized files. Automatic recovery skips their contents. See [covered locations and exclusions](docs/recovery.md#covered-locations-and-exclusions). An untitled document has no source to classify. Use **Tools → Toggle Recovery for This Tab** before typing sensitive text.
+**Recovery defaults to plaintext.** You can [encrypt local recovery](docs/recovery.md#encrypted-recovery) from Recovery Preferences. Check exclusions before working with sensitive material. The plugin now covers eligible local boot disks listed in `/etc/fstab`, including verified local NTFS. Named layouts can retain paths and filenames for USB and removable media, network shares, vaults, other FUSE mounts and oversized files. Automatic recovery skips their contents. See [covered locations and exclusions](docs/recovery.md#covered-locations-and-exclusions). An untitled document has no source to classify. Use **Tools → Toggle Recovery for This Tab** before typing sensitive text.
 
 Read the [user guide and test report](docs/recovery.md) and the [implementation plan](docs/keepUnsavedChgsPlan.md).
 
 ## Build and test
 
-**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files while the remaining [Phase 1 work](docs/keepUnsavedChgsPlan.md#9-phases-and-tasks) is under review.
+**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files to try [Phase 2A](docs/protectedRecoveryPlan.md#phase-2a--encrypted-storage) before moving everyday work.
 
-Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. The bundled Xed bindings target the GTK 3 plugin API.
+Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. Install `libsodium-dev` and `libsecret-1-dev` for recovery encryption. The bundled Xed bindings target the GTK 3 plugin API.
 
 ```sh
 meson setup build --prefix=/usr --buildtype=debugoptimized
@@ -24,7 +24,11 @@ meson test -C build --print-errorlogs
 /usr/bin/python3 tests/gui.py --manager
 /usr/bin/python3 tests/gui.py --revert
 /usr/bin/python3 tests/gui.py --privacy
+/usr/bin/python3 tests/gui.py --protected
+/usr/bin/python3 tests/gui.py --keyring
 ```
+
+The password and migration checks use `--protected`. The separate `--keyring` check requires `gnome-keyring-daemon` and creates a disposable login keyring on the private session bus.
 
 The GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts), [resume and ownership](docs/recovery.md#opening-a-layout), [window close and shutdown](docs/recovery.md#what-closes-and-what-survives) and [first-window notices](docs/recovery.md#waiting-windows). The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. The lifecycle tests also use `python3-dbus` and `python3-gi` to simulate the Cinnamon session service. They never log out or reboot the host. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
 

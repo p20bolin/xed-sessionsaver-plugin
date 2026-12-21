@@ -16,6 +16,9 @@ namespace SessionSaverPlugin {
         public bool ready;
         public bool moving;
         public bool incompatible;
+        public bool locked;
+        public bool prompting;
+        public bool blocked { get { return locked || incompatible; } }
         public string? problem;
         public signal void refreshed ();
         public signal void initialized ();
@@ -47,7 +50,9 @@ namespace SessionSaverPlugin {
             if (failure != null) throw (owned) failure;
         }
         public Coordinator (Xed.App app) {
-            store = new Store (settings.get_string ("directory"), 2);
+            var pinned = settings.get_string ("encrypted-directory");
+            store = new Store (pinned == "" ? settings.get_string ("directory") : pinned, 2);
+            store.require_encryption = pinned != "";
             store.policy = settings;
             store.retention = settings.get_int ("retain");
             first = app.get_main_windows () == null;
@@ -67,20 +72,57 @@ namespace SessionSaverPlugin {
             string[] uris = {};
             if (SettingsSchemaSource.get_default ().lookup (RESTORE_SCHEMA, true) != null)
                 uris = new Settings (RESTORE_SCHEMA).get_strv ("uris");
+            string pending_path = settings.get_string ("pending-encrypted-directory");
+            if (pending_path != "") {
+                // A crash after marking the source moved but before switching
+                // preferences must select only the verified encrypted copy.
+                bool completed = false;
+                try {
+                    yield run (() => {
+                        private_dir (store.path);
+                        private_dir (store.path + "/locks");
+                        var guard = new Lease (store.path + "/locks/writer", true);
+                        // A missing source volume is not evidence that the
+                        // user wanted a new plaintext recovery folder.
+                        completed = regular (store.path + "/moved") ||
+                            (!regular (store.path + "/catalog.json") && !regular (store.path + "/catalog.previous.json"));
+                    });
+                    if (completed) {
+                        store = new Store (pending_path, 2);
+                        store.require_encryption = true;
+                        store.policy = settings;
+                        store.retention = settings.get_int ("retain");
+                        select_encrypted (pending_path);
+                    } else settings.set_string ("pending-encrypted-directory", "");
+                } catch (Error e) {
+                    store.require_encryption = true;
+                    locked = true;
+                    problem = e.message;
+                    ready = true;
+                    initialized ();
+                    return;
+                }
+            }
             var excluded = exclusions ();
             try {
                 Catalog c = null;
                 yield run (() => {
+                    if (store.needs_unlock ()) {
+                        store.require_encryption = true;
+                        if (!settings.get_boolean ("keyring")) return;
+                        store.unlock (null);
+                    }
                     if (fresh) c = store.read_startup (plain, out waiting);
                     else c = store.read ();
                     if (!flag (c.root, "imported"))
                         c = store.change ((data) => import_legacy (data, legacy, uris, excluded, null, store.limit));
                 });
-                publish (c);
+                if (c != null) publish (c);
             } catch (IOError.NOT_SUPPORTED e) {
-                incompatible = true;
+                incompatible = !store.require_encryption;
                 problem = e.message;
             } catch (Error e) { problem = e.message; }
+            locked = store.require_encryption && !store.encrypted;
             ready = true;
             initialized ();
         }
@@ -99,7 +141,31 @@ namespace SessionSaverPlugin {
             yield run (() => { c = store.read (); });
             publish (c);
         }
-        public async void move (string path, Xed.App app) throws Error {
+        public async void unlock (string password, bool startup) throws Error {
+            Catalog c = null;
+            yield run (() => {
+                store.unlock (password);
+                if (startup) c = store.read_startup (plain, out waiting);
+                else c = store.read ();
+            });
+            locked = false;
+            problem = null;
+            publish (c);
+        }
+
+        private void select_encrypted (string path) throws Error {
+            var update = new Settings (SCHEMA);
+            update.delay ();
+            if (!update.set_string ("encrypted-directory", path) ||
+                !update.set_string ("directory", path) ||
+                !update.set_string ("pending-encrypted-directory", ""))
+                throw new IOError.FAILED ("Cannot select the verified recovery folder. Restart Xed.");
+            update.apply ();
+            Settings.sync ();
+        }
+
+        public async void move (string path, Xed.App app, string? password = null) throws Error {
+            if (locked) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
             if (moving) throw new IOError.BUSY ("Recovery storage is moving.");
             moving = true;
             try {
@@ -147,14 +213,26 @@ namespace SessionSaverPlugin {
                 }
                 var locks = new Gee.ArrayList<Lease> ();
                 Store dest = null;
+                bool protect = password != null || store.encrypted;
                 yield run (() => {
-                    dest = store.migrate (path, ids, locks);
+                    dest = store.migrate (path, ids, locks, password, () => {
+                        // Record the handoff only once the destination has
+                        // verified, while still holding both writer locks.
+                        if (!protect) return;
+                        if (!settings.is_writable ("directory") || !settings.is_writable ("encrypted-directory") ||
+                            !settings.set_string ("pending-encrypted-directory", path))
+                            throw new IOError.FAILED ("Recovery preferences are not writable.");
+                        Settings.sync ();
+                    });
                 });
                 if (store == dest) return;
                 store = dest;
                 for (int i = 0; i < windows.size; i++) windows[i].lease = locks[i];
-                settings.set_string ("directory", path);
-                Settings.sync ();
+                if (protect) select_encrypted (path);
+                else {
+                    settings.set_string ("directory", path);
+                    Settings.sync ();
+                }
                 problem = null;
             } finally { moving = false; }
         }

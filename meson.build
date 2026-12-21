@@ -53,14 +53,19 @@ PKGCONFIG_DEPS = [
     'xed',
 ]
 
+protection = static_library('recovery-protection', 'src/protection.c', pic: true,
+    dependencies: [dependency('libsodium', version: '>=1.0.14'), dependency('libsecret-1')])
+
 subdir('po')
 subdir('src')
 subdir('data')
 
 store_tests = executable('store-tests',
-    ['tests/store.vala', 'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/privacy.vala',
+    ['src/vault.vala', 'src/protection.vapi', 'tests/store.vala', 'tests/protection.vala',
+     'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/privacy.vala',
      'tests/layout.vala', 'src/layout.vala', 'tests/routing.vala', 'src/routing.vala', 'tests/manager.vala',
      'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/mounts.vala'],
+    link_with: protection,
     dependencies: mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
     vala_args: ['--pkg=posix'])
 test('recovery store and decisions', store_tests, depends: test_schemas,
