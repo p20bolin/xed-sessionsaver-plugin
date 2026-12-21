@@ -1998,7 +1998,7 @@ def remote_clean(title):
     return title.startswith('notes.txt') and '[' not in title
 
 
-def enroll_remote(dav, password):
+def enroll_remote(dav, password, parent=False):
     app = start(dav.uri)
     wait_for_focused_xed(1, remote_clean, 'open remote document')
     recovery_preferences()
@@ -2011,6 +2011,8 @@ def enroll_remote(dav, password):
     recovery_preferences()
     keys('Alt_L+f')
     check_protection_dialog('Remote Folders')
+    if parent:
+        keys('Tab')  # Select the tree one level above the open file's folder.
     keys('space', 'Alt_L+a')
     wait_for_focused_xed(1, remote_clean, 'remote folder selected')
     return app
@@ -2036,9 +2038,10 @@ def remote_recovery():
     password = 'disposablephrase'
     with webdav.server() as dav:
         dav.root = dav.root.replace('dav://', 'dav://tester@')
+        dav.path = '/project/sub/notes.txt'
         dav.uri = dav.root + dav.path.lstrip('/')
         mount()
-        app = enroll_remote(dav, password)
+        app = enroll_remote(dav, password, parent=True)
         quit_app(app)
         mount('-u')
         app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
@@ -2232,13 +2235,16 @@ def remote_close():
         assert dav.attempts == [tag] and dav.data == b'base textz\n'
         assert local.read_text() == 'locala\n'
 
+        # Open a different file two levels below the confirmed tree.
+        dav.path = '/project/sub/deeper/notes.txt'
+        dav.uri = dav.root + dav.path.lstrip('/')
         subprocess.run(['xed', dav.uri], check=True, timeout=5, stdin=subprocess.DEVNULL,
                        stdout=log, stderr=log)
         wait_for_focused_xed(1, remote_clean, 'open for single close')
         tag = dav.tag
         keys('End', 'x', 'Control_L+w')
         wait_for_dialog('', 2)
-        keys('Return')  # Same folder and connection as Close All, no second destination prompt.
+        keys('Return')  # Same tree and connection as Close All, no second destination prompt.
         wait_for_focused_xed(1, lambda title: 'notes.txt' not in title, 'single close finished')
         assert len(dav.attempts) == 2 and dav.attempts[-1] == tag and dav.data == b'base textzx\n'
 

@@ -46,6 +46,9 @@ namespace SessionSaverPlugin {
         private void connection_changed (GLib.Mount mount) {
             var root = mount.get_root ().get_uri ();
             if (!root.has_suffix ("/")) root += "/";
+            forget_connection (root);
+        }
+        private void forget_connection (string root) {
             var entries = consents.map_iterator ();
             while (entries.next ()) {
                 if (!Remote.matches (entries.get_key (), root)) continue;
@@ -54,10 +57,8 @@ namespace SessionSaverPlugin {
             }
         }
         public void forget_remote (string id) {
-            var consent = consents[id];
-            if (consent == null) return;
-            consent.guard.cancel ();
-            consents.unset (id);
+            var root = Remote.connection_root (id);
+            if (root != null) forget_connection (root);
         }
 
         private bool busy;

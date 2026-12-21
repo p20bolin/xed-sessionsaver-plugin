@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
-    // Remote grants cover direct children of one folder. Keep the connection
-    // root as well: mounting a different share over the same URI is not consent.
+    // A selection covers a folder tree within one desktop connection.
+    // Older direct-only registrations stay narrow until explicitly expanded.
     internal class Remote : Object {
         private const string PREFIX = "remote:";
+        private const string TREE = "remote:tree:";
 
         // Login names belong only to encrypted grants and working copies.
         // Compare both round trips so the only difference from a sanitized
@@ -60,36 +61,97 @@ namespace SessionSaverPlugin {
         }
 
         public static string grant (string root) {
-            return PREFIX + uuid () + ":" + root;
+            return TREE + uuid () + ":" + root;
+        }
+        public static bool recursive (string id) {
+            return id.has_prefix (TREE);
+        }
+        public static string expand (string id) {
+            return recursive (id) || !id.has_prefix (PREFIX) ? id : TREE + id.substring (PREFIX.length);
+        }
+        public static string? connection_root (string id) {
+            int offset = recursive (id) ? TREE.length : PREFIX.length;
+            if (!id.has_prefix (PREFIX) || id.length <= offset + 37 || id[offset + 36] != ':' ||
+                !Uuid.string_is_valid (id.substring (offset, 36))) return null;
+            return id.has_suffix ("/") ? id.substring (offset + 37) : null;
         }
         public static bool matches (string id, string? root) {
-            return root != null && id.has_prefix (PREFIX) &&
-                id.length == PREFIX.length + 37 + root.length &&
-                Uuid.string_is_valid (id.substring (PREFIX.length, 36)) && id.has_suffix (":" + root);
+            return root != null && connection_root (id) == root;
+        }
+
+        // All candidate folders end in '/'. Walk only as far as the enclosing
+        // mount, never across an SMB share boundary or into another account.
+        public static string[] ancestors (string parent, string root) {
+            string[] points = {};
+            if (!root.has_suffix ("/") || !parent.has_prefix (root) || !parent.has_suffix ("/"))
+                return points;
+            string point = parent;
+            while (true) {
+                points += point;
+                if (point == root) break;
+                point = point.substring (0, point.substring (0, point.length - 1).last_index_of_char ('/') + 1);
+            }
+            return points;
+        }
+
+        // The outermost selected tree owns confirmation. Existing nested
+        // IDs remain valid for previously checkpointed drafts only.
+        public static string? scope (Json.Object grants, string parent, string? root = null) {
+            string? selected = null;
+            foreach (var point in grants.get_members ()) {
+                if (!point.has_suffix ("/") || !parent.has_prefix (point) ||
+                    (selected != null && selected.length <= point.length)) continue;
+                string id = str (grants, point);
+                if (point != parent && !recursive (id)) continue;
+                if (root != null && (!point.has_prefix (root) || !matches (id, root))) continue;
+                selected = point;
+            }
+            return selected;
         }
         public static bool authorized (Json.Object d, Json.Object grants) {
             string uri = str (d, "source_uri");
             string? parent = folder (uri);
+            string point = str (d, "source_mount");
             string id = str (d, "protected_id");
-            return parent != null && id.has_prefix (PREFIX) && id == str (grants, parent) &&
-                parent == str (d, "source_mount") && uri.substring (parent.length) == str (d, "source_relative_path");
+            string? root = connection_root (id);
+            if (parent == null || root == null || !point.has_prefix (root) ||
+                !point.has_suffix ("/") || !parent.has_prefix (point)) return false;
+            string active = str (grants, point);
+            return (active == id || active == expand (id)) && (point == parent || recursive (id)) &&
+                uri.substring (point.length) == str (d, "source_relative_path");
         }
+
         public static SourceMount inspect (string uri, string[] excluded, Json.Object? record, Json.Object grants) {
             var result = new SourceMount ();
+            if (grants.get_size () == 0) return result;
             var parent = folder (uri);
-            if (parent == null || !grants.has_member (parent) || explicitly_excluded (uri, excluded)) return result;
-            result.root = parent;
-            result.relative = uri.substring (parent.length);
-            result.protected_id = str (grants, parent);
+            if (parent == null || explicitly_excluded (uri, excluded)) return result;
+            bool known = record != null && str (record, "protected_id") != "";
+            if (known && (uri != str (record, "source_uri") || !authorized (record, grants))) {
+                result.blocked = true;
+                return result;
+            }
+            // Do not contact the desktop for unrelated files. Check the
+            // actual parent, even if the selected tree starts much higher.
+            if (!known && scope (grants, parent) == null) return result;
+            string? live = connection (parent);
+            string? root = known ? connection_root (str (record, "protected_id")) : live;
+            if (root == null) return result;
+            string? tree = scope (grants, parent, root);
+            if (tree == null) return result;
+            result.remote_tree = tree;
+            result.remote_consent_id = str (grants, tree);
+            result.root = known ? str (record, "source_mount") : tree;
+            result.relative = uri.substring (result.root.length);
+            result.protected_id = known ? str (record, "protected_id") : result.remote_consent_id;
             result.fs = Uri.parse_scheme (uri);
             if (record != null && !result.matches (record)) {
                 result.blocked = true;
                 return result;
             }
-            result.available = matches (result.protected_id, connection (parent));
+            result.available = live == root;
             result.blocked = !result.available;
-            // Only continue a known working copy when the connection is gone.
-            result.covered = result.available || (record != null && authorized (record, grants));
+            result.covered = result.available || known;
             return result;
         }
 

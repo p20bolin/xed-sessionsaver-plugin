@@ -153,6 +153,7 @@ namespace SessionSaverPlugin {
             if (mount.remote) {
                 var current = new Disk (d, filters, mounts, limit);
                 if (create || !current.mount.remote || current.status != "available" ||
+                    current.mount.remote_consent_id != mount.remote_consent_id ||
                     current.raw_hash != raw_hash || current.etag != etag)
                     throw new IOError.BUSY ("Remote source changed or disconnected. Retry to review the current version.");
                 if (connection == null || connection.is_cancelled ())

@@ -42,6 +42,9 @@ namespace SessionSaverPlugin {
         public string id = "";
         public string backing = "";
         public string protected_id = "";
+        // Live consent can be broader than an older document binding.
+        public string remote_tree = "";
+        public string remote_consent_id = "";
         public bool remote { get { return protected_id.has_prefix ("remote:"); } }
         public bool available;
         public bool covered;

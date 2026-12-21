@@ -137,9 +137,21 @@ namespace SessionSaverPlugin {
                 string id = str (selected, parent);
                 if (expected.has_member (parent) && id == str (expected, parent))
                     grants.set_string_member (parent, id);
+                else if (expected.has_member (parent) && id == Remote.expand (str (expected, parent)) &&
+                         Remote.matches (id, Remote.connection (parent)))
+                    grants.set_string_member (parent, id);
                 else if (!expected.has_member (parent) && id == Remote.connection (parent))
                     grants.set_string_member (parent, Remote.grant (id));
                 else throw new IOError.BUSY ("Remote connection changed. Reopen Remote Folders.");
+            }
+            // Retain old nested IDs only while the encompassing tree is
+            // selected. Clearing that tree revokes the whole group at once.
+            foreach (var point in expected.get_members ()) {
+                if (grants.has_member (point)) continue;
+                string id = str (expected, point);
+                string? root = Remote.connection_root (id);
+                if (root != null && Remote.scope (grants, point, root) != null)
+                    grants.set_string_member (point, id);
             }
             return change ((c) => {
                 if (c.fallback || !remotes.equal (expected))

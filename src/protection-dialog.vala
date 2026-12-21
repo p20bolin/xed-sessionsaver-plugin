@@ -29,8 +29,10 @@ namespace SessionSaverPlugin {
                     foreach (var point in parents) {
                         var root = Remote.connection (point);
                         if (root == null) continue;
-                        var id = str (current, point);
-                        choices.set_string_member (point, Remote.matches (id, root) ? id : root);
+                        foreach (var ancestor in Remote.ancestors (point, root)) {
+                            var id = str (current, ancestor);
+                            choices.set_string_member (ancestor, Remote.matches (id, root) ? id : root);
+                        }
                     }
                 } else {
                     current = table.registered;
@@ -45,7 +47,7 @@ namespace SessionSaverPlugin {
             box.margin = 16;
             box.spacing = 12;
             var info = new Gtk.Label (remote ?
-                "Select trusted folders from files open in this window. Automatic recovery caches clean text and edits in this encrypted store for files directly in each folder. Exclusions and size limits apply. Reconnect with the same account. Confirm the destination on the first save per folder and after reconnecting. Clearing a selection stops caching and leaves earlier copies in place." :
+                "Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain." :
                 "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
@@ -57,11 +59,23 @@ namespace SessionSaverPlugin {
             scroll.add (list);
             box.add (scroll);
             var toggles = new Gee.TreeMap<string,Gtk.CheckButton> ();
-            var roots = new Gee.TreeSet<string> ();
+            var expansions = new Gee.TreeMap<string,Gtk.CheckButton> ();
+            var visible = duplicate (current);
+            // Present the narrowest choice first. Hide descendants already
+            // governed by one tree, including any inherited document IDs.
+            var roots = new Gee.TreeSet<string> ((a, b) => remote ? strcmp (b, a) : strcmp (a, b));
             foreach (var point in current.get_members ()) roots.add (point);
             foreach (var point in choices.get_members ()) roots.add (point);
             foreach (var point in roots) {
                 bool enabled = current.has_member (point);
+                if (remote) {
+                    var root = enabled ? Remote.connection_root (str (current, point)) : str (choices, point);
+                    var tree = Remote.scope (current, point, root);
+                    if (tree != null && tree != point) {
+                        if (enabled) visible.remove_member (point);
+                        continue;
+                    }
+                }
                 bool missing = enabled && str (choices, point) != str (current, point);
                 var button = new Gtk.CheckButton ();
                 string id = str (enabled ? current : choices, point);
@@ -77,6 +91,13 @@ namespace SessionSaverPlugin {
                 button.tooltip_text = remote ? point : vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
                 list.add (button);
                 toggles[point] = button;
+                if (remote && enabled && !Remote.recursive (id)) {
+                    var expand = new Gtk.CheckButton.with_label ("Include subfolders for this earlier selection");
+                    expand.margin_start = 24;
+                    button.bind_property ("active", expand, "sensitive", BindingFlags.SYNC_CREATE);
+                    expansions[point] = expand;
+                    list.add (expand);
+                }
             }
             if (roots.is_empty) list.add (new Gtk.Label (remote ?
                 "Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password." :
@@ -85,12 +106,15 @@ namespace SessionSaverPlugin {
             int response = dialog.run ();
             var selected = new Json.Object ();
             if (response == Gtk.ResponseType.APPLY) {
-                foreach (var point in roots)
-                    if (toggles[point].active)
-                        selected.set_string_member (point, str (current.has_member (point) ? current : choices, point));
+                foreach (var point in toggles.keys) {
+                    if (!toggles[point].active) continue;
+                    string id = str (current.has_member (point) ? current : choices, point);
+                    if (expansions.has_key (point) && expansions[point].active) id = Remote.expand (id);
+                    selected.set_string_member (point, id);
+                }
             }
             dialog.destroy ();
-            if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (current) ||
+            if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (visible) ||
                 core.moving || core.store != store) return;
             var vaults = new Gee.ArrayList<string> ();
             foreach (var point in selected.get_members ())

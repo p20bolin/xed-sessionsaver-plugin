@@ -703,10 +703,13 @@ namespace SessionSaverPlugin {
             var core = owner.core;
             RemoteConsent? consent = null;
             if (seen.mount.remote) {
-                consent = core.remote_consent (seen.mount.protected_id);
+                consent = core.remote_consent (seen.mount.remote_consent_id);
+                string scope = Remote.recursive (seen.mount.remote_consent_id) ?
+                    "Allow saves in this folder and all subfolders?" : "Allow saves directly in this folder?";
                 if (!consent.confirmed && !confirm (owner.window,
-                    "Save to this remote folder? Check the connected account and location.\n" +
-                    seen.mount.root + "\nXed will remember this folder for this run until you reconnect.")) return;
+                    "Check the connected account and location before saving.\n" +
+                    str (d, "source_uri") + "\n\n" + scope + "\n" +
+                    seen.mount.remote_tree + "\nThis lasts until you reconnect or restart Xed.")) return;
                 if (owner == null || doc == null || before != revision || meta != initial ||
                     core.store != store || owner.core != core) return;
             }

@@ -40,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_PROPFIND(self):
         self.rfile.read(int(self.headers.get('Content-Length', 0)))
         path = urlsplit(self.path).path
-        if path in ('/', '/project', '/project/'):
+        if path == '/' or self.server.path.startswith(path.rstrip('/') + '/'):
             content = '<D:collection/>'
         elif self.allowed():
             content = ''
