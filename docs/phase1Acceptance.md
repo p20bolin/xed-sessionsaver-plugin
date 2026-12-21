@@ -15,6 +15,8 @@ The VeraCrypt observation concerns reconnecting a source. It does not establish 
 
 ## What ran
 
+For compatibility, the [independent WSL2 run on Xed 3.9.5 in PR #17](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/17#issuecomment-7872617343) passed all eight GUI suites and the forced-delay checks at `7d4a63d`. Its Git tree matches `755e075`. The measurements and row-by-row results below are from the Xed 3.4.3 run.
+
 - **Store** refers to the Meson suite, including catalog, mount, privacy, layout, routing and manager tests in [tests](../tests). The suite passed with fatal GLib warnings enabled.
 - **GUI** refers to [tests/gui.py](../tests/gui.py) on Xvfb with Metacity, a disposable profile on eCryptfs, local D-Bus, settings and XDG directories. The [eight standard commands](../README.md#build-and-test) passed all **81 scenarios** with diagnostic checks enabled. Counts were 19 default, 8 layouts, 14 resume, 11 lifecycle, 5 waiting, 9 manager, 8 revert and 7 privacy. Both optional benchmarks also completed.
 - **Extra** denotes targeted GUI exercises using the harness outside the regular suites. **Guest** denotes additional tests in an offline QEMU/KVM machine with disposable disks. The desktop tests ran Cinnamon 2D and the real Cinnamon session manager on Xvfb. The boot disk, user and login were private to the guest. No active host session was logged out or restarted.

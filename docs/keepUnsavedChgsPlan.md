@@ -997,8 +997,8 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 - [x] Establish the isolated Xed 3.4.3 GUI harness. Exercise ordinary startup, Ctrl+Q, Alt+F4, canceled close, failed persistence and forced termination.
 - [x] Maintainer review of the design and trial defaults in §§10.6–10.7. The [desktop results](phase1Acceptance.md#cinnamon-and-termination-evidence) supplement the original trial evidence.
 - [x] Exercise title-bar close, mixed close, disabling and re-enabling tracking, delayed clipboard callbacks, cancellation, disk failure and SIGTERM in isolated Xed profiles.
-- [x] Verify actual Cinnamon logout, canceled logout and restart under a disposable login. Record observed warnings and the last restored revision for each route. See the [desktop acceptance steps](recovery.md#desktop-shutdown).
-- [x] Verify orderly shutdown for all supported paths or document each remaining limitation for maintainer acceptance.
+- [x] Exercise Cinnamon logout, cancellation and restart in a disposable QEMU/KVM guest. The guest ran the Cinnamon session manager on Xvfb and rebooted. Record the [warnings and last restored revisions](phase1Acceptance.md#cinnamon-and-termination-evidence).
+- [x] Document the [shutdown results and limitations](phase1Acceptance.md#lifecycle-and-waiting-windows) for maintainer review. The desktop checks covered the virtual machine. Physical desktop shutdown remains untested.
 
 **Historical evidence for R5–R7 and R17** — The following records the earlier isolated runs. See the [Phase 1 acceptance record](phase1Acceptance.md) for follow-up results, including the actual Cinnamon logout and guest reboot. Xed source references use 3.4.3 commit `1e5c857`.
 
