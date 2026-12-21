@@ -4,9 +4,16 @@ namespace SessionSaverPlugin {
         var entry = new Gtk.Entry ();
         entry.visibility = false;
         entry.input_purpose = Gtk.InputPurpose.PASSWORD;
-        entry.placeholder_text = hint;
         entry.activates_default = true;
-        box.add (entry);
+        var row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+        var label = new Gtk.Label (hint);
+        label.xalign = 0;
+        label.width_chars = 19;
+        label.mnemonic_widget = entry;
+        row.add (label);
+        row.pack_start (entry, true, true);
+        box.add (row);
+        entry.bind_property ("visible", row, "visible", BindingFlags.SYNC_CREATE);
         return entry;
     }
 
@@ -24,22 +31,48 @@ namespace SessionSaverPlugin {
             Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
             "Cancel", Gtk.ResponseType.CANCEL, unlocking ? "_Unlock" : creating ? "_Encrypt" : "_Apply", Gtk.ResponseType.OK);
         bool starting = false;
-        var start = dialog.add_button ("Start _New Encrypted Folder…", 101);
+        bool opening = false;
+        dialog.resizable = false;
         dialog.set_default_response (Gtk.ResponseType.OK);
         var box = dialog.get_content_area ();
         box.margin = 16;
-        box.spacing = 10;
+        box.spacing = 8;
         var info = new Gtk.Label (unlocking ?
             "Enter the recovery password. Cancel leaves recovery paused and normal saving available." :
             creating ? "Choose a separate empty private folder and a strong password. Losing the password can make recovery impossible. Your old folder remains a readable plaintext backup. Deleting it cannot guarantee secure erasure." :
             "Enter your current password to change it or enable automatic unlock. An unlocked desktop keyring lets applications in your session unlock recovery without this password. Turn off automatic unlock before changing the password.");
         info.wrap = true;
+        info.xalign = 0;
         info.max_width_chars = 56;
         box.add (info);
+        var location = new Gtk.Label (core.store.path);
+        location.ellipsize = Pango.EllipsizeMode.MIDDLE;
+        location.tooltip_text = core.store.path;
+        location.selectable = true;
+        location.max_width_chars = 56;
+        location.xalign = 0;
+        box.add (location);
+        var fields = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+        var heading = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+        var label = new Gtk.Label.with_mnemonic ("New encrypted _folder");
+        label.xalign = 0;
+        heading.pack_start (label, true, true);
+        var browse = new Gtk.Button.with_mnemonic ("_Browse…");
+        heading.add (browse);
+        fields.add (heading);
         var folder = new Gtk.Entry ();
-        box.add (folder);
+        label.mnemonic_widget = folder;
+        fields.add (folder);
+        box.add (fields);
         if (creating) folder.text = core.store.path + "-encrypted";
-        var current = password_field (box, "Current password");
+        browse.clicked.connect (() => {
+            var chooser = new Gtk.FileChooserNative (opening ? "Open Encrypted Recovery Folder" : "Select an Empty Private Folder",
+                dialog, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel");
+            chooser.local_only = true;
+            if (chooser.run () == Gtk.ResponseType.ACCEPT) folder.text = chooser.get_filename ();
+            chooser.destroy ();
+        });
+        var current = password_field (box, unlocking ? "Folder password" : "Current password");
         var next = password_field (box, "New password");
         var check = password_field (box, "Repeat new password");
         var keyring = new Gtk.CheckButton.with_mnemonic ("_Unlock automatically with the desktop keyring");
@@ -48,30 +81,45 @@ namespace SessionSaverPlugin {
         var status = new Gtk.Label (unlocking && remembered ? "Keyring unlock failed. Try your password." : "");
         status.max_width_chars = 56;
         status.wrap = true;
+        status.wrap_mode = Pango.WrapMode.WORD_CHAR;
         box.add (status);
-        dialog.show_all ();
-        folder.visible = creating;
-        start.visible = unlocking;
+        var choices = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+        var open = new Gtk.Button.with_mnemonic ("_Open Existing Encrypted Folder…");
+        var start = new Gtk.Button.with_mnemonic ("Start _New Encrypted Folder…");
+        open.clicked.connect (() => dialog.response (102));
+        start.clicked.connect (() => dialog.response (101));
+        choices.add (open);
+        choices.add (start);
+        box.add (choices);
+        box.show_all ();
+        location.visible = choices.visible = unlocking;
+        fields.visible = creating;
         current.visible = !creating;
         next.visible = check.visible = !unlocking && (creating || !remembered);
         keyring.visible = !creating && !unlocking;
+        dialog.show ();
         if (creating) next.grab_focus ();
         else current.grab_focus ();
         while (w.alive) {
             int response = dialog.run ();
-            if (response == 101 && unlocking) {
-                starting = true;
-                creating = true;
-                unlocking = false;
-                start.visible = current.visible = false;
+            if ((response == 101 || response == 102) && unlocking && !opening) {
+                opening = response == 102;
+                starting = creating = !opening;
+                unlocking = opening;
+                choices.visible = false;
                 current.text = "";
-                dialog.title = "Start New Encrypted Recovery";
-                ((Gtk.Button) dialog.get_widget_for_response (Gtk.ResponseType.OK)).label = "_Create";
-                info.label = "Choose a separate empty folder and a strong new password. This starts with no saved sessions and turns off automatic unlock. The locked folder and any old keyring entry will remain untouched. Keep the old location for later recovery.\n\nLocked folder\n" + core.store.path;
-                info.wrap_mode = Pango.WrapMode.WORD_CHAR;
+                current.visible = opening;
+                dialog.title = opening ? "Open Encrypted Recovery" : "Start New Encrypted Recovery";
+                ((Gtk.Button) dialog.get_widget_for_response (Gtk.ResponseType.OK)).label = opening ? "_Open" : "_Create";
+                info.label = (opening ?
+                    "Choose an existing encrypted folder and enter its password. Sessions stay separate." :
+                    "Choose a separate empty folder and a strong new password. This starts with no saved sessions.") +
+                    " Automatic unlock will turn off. The locked folder below and its keyring entry stay untouched.";
                 status.label = "";
-                folder.placeholder_text = "Absolute path to a new recovery folder";
-                folder.visible = next.visible = check.visible = true;
+                label.label = opening ? "Existing encrypted _folder" : "New encrypted _folder";
+                folder.placeholder_text = "Absolute path to recovery folder";
+                fields.visible = true;
+                next.visible = check.visible = starting;
                 folder.grab_focus ();
                 continue;
             }
@@ -84,8 +132,8 @@ namespace SessionSaverPlugin {
                 status.label = "Check the password fields. Change the keyring setting separately.";
                 continue;
             }
-            if (creating && !Path.is_absolute (folder.text.strip ())) {
-                status.label = "Enter an absolute path to an empty private folder.";
+            if ((creating || opening) && !Path.is_absolute (folder.text.strip ())) {
+                status.label = "Enter an absolute path to a recovery folder.";
                 continue;
             }
             if (!unlocking && !toggle && next.text.char_count () < 15 &&
@@ -102,10 +150,10 @@ namespace SessionSaverPlugin {
             dialog.sensitive = false;
             status.label = "Checking recovery data…";
             try {
-                if (unlocking) {
+                if (starting || opening) {
+                    yield core.choose_encrypted (destination, opening ? password : replacement, opening, launch);
+                } else if (unlocking) {
                     yield core.unlock (password, launch);
-                } else if (starting) {
-                    yield core.start_encrypted (destination, replacement);
                 } else if (creating) {
                     yield core.move (destination, app, replacement);
                 } else if (toggle) {
@@ -139,7 +187,7 @@ namespace SessionSaverPlugin {
         if ((unlocking || starting) && !core.locked) {
             foreach (var child in app.get_main_windows ()) {
                 var owner = child.get_data<SessionSaverWindow> ("sessionsaver-owner");
-                if (owner != null) owner.unlocked (launch && !starting);
+                if (owner != null) owner.unlocked (launch && !starting, starting || opening);
             }
         } else if (w.alive && creating && core.store.encrypted) {
             notice (w.window, "Encrypted recovery verified. The previous folder still contains plaintext. Verify recovery after restarting before retiring that backup.");

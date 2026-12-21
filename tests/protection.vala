@@ -113,6 +113,15 @@ internal void protection_tests (string path) throws Error {
         assert_not_reached ();
     } catch (IOError.INVALID_DATA e) { assert (e.message.contains ("key accepted")); }
     assert (!damaged_store.encrypted);
+    var other = new Store (path + "-unavailable", 2);
+    other.require_encryption = true;
+    must_reject (() => other.open_encrypted (root, "new password"));
+    must_reject (() => other.open_encrypted (partial, password));
+    must_reject (() => other.open_encrypted (path + "-absent", password));
+    assert (!FileUtils.test (path + "-absent", FileTest.EXISTS));
+    private_dir (path + "-empty");
+    must_reject (() => other.open_encrypted (path + "-empty", password));
+    assert (!regular (path + "-empty/key.header") && !regular (path + "-empty/catalog.json"));
     must_reject (() => damaged_store.read ());
     durable_bytes (root + "/catalog.previous.json", previous);
     durable_bytes (root + "/catalog.json", catalog);
@@ -145,6 +154,15 @@ internal void protection_tests (string path) throws Error {
     assert (moved.encrypted && moved.restore (id, out damaged).payloads[doc + "draft"] == "private latest");
     inspect_locked (root);
     inspect_locked (moved.path);
+    must_reject (() => other.open_encrypted (root, "new password")); // retired
+    must_reject (() => other.open_encrypted (moved.path, "wrong password"));
+    string alias = path + "-alias";
+    assert (Posix.symlink (moved.path, alias) == 0);
+    must_reject (() => other.open_encrypted (alias, "new password"));
+    var selected = other.open_encrypted (moved.path, "new password");
+    assert (selected.encrypted && selected.path == moved.path);
+    assert (selected.restore (id, out damaged).payloads[doc + "draft"] == "private latest");
+    assert (!FileUtils.test (other.path, FileTest.EXISTS));
     merge_export_tests (moved, path + "-exports");
     var key = new RecoveryKey ();
     var empty = key.seal ("draft", "");

@@ -273,8 +273,18 @@ namespace SessionSaverPlugin {
                 return false;
             });
         }
-        internal void unlocked (bool launch) {
+        internal void unlocked (bool launch, bool switched) {
             if (!alive) return;
+            // A disabled/re-enabled plugin may still have the previous
+            // store's stopped identity. Never reclaim it in another store.
+            if (switched && paused_state != null) {
+                paused_state = null;
+                wid = uuid ();
+                auto_id = uuid ();
+                opened = current_session_id = "";
+                custom_title = null;
+                generation = 0;
+            }
             show_summary ("");
             if (!launch) startup = false;
             initialize ();

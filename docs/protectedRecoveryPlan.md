@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2A in review.** The maintainer approved proceeding after [Phase 1 acceptance](phase1Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) is opt-in. Protected mount and remote tracking remain disabled.
+**Status — [Phase 2A merged](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/21).** The maintainer approved proceeding after [Phase 1 acceptance](phase1Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) is opt-in. Protected mount and remote tracking remain disabled.
 
 ## 1. Scope and goals
 
@@ -107,6 +107,8 @@ A missing remote connection or locked volume remains an unavailable source. Do n
 Format 1 keeps the existing version 2 catalog inside the encrypted envelope. The fixed header profile records Argon2id 1.3, three passes and 64 MiB, followed by a random salt and a wrapped random master key. Unknown profiles are rejected before derivation. Each record has a fresh secretstream header and one authenticated final message. Additional data binds the wrapper to the profile and salt, and each record to its catalog slot or object UUID. Only ciphertext goes to atomic replacement files. Window UUIDs remain visible for process leases. See the [password hashing](https://doc.libsodium.org/password_hashing/default_phf) and [secretstream](https://doc.libsodium.org/secret-key_cryptography/secretstream) interfaces.
 
 A separate encrypted directory preference prevents a missing header or volume from silently starting a plaintext store. The verified handoff records the pending destination before marking the source moved. Startup checks the source marker under the writer lock. Password-only unlock is the default. Automatic unlock stores a per-header wrapping key with libsecret. [Keyring removal](https://gnome.pages.gitlab.gnome.org/libsecret/func.password_clear_sync.html) operates on unlocked entries. The editor reports unsuccessful removal.
+
+**Opening an existing encrypted folder** is available only while locked so no live window leases need to change stores. Authenticate the selected header and read a valid catalog before switching preferences. Reject incomplete and retired copies. Disable automatic unlock on success. Keep the stores separate and leave the previous folder untouched. The isolated tests cover switching back, an external rename, cancel, a wrong password and an explicit file launch.
 
 The storage tests cover truncation, mismatched slots, damaged keys, fallback, named history, interrupted copies, password changes, stale writers and encrypted moves. The isolated Xed tests cover setup, short-password warnings, canceled unlock, a missing header, starting a separate encrypted store, interrupted preference publication, recovered edits verified through Save As, a separate disposable keyring, password fallback, and merge export consent and cleanup. The [guide](recovery.md#encrypted-recovery) records backup, desktop lock and rollback limitations.
 

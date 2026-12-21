@@ -1785,6 +1785,20 @@ def encrypted_editor():
     wait_for_focused_xed(1, lambda title: title.startswith('*'), 'restored encrypted draft')
 
 
+def check_protection_dialog(title):
+    wait_for_dialog(title, 2)
+    wid = next(w for w, _, name in xed_clients() if name == title)
+    client = screen.create_resource_object('window', wid)
+    frame = client.get_full_property(screen.intern_atom('_NET_FRAME_EXTENTS'), X.AnyPropertyType)
+    left, right, top, bottom = frame.value
+    geometry = client.get_geometry()
+    origin = screen.screen().root.translate_coords(client, 0, 0)
+    assert 0 <= origin.x - left and origin.x + geometry.width + right <= screen.screen().width_in_pixels
+    assert 0 <= origin.y - top and origin.y + geometry.height + bottom <= screen.screen().height_in_pixels
+    print(title, geometry.width + left + right, geometry.height + top + bottom, flush=True)
+    shot(title.lower().replace(' ', '-'))
+
+
 def encryption():
     fresh_store('before-encryption')
     # Keep folder launches inside the lab and avoid opening a real file manager.
@@ -1803,7 +1817,7 @@ def encryption():
     assert payload(latest()['documents'][0]) == 'private'
     recovery_preferences()
     keys('Alt_L+k')
-    wait_for_dialog('Encrypt Recovery', 2)
+    check_protection_dialog('Encrypt Recovery')
     keys(*'first', 'Tab', *'first', 'Return')
     wait_for_dialog('', 3)
     keys('Return')  # default goes back to password selection
@@ -1910,18 +1924,18 @@ def encryption():
     # nor a successful switch may mark or write to the locked folder.
     header.rename(sealed / 'held-header')
 
-    def locked_contents():
-        return {p.relative_to(sealed): (p.read_bytes(), p.stat().st_mtime_ns)
-                for p in sealed.rglob('*') if p.is_file()}
+    def snapshot(path):
+        return {p.relative_to(path): (p.read_bytes(), p.stat().st_mtime_ns)
+                for p in path.rglob('*') if p.is_file()}
 
-    untouched = locked_contents()
+    untouched = snapshot(sealed)
     new = Path('replacement').resolve()
     app = encrypted_start()
     keys('Alt_L+n')
-    wait_for_dialog('Start New Encrypted Recovery', 2)
+    check_protection_dialog('Start New Encrypted Recovery')
     keys('Escape')
     wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'still locked')
-    assert locked_contents() == untouched
+    assert snapshot(sealed) == untouched
     keys('Control_L+Alt_L+p')
     wait_for_dialog('Unlock Recovery', 2)
     keys('Alt_L+n')
@@ -1936,8 +1950,67 @@ def encryption():
     keys(*'replacementphrase', 'Return')
     encrypted_editor()
     quit_app(app)
-    assert locked_contents() == untouched
+    assert snapshot(sealed) == untouched
     assert all(b'newnote' not in f.read_bytes() for f in new.rglob('*') if f.is_file())
+    # Recover the earlier folder without merging the replacement's work.
+    (sealed / 'held-header').rename(header)
+    (new / 'key.header').rename(new / 'held-header')
+    settings('true', 'keyring', SCHEMA)
+
+    def selected():
+        return subprocess.check_output(
+            ['gsettings', 'get', SCHEMA, 'encrypted-directory'], text=True).strip()
+
+    def auto_unlock():
+        return subprocess.check_output(['gsettings', 'get', SCHEMA, 'keyring'], text=True).strip()
+
+    before = snapshot(new)
+    app = encrypted_start()
+    keys('Alt_L+o')
+    check_protection_dialog('Open Encrypted Recovery')
+    keys('Alt_L+b')
+    wait_for(lambda: len(windows()) == 3, 'encrypted folder chooser')
+    keys('Escape')
+    wait_for_dialog('Open Encrypted Recovery', 2)
+    keys('Alt_L+f')
+    enter_path(sealed)
+    keys('Tab', *'wrong', 'Return')
+    time.sleep(.6)
+    wait_for_dialog('Open Encrypted Recovery', 2)
+    assert selected() == repr(str(new)) and auto_unlock() == 'true'
+    keys('Escape')
+    quit_app(app)
+    assert selected() == repr(str(new)) and snapshot(new) == before
+    app = encrypted_start()
+    keys('Alt_L+o')
+    wait_for_dialog('Open Encrypted Recovery', 2)
+    enter_path(sealed)
+    keys('Tab', *'second', 'Return')
+    wait_for_focused_xed(1, lambda title: 'Conflict' in title, 'original store conflict')
+    assert selected() == repr(str(sealed)) and auto_unlock() == 'false'
+    quit_app(app)
+    assert snapshot(new) == before and not (sealed / 'moved').exists()
+
+    # A path changed outside the plugin. A file launch must still open only
+    # its requested file, even when switching from Recovery Preferences.
+    relocated = sealed.rename(Path('relocated').resolve())
+    explicit = Path('selected.txt').resolve()
+    explicit.write_text('explicit')
+    app = start(str(explicit))
+    keys('Control_L+Alt_L+p')
+    wait_for_dialog('Unlock Recovery', 2)
+    keys('Alt_L+o')
+    wait_for_dialog('Open Encrypted Recovery', 2)
+    enter_path(relocated)
+    keys('Tab', *'second', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith(explicit.name), 'preserved explicit launch')
+    assert selected() == repr(str(relocated)) and not sealed.exists()
+    quit_app(app)
+    app = encrypted_start()
+    keys(*'second', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith(explicit.name), 'restart with relocated store')
+    quit_app(app)
+    assert snapshot(new) == before and not sealed.exists()
     print('encryption passed', flush=True)
 
 
