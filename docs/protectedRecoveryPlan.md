@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. This group adds [remote folders](recovery.md#remote-folders) opened by URI. Separate PRs will cover removable media including USB, then locally mounted network shares.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. [Remote folders opened by URI](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/28) have merged. This group adds [USB and removable drives](recovery.md#removable-drives). Locally mounted network shares follow in a separate PR.
 
 ## 1. Scope and goals
 
@@ -121,7 +121,7 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 - [x] Implement separate remote folder preferences including WebDAV.
 - [x] Cache clean remote documents and modified drafts.
 - [x] Implement remote offline editing and reconnection.
-- [ ] Add opt-in encrypted recovery for USB and removable media in a separate PR. Test removal, device and path reuse, changed files, revocation and reattachment on disposable media.
+- [x] Add opt-in encrypted recovery for USB and removable media in a separate PR. Test removal, device and path reuse, changed files, revocation and reattachment on disposable media.
 - [ ] Add opt-in encrypted recovery for locally mounted network shares in a separate PR. Check the server, share or export and mount root. Test stale mounts, offline startup, missing credentials, mount substitution and reconnection.
 - [ ] Verify conflict and merge workflows across protected disks, vaults and remote sources.
 - [x] Validate URI-based recovery using controlled remote storage.
@@ -141,6 +141,12 @@ The Linux FUSE mount ID is temporary. Use it to recheck the selected mount and t
 Storage tests cover owner and adapter selection, stale consent, invalid or symlinked markers and revocation. The `--vaults` Xed fixture covers cancellation, offline edits, missing and mismatched identifiers, conflict decisions, explicit saving and checks for plaintext in the encrypted store.
 
 In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through Cryptomator 1.20.0’s CryptoFS and FUSE NIO Adapter libraries (`fuse.fuse-nio-adapter`). The regular plugin registered the vault, cached a clean document, resumed it after unmount and retained an offline edit across restart. After remount, reattachment left the file unchanged until an explicit save. This exercised the filesystem through the libraries. Desktop unlock, reboot and other adapters still need separate acceptance checks.
+
+#### Removable drives
+
+Require an unlocked encrypted store and a separate selection for each mounted volume. Detect USB ancestry and kernel removable flags on the backing disk, including through recognized single-disk mapper chains. An unknown backing chain cannot qualify. Accept desktop mounts without a boot entry. Bind the mount path, filesystem UUID or volume ID, mounted subtree, filesystem type and a digest of the available hardware ID. Identical clones remain indistinguishable. A fresh registration gets a fresh permission ID. Keep the other mount selections intact when applying or clearing a drive.
+
+The storage tests exercise plaintext refusal, stale selection, independent permission groups, case-insensitive exclusions, changed serials with the same filesystem ID, path and subtree reuse, revocation, re-registration and catalog fallback. The `--removable` GUI scenario checks clean caching, offline edits, substitution, conflict detection, reattachment, explicit saving, backups and withdrawal of permission. A separate offline virtual machine exercised the regular plugin with two disposable USB mass-storage devices, using ext4 and exFAT in separate runs. Xed retained the draft with the first disk unmounted and with the second disk mounted at the same location. Reattachment left the original unchanged until an explicit Save.
 
 #### Remote folders
 

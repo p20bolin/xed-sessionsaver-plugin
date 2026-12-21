@@ -70,7 +70,8 @@ namespace SessionSaverPlugin {
         string name = str (record, "source_relative_path");
         if (rules.length == 0 || !Path.is_absolute (root) || name == "") return false;
         string path = Filename.canonicalize (name, root);
-        return below (path, root) && explicitly_excluded (File.new_for_path (path).get_uri (), rules);
+        return below (path, root) && (explicitly_excluded (File.new_for_path (path).get_uri (), rules) ||
+            (str (record, "protected_id").has_prefix (Removable.PREFIX) && Removable.excluded (path, rules)));
     }
 
     // Only this transient object knows about omitted tabs. The dialog and
@@ -103,7 +104,8 @@ namespace SessionSaverPlugin {
                 return;
             }
             location = safe_location (str (info, "source_uri"));
-            if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters)) return;
+            if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters) ||
+                mounts.excluded_drive_path (location, filters)) return;
             kind = Coverage.REFERENCE;
             if (large) return;
             // Only the exact account-bearing URI can match a remote grant.

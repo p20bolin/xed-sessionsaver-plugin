@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
-    internal async void mount_dialog (SessionSaverWindow w, bool remote = false) {
+    internal async void mount_dialog (SessionSaverWindow w, bool remote = false, bool removable = false) {
         var core = w.core;
         var store = core.store;
         if (core.blocked || core.prompting || core.moving || !store.encrypted) return;
@@ -35,12 +35,13 @@ namespace SessionSaverPlugin {
                         }
                     }
                 } else {
-                    current = table.registered;
-                    choices = table.candidates ();
+                    current = table.registrations (removable);
+                    choices = table.candidates (removable);
                 }
             });
             if (!w.alive || store != core.store || core.moving) return;
-            var dialog = new Gtk.Dialog.with_buttons (remote ? "Remote Folders" : "Protected Mounts", w.window,
+            var dialog = new Gtk.Dialog.with_buttons (remote ? "Remote Folders" :
+                removable ? "Removable Drives" : "Protected Mounts", w.window,
                 Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
                 "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
             var box = dialog.get_content_area ();
@@ -48,6 +49,7 @@ namespace SessionSaverPlugin {
             box.spacing = 12;
             var info = new Gtk.Label (remote ?
                 "Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain." :
+                removable ? "Select trusted USB and removable drives. Clean files and edits are cached in encrypted recovery. Exclusions and size limits apply. Reconnect the same drive at the same location. Save pending edits before clearing a drive. Earlier copies may remain." :
                 "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
@@ -80,7 +82,9 @@ namespace SessionSaverPlugin {
                 var button = new Gtk.CheckButton ();
                 string id = str (enabled ? current : choices, point);
                 bool vault = id.has_prefix (VaultMount.OFFER) || id.has_prefix (VaultMount.PREFIX);
-                var label = new Gtk.Label ((vault ? "Vault · " : "") + point +
+                string description = point;
+                if (removable) description += " · " + Removable.describe (id);
+                var label = new Gtk.Label ((vault ? "Vault · " : "") + description +
                     (missing ? " (unavailable or changed)" : ""));
                 label.xalign = 0;
                 label.wrap = true;
@@ -88,7 +92,7 @@ namespace SessionSaverPlugin {
                 label.max_width_chars = 52;
                 button.add (label);
                 button.active = enabled;
-                button.tooltip_text = remote ? point : vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
+                button.tooltip_text = removable ? description : remote ? point : vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
                 list.add (button);
                 toggles[point] = button;
                 if (remote && enabled && !Remote.recursive (id)) {
@@ -101,6 +105,7 @@ namespace SessionSaverPlugin {
             }
             if (roots.is_empty) list.add (new Gtk.Label (remote ?
                 "Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password." :
+                removable ? "Connect a USB or removable drive with a filesystem ID." :
                 "No eligible disks or unlocked vaults detected."));
             dialog.show_all ();
             int response = dialog.run ();
@@ -128,7 +133,7 @@ namespace SessionSaverPlugin {
             Catalog updated = null;
             yield core.run (() => {
                 updated = remote ? store.configure_remotes (current, selected) :
-                    store.configure_mounts (current, selected, null, !vaults.is_empty);
+                    store.configure_mounts (current, selected, null, !vaults.is_empty, removable);
             });
             if (store == core.store) {
                 core.publish (updated);

@@ -50,8 +50,9 @@ namespace SessionSaverPlugin {
                 return;
             }
             var file = doc.get_location ();
-            if (file != null && !file.is_native () &&
-                (tab.probing || str (tab.meta, "protected_id").has_prefix ("remote:")))
+            var binding = str (tab.meta, "protected_id");
+            if (binding.has_prefix (Removable.PREFIX) ||
+                (file != null && !file.is_native () && (tab.probing || binding.has_prefix ("remote:"))))
                 selected.add (tab);
             else others.add (tab);
         }
@@ -253,9 +254,14 @@ namespace SessionSaverPlugin {
         remote.sensitive = volumes.sensitive;
         remote.tooltip_text = "Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB files.";
         remote.clicked.connect (() => dialog.response (103));
+        var drives = new Gtk.Button.with_mnemonic ("Removable _Drives…");
+        drives.sensitive = volumes.sensitive;
+        drives.tooltip_text = "Encrypt and unlock recovery to select USB and removable drives.";
+        drives.clicked.connect (() => dialog.response (104));
         var locations = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
         locations.pack_start (volumes, true, true);
         locations.pack_start (remote, true, true);
+        locations.pack_start (drives, true, true);
         grid.attach (locations, 1, row++);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
@@ -297,7 +303,7 @@ namespace SessionSaverPlugin {
         }
         dialog.destroy ();
         if (response == 101) protection_dialog.begin (w, false);
-        if (response == 102 || response == 103) mount_dialog.begin (w, response == 103);
+        if (response >= 102 && response <= 104) mount_dialog.begin (w, response == 103, response == 104);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {

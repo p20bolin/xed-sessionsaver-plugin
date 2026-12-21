@@ -160,23 +160,30 @@ namespace SessionSaverPlugin {
             });
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
-                                         Mounts? table = null, bool allow_markers = false) throws Error {
+                                         Mounts? table = null, bool allow_markers = false,
+                                         bool removable = false) throws Error {
             if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
             return change ((c) => {
-                if (c.fallback || !registrations.equal (expected))
+                var current = mounts ();
+                if (c.fallback || !current.registrations (removable).equal (expected))
                     throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
-                var sources = table ?? mounts ();
-                var live = sources.candidates ();
-                var approved = duplicate (selected);
+                var sources = table ?? current;
+                var live = sources.candidates (removable);
+                // Editing one group must preserve the other, including
+                // changes committed by another Xed process in the meantime.
+                var approved = current.registrations (!removable);
                 foreach (var root in selected.get_members ()) {
                     var id = str (selected, root);
-                    if (id == "" || (id != str (expected, root) && id != str (live, root)))
+                    if (id == "" || approved.has_member (root) ||
+                        (id != str (expected, root) && id != str (live, root)))
                         throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
-                    if (id.has_prefix (VaultMount.OFFER)) {
+                    if (removable && !expected.has_member (root)) {
+                        approved.set_string_member (root, Removable.PREFIX + uuid () + ":" + id);
+                    } else if (!removable && id.has_prefix (VaultMount.OFFER)) {
                         if (!allow_markers || expected.has_member (root))
                             throw new IOError.PERMISSION_DENIED ("Confirm vault registration first.");
                         approved.set_string_member (root, sources.enroll_vault (root, id));
-                    }
+                    } else approved.set_string_member (root, id);
                 }
                 c.root.set_object_member ("protected_mounts", approved);
             });

@@ -497,6 +497,10 @@ namespace SessionSaverPlugin {
                     // mount safe to write to via Xed's native save action.
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
+                    if (str (source, "protected_id").has_prefix (Removable.PREFIX)) {
+                        notice (owner.window, "Removable drive recovery is inactive for this tab. Use Save As to keep a separate copy.");
+                        return;
+                    }
                     if (protected_source && !uri.has_prefix ("file:///")) {
                         var root = owner.core.catalog.root;
                         bool cleared = !root.has_member ("remote_folders") ||
@@ -565,7 +569,10 @@ namespace SessionSaverPlugin {
                         // time, undo save point and Xed’s backup policy.
                         int fd = -1;
                         try {
-                            yield owner.core.run (() => { fd = disk.pin_for_save (d, filters, store.mounts ()); });
+                            yield owner.core.run (() => {
+                                if (str (d, "protected_id").has_prefix (Removable.PREFIX)) store.read ();
+                                fd = disk.pin_for_save (d, filters, store.mounts ());
+                            });
                             if (owner == null || doc == null || initial != meta || before != revision ||
                                 detached || doc.get_location () == null ||
                                 doc.get_location ().get_uri () != str (d, "source_uri")) return;
@@ -725,7 +732,8 @@ namespace SessionSaverPlugin {
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
-                if (seen.mount.remote) store.read (); // Recheck consent after a confirmation dialog.
+                // Recheck consent after a confirmation dialog.
+                if (seen.mount.remote || seen.mount.protected_id.has_prefix (Removable.PREFIX)) store.read ();
                 seen.write_original (d, filters, bytes, create, store.mounts (), backup, consent?.guard);
                 if (seen.mount.remote) {
                     verified = new Disk (d, filters, store.mounts (), store.limit);
