@@ -4,6 +4,15 @@ Tested **2026-12-20** on the fork’s [main at 755e075](https://github.com/p20bo
 
 The maintainer reported daily-use testing of 1C and 1D, including overlapping edits in multiple windows interrupted by Ctrl+C and pkill. A few observations still need reproduction or a decision. This report distinguishes those observations from the controlled tests.
 
+## Maintainer filesystem observations
+
+These field observations supplement S2 and S5–S7. The exact build and launch sequence were not recorded.
+
+- **Moved local file.** The maintainer moved a source within the home directory and tried both ways of reconnecting it. **Locate Original** let them select the file at its new location. In a separate trial, they left the draft detached, recovered the session and later moved the file back. The draft retained its missing-source status across recovery and could be reattached at the original path.
+- **VeraCrypt volume.** The maintainer recalls adding a file from a mounted volume to a session, editing it and seeing **Excluded from recovery**. After unmounting, the file appeared as **Source missing**. After remounting, the maintainer recalls a prompt to reattach the modified buffer to its base, while an unmodified file reconnected automatically. The exact wording and what triggered the prompt remain unverified.
+
+The VeraCrypt observation concerns reconnecting a source. It does not establish that excluded edits survived a restart. In Phase 1, a named layout can retain a reference to an uncovered file. Explicitly exclude sensitive locations before saving a layout to omit paths and filenames as well.
+
 ## What ran
 
 - **Store** refers to the Meson suite, including catalog, mount, privacy, layout, routing and manager tests in [tests](../tests). The suite passed with fatal GLib warnings enabled.
@@ -135,4 +144,4 @@ The initial headless login was unable to authorize a restart. Another attempt re
 
 Sections 10.6 and 10.7 describe decisions and defaults. They add no separate executable rows. The 24-hour interval and configurable 10 MiB limit passed their boundary checks. Keep both for now unless the maintainer’s daily-use observations call for a change. Keep the Cinnamon warning as allowed by Q3. The tests demonstrate recovery of completed revisions, with a measured loss window under contention.
 
-These results support proceeding to the protected-recovery review. They do not certify an actual USB hot-unplug, a live SSHFS server, a specific vault provider, physical power loss or every desktop configuration. The plugin remained in Phase 1 throughout. No protected data was used.
+These results support proceeding to the protected-recovery review. They do not certify an actual USB hot-unplug, a live SSHFS server, a specific vault provider, physical power loss or every desktop configuration. The controlled tests used only synthetic data and Phase 1 functionality.
