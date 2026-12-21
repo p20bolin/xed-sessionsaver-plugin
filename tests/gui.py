@@ -2170,7 +2170,8 @@ def close_cleanup_result():
     keys('Return')
     wait_for_dialog('Recovery Preferences', 2)
     keys('Escape')
-    wait_for(lambda: len(windows()) == 1, 'close preferences')
+    wait_for_focused_xed(1, lambda title: title and title != 'Recovery Preferences',
+                         'editor focus after closing preferences')
 
 
 def assert_scrubbed(*samples):
@@ -2408,7 +2409,7 @@ def privacy_live():
     keys('Alt_L+a')
     wait_for_dialog('', 3)
     keys('Alt_L+t')
-    wait_for(lambda: len(windows()) == 1, 'keep earlier checkpoint')
+    wait_for_focused_xed(1, lambda title: hidden.name in title, 'edited file focused after Keep')
     keys('End', 'j', 'Control_L+Alt_L+Page_Down', 'End', 'o')
     wait_for(lambda: any(d['modified'] and d['source_uri'] == public.absolute().as_uri()
                          for d in latest()['documents']), 'checkpoint after Keep Them')
@@ -2504,7 +2505,9 @@ def privacy_aside():
     keys('Alt_L+a')
     wait_for_dialog('', 3)
     keys('Alt_L+t')
-    wait_for(lambda: len(windows()) == 1, 'keep records')
+    # Keep closes both dialogs before the window manager returns focus.
+    # Sending Ctrl+Q during that gap can leave the clean window open.
+    wait_for_focused_xed(1, lambda title: title.startswith('Unsaved'), 'editor focus after Keep')
     quit_app(app)
     assert payload(catalog()['sessions'][first['session_id']]['documents'][0]) == 'aside-markerx'
     app = start()
