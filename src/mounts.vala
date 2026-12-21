@@ -21,17 +21,59 @@ namespace SessionSaverPlugin {
     internal class VolumeInfo : Object {
         public string id;
         public string type_name;
+        // Unknown backing chains also disqualify a volume from ordinary
+        // recovery, but only positive hardware evidence permits enrollment.
         public bool removable;
+        public bool unverified;
+        public int leaves;
+        public string media_id = "";
+        public void mark_removable (string serial) {
+            removable = true;
+            media_id = Checksum.compute_for_string (ChecksumType.SHA256, serial);
+        }
         // Canonical sysfs paths identify live mappings only within this
         // inspection. Never persist them or compare user-assigned labels.
         public Gee.Set<string> crypt_devices = new Gee.HashSet<string> ();
         public bool crypt { get { return !crypt_devices.is_empty; } }
         public bool plain_leg;
         public bool unknown_mapper;
-        public VolumeInfo (string id = "", string type_name = "", bool removable = false) {
+        public VolumeInfo (string id = "", string type_name = "") {
             this.id = id;
             this.type_name = type_name;
-            this.removable = removable;
+        }
+    }
+
+    // A permission is specific to the selected mount point (catalog key),
+    // filesystem, backing device when identifiable, and registration lifetime.
+    internal class Removable : Object {
+        public const string PREFIX = "removable:";
+        public static string describe (string id) {
+            int offset = id.has_prefix (PREFIX) ? PREFIX.length + 37 : 0;
+            if (id.length <= offset) return "";
+            int end = id.index_of_char (':', offset);
+            if (end <= offset) return "";
+            return id.substring (offset, end - offset);
+        }
+        // A FAT or NTFS device may accept multiple spellings for a path.
+        // Be conservative for exclusions only, never for permission checks.
+        public static bool excluded (string path, string[] rules) {
+            if (!path.validate ()) return true;
+            string folded = path.casefold ().normalize ();
+            foreach (var rule in rules) {
+                if (!Path.is_absolute (rule)) continue;
+                var dir = Filename.canonicalize (rule);
+                if (below (folded, dir.casefold ().normalize ())) return true;
+                string? actual = resolved_path (dir);
+                if (actual != null && actual.validate () &&
+                    below (folded, actual.casefold ().normalize ())) return true;
+            }
+            return false;
+        }
+        public static bool matches (string grant, string identity) {
+            return identity != "" && grant.has_prefix (PREFIX) &&
+                grant.length == PREFIX.length + 37 + identity.length &&
+                Uuid.string_is_valid (grant.substring (PREFIX.length, 36)) &&
+                grant.has_suffix (":" + identity);
         }
     }
 
@@ -148,18 +190,21 @@ namespace SessionSaverPlugin {
         }
         // Partitions inherit their disk's bus and removable flag. For a
         // mapper node the disk itself is virtual, so also follow its slaves.
-        private static string? fixed_disk (GUdev.Device dev) {
+        private static string disk_path (GUdev.Device dev, VolumeInfo volume) {
             var disk = dev.get_parent_with_subsystem ("block", "disk") ?? dev;
             if (dev.get_property ("ID_BUS") == "usb" || disk.get_property ("ID_BUS") == "usb" ||
                 disk.get_parent_with_subsystem ("usb", null) != null ||
-                disk.get_sysfs_attr ("removable") == "1") return null;
+                disk.get_sysfs_attr ("removable") == "1") {
+                volume.mark_removable (disk.get_property ("ID_WWN") ??
+                    disk.get_property ("ID_SERIAL_SHORT") ?? disk.get_sysfs_attr ("device/cid") ?? "");
+            }
             return disk.get_sysfs_path ();
         }
-        internal virtual string? backing_disk (string path) {
+        internal virtual string? backing_disk (string path, VolumeInfo volume) {
             var dev = devices.query_by_sysfs_path (path);
-            return dev == null ? null : fixed_disk (dev);
+            return dev == null ? null : disk_path (dev, volume);
         }
-        internal bool fixed_backing (string? disk, Gee.Set<string> seen, VolumeInfo volume,
+        internal bool scan_backing (string? disk, Gee.Set<string> seen, VolumeInfo volume,
                                      bool encrypted = false) {
             if (disk == null) return false;
             // Two legs can reach the same physical disk through both an
@@ -186,9 +231,12 @@ namespace SessionSaverPlugin {
                 while ((name = dir.read_name ()) != null) {
                     leaf = false;
                     var path = Posix.realpath (slaves + "/" + name);
-                    if (path == null || !fixed_backing (backing_disk (path), seen, volume, encrypted)) return false;
+                    if (path == null || !scan_backing (backing_disk (path, volume), seen, volume, encrypted)) return false;
                 }
-                if (leaf && !encrypted) volume.plain_leg = true;
+                if (leaf) {
+                    volume.leaves++;
+                    if (!encrypted) volume.plain_leg = true;
+                }
             } catch (FileError e) {
                 // An unreadable backing chain cannot establish local storage.
                 return false;
@@ -207,7 +255,8 @@ namespace SessionSaverPlugin {
             if (dev == null) return null;
             var result = new VolumeInfo (dev.get_property ("ID_FS_UUID") ?? "",
                 dev.get_property ("ID_FS_TYPE") ?? "");
-            result.removable = !fixed_backing (fixed_disk (dev), new Gee.HashSet<string> (), result);
+            result.unverified = !scan_backing (disk_path (dev, result), new Gee.HashSet<string> (), result);
+            if (result.unverified) result.removable = true;
             volumes[key] = result;
             return result;
         }
@@ -290,9 +339,58 @@ namespace SessionSaverPlugin {
             return VaultMount.identity (entry, true);
         }
 
+        // Desktop automounts usually have no fstab entry. Match the live
+        // block device, never the volume label or a /media path convention.
+        private string removable_identity (Mount.Entry entry) {
+            string point = entry.target ();
+            string fs = entry.fs_type () ?? "";
+            string subtree = entry.fs_root () ?? "";
+            if (point == null || !point.validate () || !point.has_prefix ("/") || system_mount (point) ||
+                point == "/tmp" || live.find (point) != entry || entry.network () ||
+                !local_type (fs) || fs == "overlay" || fs == "ecryptfs" || fs == "zfs" ||
+                subtree == "" || !subtree.validate ()) return "";
+            var device = device_info (entry);
+            if (device == null || !device.removable || device.media_id == "" || device.unverified ||
+                device.unknown_mapper || device.leaves != 1 || device.id == "" || !device.id.validate () ||
+                (fs == "fuseblk" && device.type_name != "ntfs")) return "";
+            unowned var config = nearest (boot, point);
+            if (config != null && config.target () == point) {
+                string expected = expected_uuid (config);
+                if (config.network () || "_netdev" in (config.options () ?? "").split (",") ||
+                    (expected != "" && expected.ascii_casecmp (device.id) != 0)) return "";
+            }
+            return device.id.ascii_down () + ":" + fs + ":" + device.media_id + ":" + subtree;
+        }
+
+        public Json.Object registrations (bool removable) {
+            var group = new Json.Object ();
+            foreach (var point in registered.get_members ()) {
+                string id = str (registered, point);
+                if (id.has_prefix (Removable.PREFIX) == removable) group.set_string_member (point, id);
+            }
+            return group;
+        }
+
+        private Json.Object removable_candidates () {
+            var choices = new Json.Object ();
+            if (live == null) return choices;
+            var iter = new Mount.Iterator ();
+            unowned Mount.Entry row;
+            while (live.next (iter, out row) == 0) {
+                string identity = removable_identity (row);
+                if (identity == "") continue;
+                string point = row.target ();
+                string grant = str (registered, point);
+                if (grant == "") choices.set_string_member (point, identity);
+                else if (Removable.matches (grant, identity)) choices.set_string_member (point, grant);
+            }
+            return choices;
+        }
+
         // Offer unregistered vaults using only the live mount table. Read
         // a marker only for existing registrations or after consent.
-        public Json.Object candidates () {
+        public Json.Object candidates (bool removable = false) {
+            if (removable) return removable_candidates ();
             var choices = new Json.Object ();
             if (live == null) return choices;
             var iter = new Mount.Iterator ();
@@ -333,6 +431,29 @@ namespace SessionSaverPlugin {
             return root;
         }
 
+        public bool excluded_drive_path (string uri, string[] rules) {
+            if (rules.length == 0 || !uri.has_prefix ("file:///") || registered.get_size () == 0)
+                return false;
+            string? path = File.new_for_uri (uri).get_path ();
+            if (path == null) return true;
+            foreach (string test in new string[] {path, resolved_path (path) ?? path}) {
+                string point = registered_root (test);
+                if (point != "" && str (registered, point).has_prefix (Removable.PREFIX) &&
+                    Removable.excluded (test, rules)) return true;
+            }
+            return false;
+        }
+
+        // realpath can preserve the caller's spelling on FAT and exFAT.
+        // Compare both live names, since a remount or external replacement
+        // can invalidate the device and inode saved with the draft.
+        private static bool same_existing_file (string path, string dest) {
+            Posix.Stat original, target;
+            if (Posix.stat (path, out original) != 0) return false;
+            if (Posix.stat (dest, out target) != 0) return false;
+            return original.st_dev == target.st_dev && original.st_ino == target.st_ino;
+        }
+
         // Save As may target a different file on the absent disk. Check both
         // its own fstab rule and the volume expected by the working document.
         public bool save_as_blocked (string uri, Json.Object d) {
@@ -351,8 +472,9 @@ namespace SessionSaverPlugin {
             if (!old.has_prefix ("file:///")) return false;
             string? path = File.new_for_uri (old).get_path ();
             if (path == null) return false;
-            if (path == dest || actual == resolved_path (path))
-                return flag (d, "detached") || inspect (old, {}, d).blocked;
+            if (path == dest || actual == resolved_path (path) || same_existing_file (path, dest))
+                return flag (d, "detached") || str (d, "protected_id").has_prefix (Removable.PREFIX) ||
+                    inspect (old, {}, d).blocked;
             string root = str (d, "source_mount");
             if (root == "" || !below (actual, root)) return false;
             // A separate nested volume can still be a valid explicit Save As
@@ -369,7 +491,8 @@ namespace SessionSaverPlugin {
                 return result;
             }
             if (!uri.has_prefix ("file:///")) return Remote.inspect (uri, excluded, record, remotes);
-            if (record != null && known_exclusion (record, excluded)) return result;
+            if ((record != null && known_exclusion (record, excluded)) ||
+                excluded_drive_path (uri, excluded)) return result;
             var path = File.new_for_uri (uri).get_path ();
             if (path == null) return result;
             foreach (var skip in excluded)
@@ -413,11 +536,28 @@ namespace SessionSaverPlugin {
                 }
                 if (saved != "" && root != old_root) return result;
             }
+            string grant = str (registered, root);
+            bool removable = saved.has_prefix (Removable.PREFIX) || grant.has_prefix (Removable.PREFIX);
+            // A noauto drive can be selected explicitly. Its permission
+            // never extends into the exposed directory of a missing mount.
             unowned var configured = nearest (boot, actual);
             if (configured != null && configured.target () != root &&
                 below (configured.target (), root)) {
-                if (!result.covered && saved == "" && bare_manual_file (configured, root, actual))
+                if (!removable && !result.covered && saved == "" && bare_manual_file (configured, root, actual))
                     result.blocked = false;
+                return result;
+            }
+            if (removable) {
+                if (preview || !Removable.matches (grant, removable_identity (entry)) ||
+                    (saved != "" && saved != grant)) return result;
+                result.protected_id = grant;
+                result.relative = actual == root ? "" : actual.substring (root.length + 1);
+                result.fs = entry.fs_type ();
+                result.id = device_info (entry).id;
+                if (record != null && !result.matches (record)) return result;
+                result.blocked = false;
+                result.available = true;
+                result.covered = true;
                 return result;
             }
             if (configured != null && configured.target () != root) configured = null;

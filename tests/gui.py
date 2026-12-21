@@ -45,7 +45,7 @@ def launch():
         raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
-    if sys.argv[1:2] in (['--mounts'], ['--vaults']):
+    if sys.argv[1:2] in (['--mounts'], ['--vaults'], ['--removable']):
         module = ROOT / 'build/libmount-lab.so'
         if not module.exists():
             raise SystemExit('Build the fixture module with meson compile -C build mount-lab')
@@ -1863,7 +1863,24 @@ def protected_vault():
     print('protected_vault passed', flush=True)
 
 
-def offline_cycle(path, table, root, live, device=None):
+def removable_drive():
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    point = Path('locked-volume').resolve()
+    point.mkdir()
+    path = point / 'private-file.txt'
+    path.write_text('originaltext\n')
+    mount = str(point).replace(' ', '\\040')
+    root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
+    live = root + f'2 1 8:2 / {mount} rw - ext4 /dev/usb rw\n'
+    (point / 'inner').mkdir()
+    Path('fstab').write_text(f'UUID=usb {mount} auto noauto 0 0\n'
+                            f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
+    offline_cycle(path, Path('mountinfo'), root, live, removable=True)
+    print('removable_drive passed', flush=True)
+
+
+def offline_cycle(path, table, root, live, device=None, removable=False):
+    vault = device is None and not removable
     marker = path.parent / '.xed-recovery-id'
     fresh_store('disk-store')
     table.write_text(live)
@@ -1877,10 +1894,10 @@ def offline_cycle(path, table, root, live, device=None):
     keys('Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'encrypted store ready')
     recovery_preferences()
-    keys('Alt_L+m')
-    check_protection_dialog('Protected Mounts')
+    keys('Alt_L+d' if removable else 'Alt_L+m')
+    check_protection_dialog('Removable Drives' if removable else 'Protected Mounts')
     keys('space', 'Alt_L+a')
-    if device is None:
+    if vault:
         wait_for_dialog('', 2)
         keys('Return')  # Cancel is the default. Do not touch the vault.
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'vault enrollment canceled')
@@ -1892,7 +1909,19 @@ def offline_cycle(path, table, root, live, device=None):
         wait_for_dialog('', 2)
         keys('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
-    if device is None:
+    if removable:
+        # Save As must not create a file underneath an absent nested mount.
+        dest = path.parent / 'inner' / 'copy.txt'
+        keys('Control_L+Shift_L+s')
+        wait_for(lambda: len(windows()) == 2, 'removable Save As')
+        keys('Control_L+l')
+        enter_path(dest)
+        keys('Return')
+        wait_for_dialog('', 3)
+        keys('Return', 'Escape')
+        wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'blocked nested Save As')
+        assert not dest.exists()
+    if vault:
         identity = marker.read_text()
         assert len(identity) == 36
     quit_app(app)
@@ -1913,16 +1942,17 @@ def offline_cycle(path, table, root, live, device=None):
     keys('Escape')
     quit_app(app)
     assert path.read_text() == 'unrelated\n'
-    if device is None:
+    if vault:
         marker.unlink()
-    table.write_text(live.replace('/dev/dm-0', '/dev/other'))
+    table.write_text(live.replace('/dev/usb' if removable else '/dev/dm-0', '/dev/other'))
     app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
     keys('Control_L+End', 'g')
     quit_app(app)
-    # The same path with an unidentified mapper or a different vault
-    # must keep the enrolled draft editable without touching that volume.
+    # Also reject a cloned filesystem UUID with a different device serial.
     table.write_text(live)
-    if device is None:
+    if removable:
+        table.write_text(live.replace('/dev/usb', '/dev/usb-clone'))
+    elif vault:
         assert not marker.exists()
         marker.write_text('ba1d4ac3-491c-4be3-bc29-e1f8f8a87e90')
     else:
@@ -1933,12 +1963,33 @@ def offline_cycle(path, table, root, live, device=None):
     keys('Escape')
     quit_app(app)
     assert path.read_text() == 'unrelated\n'
-    if device is None:
+    if removable:
+        table.write_text(live)
+    elif vault:
         assert marker.read_text() == 'ba1d4ac3-491c-4be3-bc29-e1f8f8a87e90'
         marker.write_text(identity)
     else:
         (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
     app = resume(lambda title: 'Conflict' in title)
+    if removable:
+        # Simulate an alternate spelling of the live file on a Linux fixture.
+        # Even accepting GTK's overwrite prompt cannot bypass the conflict.
+        alias = path.with_name('alias.txt')
+        os.link(path, alias)
+        keys('Control_L+Shift_L+s')
+        wait_for(lambda: len(windows()) == 2, 'conflicted Save As')
+        keys('Control_L+l')
+        enter_path(alias)
+        keys('Return')
+        wait_for_dialog('', 3)
+        before = set(client_ids())
+        keys('Return')
+        wait_for(lambda: set(client_ids()) - before, 'alias warning after overwrite prompt')
+        wait_for_dialog('', 3)
+        keys('Return', 'Escape')
+        wait_for_focused_xed(1, lambda title: 'Conflict' in title, 'alias save blocked')
+        assert alias.samefile(path) and path.read_text() == 'unrelated\n'
+        alias.unlink()
     keys('Control_L+s')
     wait_for_dialog('', 2)
     keys('Return')
@@ -1984,13 +2035,35 @@ def offline_cycle(path, table, root, live, device=None):
     path.write_text('changedoutsidex\n')
     table.write_text(live)
     app = resume(lambda title: title.startswith(path.name))
+    if removable:
+        assert not marker.exists()
+        recovery_preferences()
+        keys('Alt_L+d')
+        check_protection_dialog('Removable Drives')
+        keys('space', 'Alt_L+a')
+        wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'drive unselected')
+        keys('End', 'v', 'Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, lambda title: title.startswith('*'), 'revoked drive save blocked')
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, lambda title: title.startswith('*'), 'revoked drive close blocked')
+        assert path.read_text() == 'changedoutsidex\n'
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Alt_L+w')
+        wait_for_focused_xed(1, lambda title: path.name not in title, 'discard revoked tab')
     quit_app(app)
     for file in sealed.rglob('*'):
         if file.is_file():
             raw = file.read_bytes()
             assert all(token not in raw for token in
-                       (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'protected_mounts'))
-            if device is None:
+                       (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'removable:', b'protected_mounts'))
+            if vault:
                 assert identity.encode() not in raw and b'fuse-nio-adapter' not in raw
 
 
@@ -4416,6 +4489,9 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--vaults']:
             scenarios = ['protected_vault']
+            requested = requested[1:]
+        elif requested[:1] == ['--removable']:
+            scenarios = ['removable_drive']
             requested = requested[1:]
         elif requested[:1] == ['--mounts']:
             scenarios = ['protected_disk']
