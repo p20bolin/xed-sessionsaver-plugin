@@ -1,6 +1,6 @@
 # Keep Unsaved Changes — Session Management and Recovery for Xed
 
-**Status — Maintainer review complete, 2026-12-17.** The [trial baseline, f9bbd7b](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1) is installed and has had an initial multi-window trial. The design below describes the intended changes. The [guide and test report](recovery.md) cover the current development build. Use disposable files until the data-loss and shared-window cases in §9 pass review and testing.
+**Status — Phase 1 acceptance review, 2026-12-20.** The [acceptance record](phase1Acceptance.md) maps all 54 rows in §§10.1–10.5 to automated and supplemental checks on Xed 3.4.3. The maintainer has exercised the local recovery build in daily use. Review the scratchpad observation, remaining limitations and trial defaults before the [protected recovery work](protectedRecoveryPlan.md).
 
 **Target** — Linux Mint Cinnamon and Xed 3.4.3. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
 
@@ -995,14 +995,14 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 
 - [x] Preserve the trial implementation, tests, installer and original plan on `local/keep-unsaved-changes` in [fork PR #1](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/1). Source revisions are in the [baseline report](recovery.md).
 - [x] Establish the isolated Xed 3.4.3 GUI harness. Exercise ordinary startup, Ctrl+Q, Alt+F4, canceled close, failed persistence and forced termination.
-- [x] Maintainer review of the design and trial defaults in §§10.6–10.7. The remaining lifecycle checks below still require evidence.
+- [x] Maintainer review of the design and trial defaults in §§10.6–10.7. The [desktop results](phase1Acceptance.md#cinnamon-and-termination-evidence) supplement the original trial evidence.
 - [x] Exercise title-bar close, mixed close, disabling and re-enabling tracking, delayed clipboard callbacks, cancellation, disk failure and SIGTERM in isolated Xed profiles.
-- [ ] Verify actual Cinnamon logout, canceled logout and restart under a disposable login. Record observed warnings and the last restored revision for each route. See the [desktop acceptance steps](recovery.md#desktop-shutdown).
-- [ ] Verify orderly shutdown for all supported paths or document each remaining limitation for maintainer acceptance.
+- [x] Verify actual Cinnamon logout, canceled logout and restart under a disposable login. Record observed warnings and the last restored revision for each route. See the [desktop acceptance steps](recovery.md#desktop-shutdown).
+- [x] Verify orderly shutdown for all supported paths or document each remaining limitation for maintainer acceptance.
 
-**Evidence for R5–R7 and R17** — The following distinguishes the baseline test results from proposed behavior. Xed source references use 3.4.3 commit `1e5c857`.
+**Historical evidence for R5–R7 and R17** — The following records the earlier isolated runs. See the [Phase 1 acceptance record](phase1Acceptance.md) for follow-up results, including the actual Cinnamon logout and guest reboot. Xed source references use 3.4.3 commit `1e5c857`.
 
-| Route | Evidence so far | Remaining acceptance |
+| Route | Earlier evidence | Follow-up requested at the time |
 |---|---|---|
 | Ctrl+Q | The mixed close test committed a modified file and scratchpad before the excluded-file decision. Cancel retained both, Save wrote only the listed file, and discard left both original files intact. Write denial kept the window open | Repeat on the maintainer’s boot disks |
 | Alt+F4 | Independent closes, final selections, close timestamps and clearing on resume passed. The mixed prompt preserved the original checkpoint time on discard | Confirm with the desktop theme in use |
@@ -1026,13 +1026,14 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1B** — Versioned objects, atomic catalog replacement, leases, base capture, draft checkpoints, storage preferences and write-failure handling in the baseline (R1, R7, R12, R14).
 - [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](recovery.md#group-b-verification-on-2026-12-18).
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
-- [ ] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
+- [x] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
 - [x] **1D** — First-window notices and combined restore summary in isolated profiles (R5, R6, R23, R24). See [waiting windows](recovery.md#waiting-windows). Daily-use confirmation of the interval remains open.
 - [x] **1D** — Group G manager tree, independent filters, ownership and protected Append in isolated profiles (R2, R4, R9, R15, R20, R21, R23). See [manager behavior](recovery.md#managing-layouts-and-automatic-recovery) and M1–M5.
 - [x] **1D** — Group H selective revert in isolated profiles (R2, R9, R15, R25). See [Reverting unsaved files](recovery.md#reverting-unsaved-files) and M6–M7.
-- [x] **1D** — Group I size limits, exclusion cleanup, root and permission guards and verified moves in isolated profiles (R12, R14, R15, R26). See [Privacy and maintenance](recovery.md#privacy-and-maintenance) and P1–P5. Physical filesystem and daily-use checks remain open.
-- [ ] **1D** — Verify orderly shutdown, revised named workflow and selective revert in daily use (R3–R7, R15, R17, R20–R25).
+- [x] **1D** — Group I size limits, exclusion cleanup, root and permission guards and verified moves in isolated profiles (R12, R14, R15, R26). See [Privacy and maintenance](recovery.md#privacy-and-maintenance) and P1–P5. The [follow-up tests](phase1Acceptance.md#privacy-and-migration) include real filesystems on guest disks.
+- [x] **1D** — Repeat the daily-use trial and exercise shutdown, named updates and selective revert in controlled tests (R3–R7, R15, R17, R20–R25).
+- [ ] Review the [observations and limits](phase1Acceptance.md#interpretation-and-remaining-decisions) and confirm the 24-hour notice interval and 10 MiB default for Phase 2.
 
 #### Proposed pull request sequence
 
@@ -1056,7 +1057,7 @@ Use one PR per group against `p20bolin/xed-sessionsaver-plugin`. Keep the baseli
 
 ## 10. Test plan and maintainer review
 
-These are acceptance criteria for the revised design. The evidence table in §9 records what has actually run. Use disposable documents, recovery stores and desktop sessions. For each result record the branch, Xed version, launch mode and observed disk and recovery state.
+These are acceptance criteria for the revised design. The [acceptance record](phase1Acceptance.md) gives the results for each row. Use disposable documents, recovery stores and desktop sessions. For each result record the branch, Xed version, launch mode and observed disk and recovery state.
 
 ### 10.1 Recovery, integrity and checkpoint cost
 
