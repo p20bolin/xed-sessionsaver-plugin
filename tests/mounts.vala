@@ -356,6 +356,35 @@ private void removable_media (string folder, string dir, string uri, string root
         durable (tab, boot_line (dir, "auto", option, "UUID=usb"));
         assert (new TestMounts (folder).candidates (true).has_member (dir) == (option == "noauto"));
     }
+    // A registered noauto parent cannot cover the bare directory of
+    // an absent child mount, even if it contains an unrelated file.
+    string child = dir + "/inner";
+    private_dir (child);
+    durable (child + "/under.txt", "underlying");
+    string under = File.new_for_path (child + "/under.txt").get_uri ();
+    foreach (var options in new string[] {"defaults,nofail", "noauto"}) {
+        durable (tab, boot_line (dir, "auto", "noauto", "UUID=usb") +
+                      boot_line (child, "auto", options));
+        var absent = new TestMounts (folder);
+        absent.registered = granted;
+        assert (absent.inspect (uri, {}, d).available);
+        var bare = absent.inspect (under, {});
+        assert (bare.blocked && !bare.covered && !bare.available);
+        assert (absent.save_as_blocked (under, d) && absent.save_as_blocked (under + "-copy", d));
+        assert (!absent.save_as_blocked (uri + "-copy", d));
+        var prior = document (under, "under.txt");
+        table.inspect (under, {}).remember (prior);
+        var offline = new Disk (prior, {}, absent);
+        assert (offline.allowed && offline.status == "unavailable" && offline.text == null);
+    }
+    durable (tab, boot_line (dir, "auto", "noauto", "UUID=usb") + boot_line (child, "auto", "defaults"));
+    durable (info, live + mount_line (child, "ext4", "/dev/disk", 3));
+    var present = new TestMounts (folder);
+    present.registered = granted;
+    var nested = present.inspect (under, {});
+    assert (nested.available && nested.root == child && nested.protected_id == "");
+    assert (!present.save_as_blocked (under + "-copy", d));
+    durable (info, live);
     durable (tab, boot_line (dir, "auto", "defaults", "UUID=something-else"));
     assert (!new TestMounts (folder).candidates (true).has_member (dir));
     durable (tab, "");

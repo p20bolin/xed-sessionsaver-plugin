@@ -1872,6 +1872,9 @@ def removable_drive():
     mount = str(point).replace(' ', '\\040')
     root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
     live = root + f'2 1 8:2 / {mount} rw - ext4 /dev/usb rw\n'
+    (point / 'inner').mkdir()
+    Path('fstab').write_text(f'UUID=usb {mount} auto noauto 0 0\n'
+                            f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
     offline_cycle(path, Path('mountinfo'), root, live, removable=True)
     print('removable_drive passed', flush=True)
 
@@ -1906,6 +1909,18 @@ def offline_cycle(path, table, root, live, device=None, removable=False):
         wait_for_dialog('', 2)
         keys('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
+    if removable:
+        # Save As must not create a file underneath an absent nested mount.
+        dest = path.parent / 'inner' / 'copy.txt'
+        keys('Control_L+Shift_L+s')
+        wait_for(lambda: len(windows()) == 2, 'removable Save As')
+        keys('Control_L+l')
+        enter_path(dest)
+        keys('Return')
+        wait_for_dialog('', 3)
+        keys('Return', 'Escape')
+        wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'blocked nested Save As')
+        assert not dest.exists()
     if vault:
         identity = marker.read_text()
         assert len(identity) == 36

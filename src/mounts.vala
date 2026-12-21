@@ -526,10 +526,18 @@ namespace SessionSaverPlugin {
                 }
                 if (saved != "" && root != old_root) return result;
             }
-            // Handle registered media before the ordinary fstab/noauto
-            // policy. A missing or substituted drive cannot supply text.
             string grant = str (registered, root);
-            if (saved.has_prefix (Removable.PREFIX) || grant.has_prefix (Removable.PREFIX)) {
+            bool removable = saved.has_prefix (Removable.PREFIX) || grant.has_prefix (Removable.PREFIX);
+            // A noauto drive can be selected explicitly. Its permission
+            // never extends into the exposed directory of a missing mount.
+            unowned var configured = nearest (boot, actual);
+            if (configured != null && configured.target () != root &&
+                below (configured.target (), root)) {
+                if (!removable && !result.covered && saved == "" && bare_manual_file (configured, root, actual))
+                    result.blocked = false;
+                return result;
+            }
+            if (removable) {
                 if (preview || !Removable.matches (grant, removable_identity (entry)) ||
                     (saved != "" && saved != grant)) return result;
                 result.protected_id = grant;
@@ -540,13 +548,6 @@ namespace SessionSaverPlugin {
                 result.blocked = false;
                 result.available = true;
                 result.covered = true;
-                return result;
-            }
-            unowned var configured = nearest (boot, actual);
-            if (configured != null && configured.target () != root &&
-                below (configured.target (), root)) {
-                if (!result.covered && saved == "" && bare_manual_file (configured, root, actual))
-                    result.blocked = false;
                 return result;
             }
             if (configured != null && configured.target () != root) configured = null;
