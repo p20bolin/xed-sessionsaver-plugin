@@ -2,7 +2,7 @@
 
 This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
 
-**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. Test desktop logout and restart in a disposable login before relying on them.
+**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. See the [Phase 1 acceptance results](phase1Acceptance.md) for the tested Cinnamon logout and restart paths, storage safeguards and limits.
 
 ## Named layouts
 
@@ -27,10 +27,14 @@ Xed opens accessible references from their original locations. Inaccessible ones
 In **Tools → Manage Sessions…** select a layout and choose **Open**. Unrelated work stays open. If you type while Xed prepares an explicit **Open**, the requested session opens in a separate window. Typing during automatic startup recovery cancels that restore.
 
 1. If a window is already working on that name, Xed switches to it. The current window takes priority when several match. Otherwise choose an owner. If the desktop blocks activation, look for the matching window ID beside **In use** in the manager. The live window keeps its lease.
-2. If the name has pending edits, Xed offers the newest eligible working set, including its time and counts. **Resume Unsaved Work** continues that window, including newer scratchpad text. **Open Saved Version** opens the layout with current disk files and its saved scratchpads. It marks only the offered set **Set aside**. **Cancel** leaves the offered recovery set and ownership untouched. If a checkpoint for the original window comes due during the offer, Xed runs it when the operation finishes, even after Cancel or when the project opens in another window.
+2. If the name has pending edits, Xed offers the newest eligible working set, including its time and counts. **Resume Unsaved Work** continues that window with its own scratchpad text. **Open Saved Version** opens the layout with current disk files and its saved scratchpads. It marks only the offered set **Set aside**. **Cancel** leaves the offered recovery set and ownership untouched. If a checkpoint for the original window comes due during the offer, Xed runs it when the operation finishes, even after Cancel or when the project opens in another window.
 3. With no pending work, Xed opens the saved layout directly. Different names can share files. They don't acquire each other’s recovery sets.
 
 Xed counts pending changes against the current layout. An unchanged scratchpad still appears modified in the editor because it has no filename on disk. Its saved copy already holds the same text, so opening the name skips the offer. New or edited scratchpads and modified files still trigger it. Each saved copy covers one tab, even if several tabs have identical text.
+
+**The offered scratchpad can be older than the saved layout.** Suppose you save a layout with the text `a` and quit. If a plain launch resumes that window and you update the layout to `ab`, the same working set now holds `ab`.
+
+Opening a file or starting Xed with `--new-document` skips automatic resume. If you open the layout from **Manage Sessions** in that new window, update it to `ab` and quit, the first window still holds `a`. A plain launch with resume enabled reopens the newest eligible window. Opening the layout again from **Manage Sessions** can instead offer `a` because it now differs from the saved layout. The dialog shows the working set’s time only. Choose **Open Saved Version** for `ab` or **Resume Unsaved Work** for `a`. You can still retrieve the older set from **Manage Sessions** after opening the saved version.
 
 When a resume skips some tabs because of exclusions or damage, Xed saves the recoverable tabs in a new working set. In the same step it marks the original **Set aside** in **Automatic**, even for an unnamed window. This keeps skipped drafts available without announcing the original as another waiting window on the next launch. If the window belonged to a named layout, reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
 
@@ -103,7 +107,7 @@ The plugin leaves Xed’s logout inhibitor in place. Cinnamon may warn that ther
 
 The isolated `--lifecycle` tests use Xvfb and Metacity. They click the title-bar close button, exercise mixed windows and tracking changes, deny writes and deliver real SIGTERM to disposable Xed processes. The `large_save` case saves an 11 MiB file on quit and verifies that the covered file’s edits survive without a second quit request. A private session service observed two “There are unsaved documents” inhibitors and no release on cancellation. Both windows stayed modified and retained their leases. The simulated end request preserved edits made after cancellation. These tests do not exercise Cinnamon’s actual confirmation dialog or reboot a computer.
 
-For desktop acceptance, use a disposable Cinnamon login with an isolated version 2 folder. Edit a local file and a scratchpad in separate windows. Note each checkpoint and add a distinct final character. Cancel logout once and confirm the tabs remain editable. Continue logout, then compare the restored texts, source files and unset `closed_at` fields before closing a window normally. Repeat for restart with one window idle. Record the warning, whether logout proceeded and the last recovered character in each window.
+The [separate Cinnamon guest run](phase1Acceptance.md#cinnamon-and-termination-evidence) confirmed both inhibitors, cancellation, logout and a real reboot. Both windows recovered their final edits. For a repeat on another system, use a disposable Cinnamon login with an isolated version 2 folder. Edit a local file and a scratchpad in separate windows. Note each checkpoint and add a distinct final character. Cancel logout once and confirm the tabs remain editable. Continue logout, then compare the restored texts, source files and unset `closed_at` fields before closing a window normally. Repeat for restart with one window idle. Record the warning, whether logout proceeded and the last recovered character in each window.
 
 Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
 
@@ -212,7 +216,7 @@ The current and previous manifests are `catalog.json` and `catalog.previous.json
 
 ### Group I verification
 
-The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. Physical FAT and NTFS mounts and the daily-use defaults still need maintainer testing.
+The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. See the [additional filesystem checks](phase1Acceptance.md#sources-missing-files-and-conflicts) on FAT, exFAT and NTFS guest disks.
 
 Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.
 
