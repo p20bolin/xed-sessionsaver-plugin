@@ -45,6 +45,42 @@ internal void network_mounts (string folder, string point, string uri, string ro
         assert (!table.inspect (uri, {point}, doc).covered);
         assert (!table.inspect (uri, {point + "/CONFIG"}, doc).covered);
         assert (table.inspect (uri, {point + "/other"}, doc).covered);
+        // A direct file reached without following a symlink can still be
+        // private when a directory exclusion points at it through a link.
+        string dir = point + "/private";
+        private_dir (dir);
+        durable (dir + "/notes", "private");
+        string alias = point + "/alias";
+        assert (Posix.symlink ("private", alias) == 0);
+        var location = File.new_for_path (dir + "/notes").get_uri ();
+        var notes = document (location, "notes");
+        assert (!new Disk (notes, {alias}, table).allowed);
+        assert (explicitly_excluded (location, {alias}, table));
+        var hidden = new LayoutTab (notes, "notes", true, false, false);
+        hidden.classify (table, {alias});
+        assert (hidden.kind == Coverage.OMITTED);
+        var checked_doc = duplicate (doc);
+        var unrelated = new Disk (checked_doc, {alias}, table);
+        assert (unrelated.allowed && unrelated.status == "available");
+        unrelated.establish (checked_doc, "base");
+        assert (str (checked_doc, "share_rules") != "");
+        assert (Posix.unlink (alias) == 0);
+        // New inspections must pick up a retargeted exclusion.
+        assert (Posix.symlink (".", alias) == 0);
+        var changed = new TestMounts (folder);
+        changed.registered = grants;
+        assert (!new Disk (checked_doc, {alias}, changed).allowed);
+        assert (Posix.unlink (alias) == 0);
+        // An unresolvable link cannot grant new coverage. Keep a
+        // previously checked copy detached under the same rules only.
+        assert (Posix.symlink ("missing-target", alias) == 0);
+        var unavailable = new TestMounts (folder);
+        unavailable.registered = grants;
+        var offline = new Disk (checked_doc, {alias}, unavailable);
+        assert (offline.allowed && offline.status == "unavailable" && unavailable.unresolved_rules);
+        assert (!new Disk (document (uri, "config"), {alias}, unavailable).allowed);
+        assert (!new Disk (checked_doc, {alias, point + "/new"}, unavailable).allowed);
+        assert (Posix.unlink (alias) == 0);
         // Keeping the file itself open during a native save can prevent
         // the SMB client from replacing it. Pin the parent instead.
         int pin = disk.pin_for_save (doc, {}, table);

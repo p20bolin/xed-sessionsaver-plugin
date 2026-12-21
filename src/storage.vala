@@ -936,7 +936,7 @@ namespace SessionSaverPlugin {
             string uri = str (d, "source_uri");
             if (uri == "") return;
             var safe = safe_location (uri);
-            if (safe == null || explicitly_excluded (safe, rules, table) || known_exclusion (d, rules, table))
+            if (safe == null || explicitly_excluded (safe, rules, table, d) || known_exclusion (d, rules, table))
                 throw new IOError.BUSY ("File exclusions changed. Retry the checkpoint.");
         }
 

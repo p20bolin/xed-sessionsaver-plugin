@@ -1895,6 +1895,7 @@ def network_share():
     Path('fstab').write_text(f'//fileserver/team {mount} cifs _netdev,noauto 0 0\n'
                             f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
     offline_cycle(path, Path('mountinfo'), root, live, network=True)
+    settings([], 'exclude', SCHEMA)
     print('network_share passed', flush=True)
 
 
@@ -1953,6 +1954,46 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         keys(*password, 'Return')
         wait_for_focused_xed(1, matches, 'protected tab')
         return app
+
+    if network:
+        private = path.parent / 'private'
+        private.mkdir()
+        alias = path.parent / 'alias'
+        alias.symlink_to('private', target_is_directory=True)
+        notes = private / 'notes.txt'
+        notes.write_text('private notes\n')
+
+        def open_notes():
+            subprocess.run(['xed', str(notes)], check=True, timeout=5, stdin=subprocess.DEVNULL,
+                           stdout=log, stderr=log)
+            wait_for_focused_xed(1, lambda t: t.startswith(notes.name), 'direct path to private notes')
+            keys('End', 'x')
+
+        app = resume(lambda t: t.startswith(path.name))
+        open_notes()
+        quit_app(app)
+        app = resume(lambda t: t.startswith('*notes.txt'))
+        recovery_preferences()
+        keys('Alt_L+e')
+        enter_path(alias)
+        keys('Alt_L+a')
+        wait_for_dialog('', 3)
+        keys('Alt_L+r')
+        wait_for_dialog('Discard Stored Drafts?', 3)
+        keys('Alt_L+d')
+        wait_for_focused_xed(1, lambda t: t.startswith('*notes.txt'), 'private draft removed from recovery')
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Alt_L+w')
+        wait_for_focused_xed(1, lambda t: t.startswith(path.name), 'private tab discarded')
+        open_notes()
+        # An excluded document needs a native confirmation on quit. Leave
+        # the alias in place for the unrelated file's whole offline cycle.
+        keys('Control_L+q')
+        wait_for_dialog('', 2)
+        keys('Alt_L+w')
+        assert app.wait(5) == 0
+        assert notes.read_text() == 'private notes\n'
 
     # An ordinary file at the exposed path must stay untouched.
     table.write_text(root)

@@ -100,6 +100,8 @@ namespace SessionSaverPlugin {
         public string remote_tree = "";
         public string remote_consent_id = "";
         public int mount_id;
+        public string share_rules = "";
+        public bool offline_rules;
         public bool network { get { return protected_id.has_prefix (NetworkShare.PREFIX); } }
         public bool remote { get { return protected_id.has_prefix ("remote:"); } }
         public bool available;
@@ -120,13 +122,15 @@ namespace SessionSaverPlugin {
         }
         public static void copy_identity (Json.Object? from, Json.Object to) {
             foreach (var key in new string[] {"source_mount", "source_relative_path", "filesystem_type",
-                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable", "protected_id"}) {
+                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable", "protected_id", "share_rules"}) {
                 if (from != null && from.has_member (key)) to.set_member (key, from.get_member (key).copy ());
                 else to.remove_member (key);
             }
         }
         public void remember (Json.Object record) {
             if (!available || root == "") return;
+            if (network && share_rules != "") record.set_string_member ("share_rules", share_rules);
+            else record.remove_member ("share_rules");
             if (protected_id != "") {
                 record.set_string_member ("protected_id", protected_id);
                 record.set_string_member ("origin", remote ? "remote" : "protected");
@@ -452,15 +456,76 @@ namespace SessionSaverPlugin {
             return root;
         }
 
-        // realpath() can wait indefinitely for a disconnected server.
-        // ShareRead only accepts direct paths. Compare those lexically
-        // during policy checks, including while holding the writer lock.
+        // Document paths on shares must be direct. Exclusion rules can
+        // contain links and get a separate bounded lookup below.
         public string? exclusion_path (string path) {
             var point = registered_root (path);
             if (point != "" && str (registered, point).has_prefix (NetworkShare.PREFIX)) return path;
             unowned var entry = nearest (live, path);
             if (entry != null && entry.network ()) return path;
             return resolved_path (path);
+        }
+
+        // One table is one inspection. Resolve each matching rule once
+        // with a shared time budget, never once per document or window.
+        private Gee.Map<string,string> targets = new Gee.HashMap<string,string> ();
+        private int64 rule_budget = TimeSpan.SECOND;
+        public bool unresolved_rules { get; private set; }
+
+        public bool network_excluded (string path, string[] rules, Json.Object? record,
+                                      SourceMount? result = null) {
+            if (rules.length == 0) return false;
+            string root = registered_root (path);
+            string grant = str (registered, root);
+            unowned var entry = nearest (live, path);
+            bool selected = grant.has_prefix (NetworkShare.PREFIX);
+            if (!selected) {
+                if (entry == null || !entry.network ()) return false;
+                root = entry.target ();
+            }
+            var relevant = new Gee.TreeSet<string> ();
+            foreach (var skip in rules) {
+                if (!Path.is_absolute (skip)) continue;
+                string dir = Filename.canonicalize (skip);
+                if (below (dir, root)) relevant.add (dir);
+            }
+            if (relevant.is_empty) return false;
+            if (!path.validate ()) return true;
+            string folded = path.casefold ().normalize ();
+            foreach (var dir in relevant)
+                if (below (folded, dir.casefold ().normalize ())) return true;
+
+            bool verified = entry != null && entry.target () == root &&
+                (!selected || MountGrant.matches (grant, network_identity (entry), MountGroup.NETWORK));
+            foreach (var dir in relevant) {
+                if (!verified) break;
+                if (!targets.has_key (dir)) {
+                    int64 start = get_monotonic_time ();
+                    string? target = rule_budget <= 0 ? null :
+                        ShareRead.resolve_rule (root, dir, entry.mount_id (), (uint64) rule_budget);
+                    rule_budget -= get_monotonic_time () - start;
+                    targets[dir] = target ?? "";
+                }
+                string target = targets[dir];
+                if (target == "" || !target.validate ()) verified = false;
+                else if (below (folded, target.casefold ().normalize ())) return true;
+            }
+
+            // An unreachable rule cannot authorize a new capture or a
+            // deletion. Only continue a previously checked draft offline
+            // under the exact same permission, path and exclusion set.
+            var policy = new StringBuilder (grant);
+            policy.append ("\n" + Uri.escape_string (path));
+            foreach (var dir in relevant) policy.append ("\n" + Uri.escape_string (dir));
+            string stamp = digest (policy.str);
+            if (verified) {
+                if (result != null) result.share_rules = stamp;
+                return false;
+            }
+            unresolved_rules = true;
+            if (result != null) result.offline_rules = true;
+            return !selected || record == null || str (record, "protected_id") != grant ||
+                str (record, "share_rules") != stamp;
         }
 
         public bool excluded_drive_path (string uri, string[] rules) {
@@ -533,7 +598,7 @@ namespace SessionSaverPlugin {
             if ((record != null && known_exclusion (record, excluded, this)) ||
                 excluded_drive_path (uri, excluded)) return result;
             var path = File.new_for_uri (uri).get_path ();
-            if (path == null) return result;
+            if (path == null || network_excluded (path, excluded, record, result)) return result;
             foreach (var skip in excluded)
                 if (Path.is_absolute (skip) && below (path, Filename.canonicalize (skip))) return result;
             // Inspect known network paths from mount metadata alone.
@@ -560,7 +625,7 @@ namespace SessionSaverPlugin {
                 result.covered = false;
             // A missing fstab contributes no extra eligible disks. Only the
             // live table is required to verify the filesystem at this path.
-            if (actual == null || live == null) return result;
+            if (actual == null || live == null || result.offline_rules) return result;
             // A symlink within a bare nofail directory must not bypass its
             // missing mount by pointing back onto the root filesystem.
             if (actual != path) {

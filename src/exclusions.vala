@@ -51,7 +51,7 @@ namespace SessionSaverPlugin {
                     // exactly the same document and original URI.
                     string? safe = safe_location (uri);
                     if (uri == "" || safe == null ||
-                        (!explicitly_excluded (safe, rules, table) && !known_exclusion (d, rules, table))) {
+                        (!explicitly_excluded (safe, rules, table, d) && !known_exclusion (d, rules, table))) {
                         keep.add_object_element (d);
                         continue;
                     }
@@ -78,6 +78,8 @@ namespace SessionSaverPlugin {
                 // is removed. Its next checkpoint must advance from this edit.
                 c.retain_documents (s, keep, local);
             }
+            if (table.unresolved_rules)
+                throw new IOError.FAILED ("Cannot verify an excluded directory on a network share. Reconnect and retry.");
             if (changed) c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             return changed;
         }

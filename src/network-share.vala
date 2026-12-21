@@ -61,7 +61,22 @@ namespace SessionSaverPlugin {
         public Posix.Stat info;
         public string? etag;
 
+        private string? target;
+
+        // Resolve an exclusion inside the verified share without letting a
+        // stalled realpath() tie up the catalog worker. Use the same cap as
+        // content reads. The thread owns copies of all its inputs.
+        public static string? resolve_rule (string root, string path, int mount_id, uint64 timeout) {
+            var result = run (root, path, mount_id, 0, timeout, true);
+            return result == null ? null : result.target;
+        }
+
         public static ShareRead? fetch (string root, string path, int mount_id, int limit) {
+            return run (root, path, mount_id, limit, 5 * TimeSpan.SECOND, false);
+        }
+
+        private static ShareRead? run (string root, string path, int mount_id, int limit,
+                                       uint64 timeout, bool rule) {
             lock (busy) {
                 if (busy == null) busy = new Gee.HashSet<string> ();
                 if (busy.size >= 4 || !busy.add (root)) return null;
@@ -69,13 +84,21 @@ namespace SessionSaverPlugin {
             var queue = new AsyncQueue<ShareRead> ();
             new Thread<void*> ("xed-share-read", () => {
                 var result = new ShareRead ();
-                try { result.read (path, mount_id, limit); }
-                catch (Error e) { result.status = "unavailable"; }
+                try {
+                    if (rule) {
+                        int fd = Posix.open (root, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_CLOEXEC | Posix.O_NOFOLLOW);
+                        if (fd >= 0) {
+                            try {
+                                if (VaultMount.mount_id (fd) == mount_id) result.target = resolved_path (path);
+                            } finally { Posix.close (fd); }
+                        }
+                    } else result.read (path, mount_id, limit);
+                } catch (Error e) { result.status = "unavailable"; }
                 lock (busy) { busy.remove (root); }
                 queue.push (result);
                 return null;
             });
-            return queue.timeout_pop (5 * TimeSpan.SECOND);
+            return queue.timeout_pop (timeout);
         }
 
         private void read (string path, int mount_id, int limit) throws Error {
