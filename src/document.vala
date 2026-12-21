@@ -496,7 +496,12 @@ namespace SessionSaverPlugin {
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
                     if (protected_source && !uri.has_prefix ("file:///")) {
-                        notice (owner.window, "Remote recovery is unavailable for this tab. Use Save As to keep a separate copy.");
+                        var root = owner.core.catalog.root;
+                        bool cleared = !root.has_member ("remote_folders") ||
+                            !Remote.authorized (source, root.get_object_member ("remote_folders"));
+                        notice (owner.window, cleared ?
+                            "The original Remote Folders selection is no longer active. Use Save As to keep your edits separately before closing this tab. Reopen the original file to save normally." :
+                            "Remote recovery is unavailable for this tab. Use Save As to keep a separate copy.");
                         return;
                     }
                     if (uri.has_prefix ("file:///")) {

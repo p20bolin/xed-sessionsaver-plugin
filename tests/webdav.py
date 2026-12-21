@@ -70,7 +70,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.race:
             self.server.data = b'late edit\n'
             self.server.race = False
-        if self.headers.get('If-Match') != self.server.tag:
+        # Ordinary DAV servers accept unconditional PUT. Record even
+        # unsuccessful attempts so a native close save cannot go unnoticed.
+        match = self.headers.get('If-Match')
+        self.server.attempts.append(match)
+        if match is not None and match != self.server.tag:
             self.reply(412)
             return
         self.server.writes.append(data)
@@ -93,6 +97,7 @@ class WebDAV(ThreadingHTTPServer):
 def server():
     with WebDAV(('127.0.0.1', 0), Handler) as dav:
         dav.writes = []
+        dav.attempts = []
         dav.root = f'dav://127.0.0.1:{dav.server_port}/'
         dav.uri = dav.root + dav.path.lstrip('/')
         worker = Thread(target=dav.serve_forever, daemon=True)

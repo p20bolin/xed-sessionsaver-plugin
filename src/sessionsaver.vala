@@ -996,7 +996,30 @@ namespace SessionSaverPlugin {
             } finally { progress?.destroy (); }
         }
 
-        private async bool save_listed (Gee.ArrayList<Tracked> tabs) {
+        // A native Save and Close would write directly via GtkSourceFile.
+        // Save the selected rows first, including the remote version checks.
+        // Let Xed finish the original close only after verifying the whole
+        // window. Its NO response then discards just the unchecked edits.
+        internal async void checked_close (Gtk.Dialog dialog, Gee.ArrayList<Tracked> tabs) {
+            if (closing || reverting || restoring || core.moving || !window.sensitive) {
+                dialog.response (Gtk.ResponseType.CANCEL);
+                return;
+            }
+            closing = true;
+            window.sensitive = false;
+            bool saved = false;
+            try {
+                saved = yield save_listed (tabs, true);
+            } finally {
+                closing = false;
+                if (!window.in_destruction ()) window.sensitive = true;
+            }
+            if (dialog.get_transient_for () != window) return;
+            dialog.response (alive && saved ? Gtk.ResponseType.NO : Gtk.ResponseType.CANCEL);
+            if (alive) changed ();
+        }
+
+        private async bool save_listed (Gee.ArrayList<Tracked> tabs, bool native_prompt = false) {
             var active = window.get_active_tab ();
             var originals = new Gee.ArrayList<Tracked> ();
             var versions = new Gee.ArrayList<int> ();
@@ -1006,22 +1029,35 @@ namespace SessionSaverPlugin {
                 versions.add (t.revision);
             }
             foreach (var t in tabs) {
-                if (!automatic () || t.owner != this || t.doc == null || !t.doc.get_modified () ||
-                    versions[originals.index_of (t)] != t.revision) return false;
+                int index = originals.index_of (t);
+                if (!alive || (!native_prompt && !automatic ()) || t.owner != this || t.doc == null ||
+                    !t.doc.get_modified () || index < 0 || versions[index] != t.revision) return false;
+                if (native_prompt && (t.probing || t.checking || t.pending_load || t.reattaching)) {
+                    notice (window, "A file is still being checked. Try closing again when it is ready.");
+                    return false;
+                }
                 window.set_active_tab (t.tab);
                 yield t.retry (true, true, null, true);
                 if (!alive || t.owner != this || t.doc == null || t.native_save_failed ||
                     t.doc.get_modified () || t.tab.get_state () != Xed.TabState.STATE_NORMAL) return false;
             }
-            if (active != null && active.get_parent () != null) window.set_active_tab (active);
-            if (!(yield wait_for_saved_checks (tabs))) return false;
+            // Xed 3.4.3 clears notebook focus history before removing all
+            // pages. A page switch during removal can leave a stale entry
+            // for the next Ctrl+W. Remove the active page last on Close All.
+            if (native_prompt && window.get_data<bool> ("xed-is-closing-all")) {
+                var docs = window.get_documents ();
+                if (docs != null) window.set_active_tab (Xed.Tab.get_from_document (docs.last ().data));
+            } else if (active != null && active.get_parent () != null) window.set_active_tab (active);
+            if (!native_prompt && !(yield wait_for_saved_checks (tabs))) return false;
             int index = 0;
             foreach (var d in window.get_documents ()) {
                 if (index >= originals.size || originals[index].doc != d ||
                     originals[index].revision != versions[index]) return false;
                 index++;
             }
-            return index == originals.size && dirty_tabs (true).is_empty;
+            foreach (var t in tabs)
+                if (t.owner != this || t.doc == null || t.doc.get_modified ()) return false;
+            return index == originals.size && (native_prompt || dirty_tabs (true).is_empty);
         }
 
         private async void save_normally () {

@@ -1994,6 +1994,28 @@ def offline_cycle(path, table, root, live, device=None):
                 assert identity.encode() not in raw and b'fuse-nio-adapter' not in raw
 
 
+def remote_clean(title):
+    return title.startswith('notes.txt') and '[' not in title
+
+
+def enroll_remote(dav, password):
+    app = start(dav.uri)
+    wait_for_focused_xed(1, remote_clean, 'open remote document')
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Encrypt Recovery', 2)
+    keys(*password, 'Tab', *password, 'Return')
+    wait_for_dialog('', 2)
+    keys('Return')
+    wait_for_focused_xed(1, remote_clean, 'encrypted store ready')
+    recovery_preferences()
+    keys('Alt_L+f')
+    check_protection_dialog('Remote Folders')
+    keys('space', 'Alt_L+a')
+    wait_for_focused_xed(1, remote_clean, 'remote folder selected')
+    return app
+
+
 def remote_recovery():
     import webdav
 
@@ -2006,9 +2028,6 @@ def remote_recovery():
         wait_for_focused_xed(1, matches, 'recovered remote tab')
         return app
 
-    def clean(title):
-        return title.startswith('notes.txt') and '[' not in title
-
     def edited(title):
         return title.startswith('*notes.txt') and '[' not in title
 
@@ -2017,20 +2036,7 @@ def remote_recovery():
     password = 'disposablephrase'
     with webdav.server() as dav:
         mount()
-        app = start(dav.uri)
-        wait_for_focused_xed(1, clean, 'open remote document')
-        recovery_preferences()
-        keys('Alt_L+k')
-        wait_for_dialog('Encrypt Recovery', 2)
-        keys(*password, 'Tab', *password, 'Return')
-        wait_for_dialog('', 2)
-        keys('Return')
-        wait_for_focused_xed(1, clean, 'encrypted store ready')
-        recovery_preferences()
-        keys('Alt_L+f')
-        check_protection_dialog('Remote Folders')
-        keys('space', 'Alt_L+a')
-        wait_for_focused_xed(1, clean, 'remote folder selected')
+        app = enroll_remote(dav, password)
         quit_app(app)
         mount('-u')
         app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
@@ -2084,7 +2090,7 @@ def remote_recovery():
         # This backend cannot make a backup. One-time consent is required.
         wait_for_dialog('', 2)
         keys('Left', 'Return')
-        wait_for_focused_xed(1, clean, 'remote save complete')
+        wait_for_focused_xed(1, remote_clean, 'remote save complete')
         assert dav.writes == [b'base textzx\n']
         assert subprocess.check_output(['gsettings', 'get', 'org.x.editor.preferences.editor',
                                         'create-backup-copy'], text=True).strip() == 'true'
@@ -2094,12 +2100,12 @@ def remote_recovery():
         keys('p', 'Alt_L+f')
         wait_for_dialog('', 2)
         keys('Left', 'Return')
-        wait_for_focused_xed(1, clean, 'save remote file and layout')
+        wait_for_focused_xed(1, remote_clean, 'save remote file and layout')
         assert dav.writes == [b'base textzx\n', b'base textzxb\n']
         quit_app(app)
         # A clean working copy should refresh without writing the remote file.
         dav.data = b'current version\n'
-        app = resume(clean)
+        app = resume(remote_clean)
         quit_app(app)
         mount('-u')
         app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
@@ -2107,7 +2113,7 @@ def remote_recovery():
         quit_app(app)
         dav.data = b'current versionc\n'
         mount()
-        app = resume(clean)
+        app = resume(remote_clean)
         quit_app(app)
         assert len(dav.writes) == 2
         mount('-u')
@@ -2117,6 +2123,113 @@ def remote_recovery():
                 assert all(token not in raw for token in
                            (b'remote_folders', b'127.0.0.1', b'notes.txt', b'base text'))
     print('remote_recovery passed', flush=True)
+
+
+def remote_close():
+    import webdav
+
+    subprocess.run(['gsettings', 'reset-recursively', SCHEMA], check=True)
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    fresh_store('remote-close')
+    password = 'disposablephrase'
+    with webdav.server() as dav:
+        subprocess.run(['gio', 'mount', dav.root], check=True, timeout=10, stdin=subprocess.DEVNULL)
+        app = enroll_remote(dav, password)
+        keys('Control_L+End', 'z', 'Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Return')  # Native Save must go through the destination check.
+        wait_for_dialog('', 2)
+        keys('Return')  # Cancel the checked writer.
+        wait_for_focused_xed(1, lambda title: title.startswith('*notes.txt'), 'close canceled')
+        assert not dav.attempts
+        dav.data = b'else text\n'
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for(lambda: any('Conflict' in title for title in windows()) or dav.attempts,
+                 'checked close-time save')
+        assert dav.attempts == [] and dav.data == b'else text\n', (dav.attempts, dav.data)
+        wait_for_dialog('', 2)
+        keys('Return')  # Decide Later
+        wait_for_focused_xed(1, lambda title: title.startswith('*') and 'Conflict' in title,
+                             'draft retained after close conflict')
+        quit_app(app)
+        dav.data = b'base text\n'
+        app = encrypted_start()
+        keys(*password, 'Return')
+        wait_for_focused_xed(1, lambda title: 'Source returned' in title, 'retained remote draft')
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, lambda title: title.startswith('*notes.txt') and '[' not in title,
+                             'remote draft reattached')
+
+        local = Path('close-local.txt').resolve()
+        local.write_text('local\n')
+        subprocess.run(['xed', str(local)], check=True, timeout=5, stdin=subprocess.DEVNULL,
+                       stdout=log, stderr=log)
+        wait_for_focused_xed(1, lambda title: title.startswith(local.name), 'local file alongside remote')
+        keys('End', 'a', 'Control_L+Shift_L+w')
+        wait_for_dialog('', 2)
+        keys('Alt_L+s')
+        wait_for_dialog('', 2)
+        keys('Escape')
+        wait_for_focused_xed(1, lambda title: title.startswith('*'), 'mixed close canceled')
+        assert not dav.attempts and local.read_text() == 'local\n'
+        tag = dav.tag
+        keys('Control_L+Shift_L+w')
+        wait_for_dialog('', 2)
+        keys('Alt_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, lambda title: 'notes.txt' not in title and local.name not in title,
+                             'mixed close finished')
+        assert dav.attempts == [tag] and dav.data == b'base textz\n'
+        assert local.read_text() == 'locala\n'
+
+        subprocess.run(['xed', dav.uri], check=True, timeout=5, stdin=subprocess.DEVNULL,
+                       stdout=log, stderr=log)
+        wait_for_focused_xed(1, remote_clean, 'open for single close')
+        tag = dav.tag
+        keys('End', 'x', 'Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, lambda title: 'notes.txt' not in title, 'single close finished')
+        assert len(dav.attempts) == 2 and dav.attempts[-1] == tag and dav.data == b'base textzx\n'
+
+        # Clearing the folder must not silently switch a live tab to an
+        # unconditional write, either via Save or via the close prompt.
+        subprocess.run(['xed', dav.uri], check=True, timeout=5, stdin=subprocess.DEVNULL,
+                       stdout=log, stderr=log)
+        wait_for_focused_xed(1, remote_clean, 'open before clearing folder')
+        recovery_preferences()
+        keys('Alt_L+f')
+        check_protection_dialog('Remote Folders')
+        keys('space', 'Alt_L+a')
+        wait_for_focused_xed(1, remote_clean, 'remote folder cleared')
+        keys('End', 'q', 'Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, lambda title: title.startswith('*notes.txt'), 'excluded tab retained')
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, lambda title: title.startswith('*notes.txt'), 'excluded close canceled')
+        assert len(dav.attempts) == 2 and dav.data == b'base textzx\n'
+        keys('Control_L+w')
+        wait_for_dialog('', 2)
+        keys('Alt_L+w')
+        wait_for_focused_xed(1, lambda title: 'notes.txt' not in title, 'explicit discard')
+        quit_app(app)
+        subprocess.run(['gio', 'mount', '-u', dav.root], check=True, timeout=10)
+    # Closing the next single tab must not follow a stale notebook focus
+    # entry left by the earlier Close All.
+    assert "invalid unclassed pointer in cast to 'GtkWidget'" not in Path('events.log').read_text()
+    print('remote_close passed', flush=True)
 
 
 def encryption():
@@ -4250,7 +4363,7 @@ if __name__ == '__main__':
             scenarios = ['recovery_keyring']
             requested = requested[1:]
         elif requested[:1] == ['--remote']:
-            scenarios = ['remote_recovery']
+            scenarios = ['remote_recovery', 'remote_close']
             requested = requested[1:]
         elif requested[:1] == ['--vaults']:
             scenarios = ['protected_vault']

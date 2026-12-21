@@ -9,7 +9,19 @@ namespace SessionSaverPlugin {
     internal bool guard_save_dialog (SignalInvocationHint hint, Value[] args) {
         var button = args[0].get_object () as Gtk.Button;
         if (button == null || button.get_parent () == null) return true;
-        var dialog = button.get_toplevel () as Xed.FileChooserDialog;
+        var top = button.get_toplevel ();
+        if (top.get_type ().name () == "XedCloseConfirmationDialog") {
+            var close = (Gtk.Dialog) top;
+            // Xed has connected the handler that collects the checked rows,
+            // but has not yet connected the handler that writes and closes.
+            if (close.get_response_for_widget (button) == Gtk.ResponseType.YES &&
+                !close.get_data<bool> ("recovery-guard")) {
+                close.set_data<bool> ("recovery-guard", true);
+                close.response.connect (guard_close_response);
+            }
+            return true;
+        }
+        var dialog = top as Xed.FileChooserDialog;
         if (dialog != null && !dialog.get_data<bool> ("recovery-guard")) {
             dialog.set_data<bool> ("recovery-guard", true);
             dialog.show.connect (suggest_copy_name);
@@ -17,6 +29,39 @@ namespace SessionSaverPlugin {
         }
         return true;
     }
+    [CCode (cname = "xed_close_confirmation_dialog_get_selected_documents",
+            cheader_filename = "xed/xed-close-confirmation-dialog.h")]
+    private extern GLib.List<weak Xed.Document> close_selection (
+        [CCode (type = "XedCloseConfirmationDialog*")] Gtk.Dialog dialog);
+
+    private void guard_close_response (Gtk.Dialog dialog, int response) {
+        if (response != Gtk.ResponseType.YES) return;
+        var window = dialog.get_transient_for () as Xed.Window;
+        if (window == null) return;
+        var w = window.get_data<SessionSaverWindow> ("sessionsaver-owner");
+        if (w == null || !w.alive) return;
+        var selected = new Gee.ArrayList<Tracked> ();
+        var others = new Gee.ArrayList<Tracked> ();
+        foreach (var doc in close_selection (dialog)) {
+            var tab = doc.get_data<Tracked> ("recovery-document");
+            if (tab == null || tab.owner != w) {
+                Signal.stop_emission_by_name (dialog, "response");
+                dialog.response (Gtk.ResponseType.CANCEL);
+                return;
+            }
+            var file = doc.get_location ();
+            if (file != null && !file.is_native () &&
+                (tab.probing || str (tab.meta, "protected_id").has_prefix ("remote:")))
+                selected.add (tab);
+            else others.add (tab);
+        }
+        if (selected.is_empty) return;
+        Signal.stop_emission_by_name (dialog, "response");
+        dialog.hide ();
+        selected.add_all (others);
+        w.checked_close.begin (dialog, selected);
+    }
+
     private void suggest_copy_name (Gtk.Widget sender) {
         var dialog = (Xed.FileChooserDialog) sender;
         if (dialog.get_action () != Gtk.FileChooserAction.SAVE) return;
