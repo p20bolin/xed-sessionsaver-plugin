@@ -170,6 +170,17 @@ namespace SessionSaverPlugin {
             objects = path + "/objects";
             header = path + "/key.header";
         }
+        private void check_marker (bool selecting = false) throws Error {
+            var marker = path + "/moved";
+            if (regular (marker)) {
+                if (private_bytes (marker).compare (new Bytes ("incomplete".data)) == 0)
+                    throw new IOError.CLOSED ("This encrypted copy is incomplete. Retry from the original store into a different empty folder.");
+                if (selecting)
+                    throw new IOError.CLOSED ("This folder was retired when recovery moved. Choose the folder at the new location.");
+                throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+            }
+        }
+
         private Lease writer (bool catalog_only = false, bool creating = false) throws Error {
             require_user (effective_uid ());
             private_dir (path);
@@ -179,12 +190,7 @@ namespace SessionSaverPlugin {
                 private_dir (path + "/staging");
             }
             var guard = new Lease (path + "/locks/writer", true);
-            var marker = path + "/moved";
-            if (regular (marker)) {
-                if (private_bytes (marker).compare (new Bytes ("incomplete".data)) == 0)
-                    throw new IOError.CLOSED ("This encrypted copy is incomplete. Retry from the original store into a different empty folder.");
-                throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
-            }
+            check_marker ();
             if (creating) {
                 if (regular (header) || regular (current) || regular (previous))
                     throw new IOError.EXISTS ("Destination is in use.");
@@ -983,6 +989,23 @@ namespace SessionSaverPlugin {
             bool synced = fd >= 0 && Posix.fsync (fd) == 0;
             if (fd >= 0) Posix.close (fd);
             if (!synced) throw new IOError.FAILED ("Cannot sync encrypted directory.");
+        }
+
+        // Only the candidate is inspected. The configured folder can be on
+        // an absent volume. Never bootstrap a missing or plaintext candidate.
+        public Store open_encrypted (string destination, string password) throws Error {
+            if (!Path.is_absolute (destination) || below (destination, path) || below (path, destination))
+                throw new IOError.INVALID_ARGUMENT ("Choose a separate encrypted recovery folder.");
+            Posix.Stat st;
+            if (Posix.lstat (destination, out st) != 0)
+                throw new IOError.NOT_FOUND ("Recovery folder not found. Check that the volume is mounted.");
+            private_dir (destination);
+            var dest = new Store (destination, version);
+            dest.check_marker (true);
+            dest.unlock (password);
+            dest.policy = policy;
+            dest.retention = retention;
+            return dest;
         }
 
         // Starting over must not read or mark the locked folder, including

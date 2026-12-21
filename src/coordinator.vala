@@ -153,29 +153,33 @@ namespace SessionSaverPlugin {
             publish (c);
         }
 
-        public async void start_encrypted (string path, string password) throws Error {
+        public async void choose_encrypted (string path, string password, bool existing, bool launch) throws Error {
             if (!locked || moving) throw new IOError.BUSY ("Recovery changed. Please retry.");
             moving = true;
             try {
                 Store fresh = null;
                 Catalog result = null;
+                WaitingNotice? notice = null;
                 yield run (() => {
-                    fresh = store.start_encrypted (path, password);
-                    result = fresh.read ();
+                    fresh = existing ? store.open_encrypted (path, password) : store.start_encrypted (path, password);
+                    if (existing && launch) result = fresh.read_startup (plain, out notice);
+                    else result = fresh.read ();
                 });
                 select_encrypted (path, true);
                 store = fresh;
                 problem = null;
                 locked = false;
-                waiting = null;
-                publish (result);
+                waiting = notice;
+                // Generations from different stores are unrelated.
+                catalog = result;
+                refreshed ();
             } finally { moving = false; }
         }
 
-        private void select_encrypted (string path, bool fresh = false) throws Error {
+        private void select_encrypted (string path, bool reset_keyring = false) throws Error {
             var update = new Settings (SCHEMA);
             update.delay ();
-            if ((fresh && !update.set_boolean ("keyring", false)) ||
+            if ((reset_keyring && !update.set_boolean ("keyring", false)) ||
                 !update.set_string ("encrypted-directory", path) ||
                 !update.set_string ("directory", path) ||
                 !update.set_string ("pending-encrypted-directory", ""))
