@@ -172,6 +172,23 @@ private void encrypted_disks (string folder, string dir, string uri, string root
     copy = reopened.restore (id, out damaged);
     assert (!damaged && copy.payloads[key + "draft"] == "private edit" && copy.payloads[key + "base"] == "base");
     inspect_locked (sealed.path);
+    // Both unsupported mapper stacks must keep a permitted cache usable
+    // without reading the replacement or extending permission to new tabs.
+    durable (folder + "/fstab", boot_line (dir, "auto", "defaults", "/dev/mapper/data"));
+    foreach (bool stacked in new bool[] {false, true}) {
+        durable (inner, stacked ? "CRYPT-LUKS2-test" : "unknown-test");
+        durable (info, stacked ? mount_line ("/", "ext4", "/dev/dm-0", 1) +
+            mount_line (dir, "ecryptfs", escaped_mount (dir + "/.Private")) : live);
+        var unsupported = new TestMounts (folder);
+        assert (!unsupported.inspect (uri, {}, record).covered);
+        unsupported.registered = choices;
+        var cached = new Disk (record, {}, unsupported);
+        assert (cached.allowed && cached.mount.blocked && cached.status == "unavailable");
+        assert (cached.text == null && !cached.can_recreate && unsupported.save_as_blocked (uri, record));
+        assert (!unsupported.inspect (uri, {}).covered);
+        assert (!unsupported.inspect (uri, {dir}, record).covered);
+    }
+    durable (folder + "/fstab", boot_line (dir, "auto", "defaults"));
     foreach (var mismatch in new string[] {root + mount_line (dir, "ext4", "/dev/other"),
             root + mount_line (dir, "ext4", "/dev/disk"),
             root + mount_line (dir, "ext4", "/dev/dm-0").replace (" / ", " /other ")}) {

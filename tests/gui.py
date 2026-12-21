@@ -1860,7 +1860,17 @@ def protected_disk():
     app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
     keys('Control_L+End', 'g')
     quit_app(app)
+    # The same UUID on an unidentified mapper is also a replacement.
+    # Keep the enrolled draft editable without touching that volume.
     table.write_text(live)
+    (device / 'dm/uuid').write_text('unknown-fixture')
+    app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
+    keys('Control_L+End', 'm', 'Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Escape')
+    quit_app(app)
+    assert path.read_text() == 'unrelated\n'
+    (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
     app = resume(lambda title: 'Conflict' in title)
     keys('Control_L+s')
     wait_for_dialog('', 2)
@@ -1876,7 +1886,7 @@ def protected_disk():
                          'reattached with offline edits')
     assert path.read_text() == 'originaltext\n'
     keys('Control_L+s')
-    wait_for(lambda: path.read_text() == 'originaltextzg\n', 'verified protected save')
+    wait_for(lambda: path.read_text() == 'originaltextzgm\n', 'verified protected save')
     backup = Path(str(path) + '~')
     unexpected_backup = backup.exists()
     # Refocusing triggers Xed's external-change check. A plugin write
@@ -1887,9 +1897,9 @@ def protected_disk():
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'saved tab refocused')
     settings('true', 'create-backup-copy', 'org.x.editor.preferences.editor')
     keys('Control_L+End', 'q', 'Control_L+s')
-    wait_for(lambda: path.read_text() == 'originaltextzgq\n', 'second save after refocusing')
+    wait_for(lambda: path.read_text() == 'originaltextzgmq\n', 'second save after refocusing')
     assert not unexpected_backup, 'backup created with backups disabled'
-    assert backup.read_text() == 'originaltextzg\n'
+    assert backup.read_text() == 'originaltextzgm\n'
     quit_app(app)
     # With no offline edits the current disk version wins. If the
     # returned file already matches an offline draft, reopen clean too.

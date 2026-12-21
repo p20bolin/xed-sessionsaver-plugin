@@ -388,7 +388,9 @@ namespace SessionSaverPlugin {
             }
             if (!system && device != null && (device.unknown_mapper || (device.crypt && stacked))) {
                 result.blocked = result.covered || saved != "" || registered.has_member (root);
-                result.covered = false;
+                // The replacement cannot supply text. Keep only a previously
+                // enrolled cache whose permission survived the check above.
+                if (saved == "") result.covered = false;
                 return result;
             }
             if (!system && device != null && device.crypt) {
