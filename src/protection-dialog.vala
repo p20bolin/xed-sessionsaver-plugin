@@ -22,7 +22,7 @@ namespace SessionSaverPlugin {
             var box = dialog.get_content_area ();
             box.margin = 16;
             box.spacing = 12;
-            var info = new Gtk.Label ("Select separate encrypted disks for offline editing. Volumes sharing the system container already have ordinary recovery. Selected disks keep clean text and edits in this encrypted store. Exclusions and size limits apply. Clearing a selection stops offline caching. Earlier copies can remain.");
+            var info = new Gtk.Label ("Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
             box.add (info);
@@ -40,18 +40,21 @@ namespace SessionSaverPlugin {
                 bool enabled = current.has_member (point);
                 bool missing = enabled && str (choices, point) != str (current, point);
                 var button = new Gtk.CheckButton ();
-                var label = new Gtk.Label (point + (missing ? " (unavailable or changed)" : ""));
+                string id = str (enabled ? current : choices, point);
+                bool vault = id.has_prefix (VaultMount.OFFER) || id.has_prefix (VaultMount.PREFIX);
+                var label = new Gtk.Label ((vault ? "Vault · " : "") + point +
+                    (missing ? " (unavailable or changed)" : ""));
                 label.xalign = 0;
                 label.wrap = true;
                 label.wrap_mode = Pango.WrapMode.WORD_CHAR;
                 label.max_width_chars = 52;
                 button.add (label);
                 button.active = enabled;
-                button.tooltip_text = point + "\n" + str (enabled ? current : choices, point);
+                button.tooltip_text = vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
                 list.add (button);
                 toggles[point] = button;
             }
-            if (roots.is_empty) list.add (new Gtk.Label ("No eligible encrypted boot disks detected."));
+            if (roots.is_empty) list.add (new Gtk.Label ("No eligible disks or unlocked vaults detected."));
             dialog.show_all ();
             int response = dialog.run ();
             var selected = new Json.Object ();
@@ -63,8 +66,17 @@ namespace SessionSaverPlugin {
             dialog.destroy ();
             if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (current) ||
                 core.moving || core.store != store) return;
+            var vaults = new Gee.ArrayList<string> ();
+            foreach (var point in selected.get_members ())
+                if (str (selected, point).has_prefix (VaultMount.OFFER)) vaults.add (point);
+            if (!vaults.is_empty && !confirm (w.window,
+                "Register these unlocked vaults?\n\n" + string.joinv ("\n", vaults.to_array ()) +
+                "\n\nCheck that each path is the intended vault. Xed will read or create .xed-recovery-id " +
+                "inside each vault to recognize it after unlocking. This random identifier can sync with " +
+                "the vault and stays there if you stop caching.")) return;
+            if (!w.alive || core.store != store || core.moving) return;
             Catalog updated = null;
-            yield core.run (() => { updated = store.configure_mounts (current, selected); });
+            yield core.run (() => { updated = store.configure_mounts (current, selected, null, !vaults.is_empty); });
             if (store == core.store) {
                 core.publish (updated);
                 core.mount_policy_changed ();

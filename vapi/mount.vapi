@@ -43,6 +43,8 @@ namespace Mount {
         public unowned string? fs_type ();
         [CCode (cname = "mnt_fs_get_options")]
         public unowned string? options ();
+        [CCode (cname = "mnt_fs_get_id")]
+        public int mount_id ();
         [CCode (cname = "mnt_fs_get_devno")]
         public Posix.dev_t devno ();
         [CCode (cname = "mnt_fs_is_netfs")]

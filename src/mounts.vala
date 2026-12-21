@@ -271,13 +271,39 @@ namespace SessionSaverPlugin {
                 system.crypt_devices.size == 1 && system.crypt_devices.contains_all (data.crypt_devices);
         }
 
-        // List only verified, live, fixed data disks. Reuse inspect() for
-        // boot policy, mount shadowing, type and expected UUID checks.
+        private bool vault_mount (Mount.Entry entry) {
+            string point = entry.target ();
+            return point != null && point.validate () && point.has_prefix ("/") && !system_mount (point) &&
+                VaultMount.supported (entry) && live.find (point) == entry &&
+                (boot == null || boot.find (point) == null);
+        }
+
+        public string enroll_vault (string point, string offer) throws Error {
+            unowned var entry = live == null ? null : live.find (point);
+            if (entry == null || !vault_mount (entry) || VaultMount.offer (entry) != offer)
+                throw new IOError.BUSY ("The vault changed. Reopen Protected Mounts.");
+            return VaultMount.identity (entry, true);
+        }
+
+        // Offer unregistered vaults using only the live mount table. Read
+        // a marker only for existing registrations or after consent.
         public Json.Object candidates () {
             var choices = new Json.Object ();
-            if (live == null || boot == null) return choices;
+            if (live == null) return choices;
             var iter = new Mount.Iterator ();
             unowned Mount.Entry row;
+            while (live.next (iter, out row) == 0) {
+                if (!vault_mount (row)) continue;
+                string point = row.target ();
+                if (!registered.has_member (point))
+                    choices.set_string_member (point, VaultMount.offer (row));
+                else if (str (registered, point).has_prefix (VaultMount.PREFIX)) {
+                    try { choices.set_string_member (point, VaultMount.identity (row)); }
+                    catch (Error e) { /* Keep the saved permission visible as unavailable. */ }
+                }
+            }
+            if (boot == null) return choices;
+            iter = new Mount.Iterator ();
             while (boot.next (iter, out row) == 0) {
                 string root = row.target ();
                 if (root == null || !root.has_prefix ("/") || system_mount (root) ||
@@ -397,6 +423,37 @@ namespace SessionSaverPlugin {
             if (root == "/tmp") {
                 unowned var base_mount = live.find ("/");
                 system = base_mount != null && entry.devno () == base_mount.devno ();
+            }
+            if (!system && vault_mount (entry)) {
+                string permission = str (registered, root);
+                if (actual == Path.build_filename (root, VaultMount.MARKER)) {
+                    result.covered = false;
+                    return result;
+                }
+                if (permission == "" && saved == "") {
+                    result.blocked = old_root != "";
+                    result.covered = false;
+                    return result;
+                }
+                if (!permission.has_prefix (VaultMount.PREFIX) && !saved.has_prefix (VaultMount.PREFIX))
+                    return result;
+                string identity;
+                try { identity = VaultMount.identity (entry); }
+                catch (Error e) { return result; }
+                // A revoked tab may still save to its verified original.
+                if (permission == "") {
+                    result.blocked = identity != saved;
+                    return result;
+                }
+                if (identity != permission) return result;
+                result.protected_id = identity;
+                result.relative = actual == root ? "" : actual.substring (root.length + 1);
+                result.fs = fs;
+                if (record != null && !result.matches (record)) return result;
+                result.blocked = false;
+                result.available = true;
+                result.covered = true;
+                return result;
             }
             if ((!system && configured == null) || entry.network () || !local_type (fs)) {
                 result.blocked = result.covered || saved != "" || registered.has_member (root);
