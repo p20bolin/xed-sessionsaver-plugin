@@ -38,9 +38,11 @@ internal void vault_mounts (string folder) throws Error {
     must_reject (() => { sealed.configure_mounts (empty, stale.candidates (), stale, true); });
     assert (!regular (marker));
     durable (info, live);
-    durable (marker, "unrelated");
-    must_reject (() => { sealed.configure_mounts (empty, offers, table, true); });
-    assert (read_text (marker) == "unrelated" && FileUtils.unlink (marker) == 0);
+    foreach (string invalid in new string[] {"unrelated", uuid () + "\n"}) {
+        durable (marker, invalid);
+        must_reject (() => { sealed.configure_mounts (empty, offers, table, true); });
+        assert (read_text (marker) == invalid && FileUtils.unlink (marker) == 0);
+    }
     sealed.configure_mounts (empty, offers, table, true);
     var registered = sealed.mounts ().registered;
     table.registered = registered;

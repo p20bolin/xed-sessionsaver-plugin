@@ -58,7 +58,8 @@ namespace SessionSaverPlugin {
                 if (Posix.fstat (fd, out st) != 0 || !Posix.S_ISREG (st.st_mode) || st.st_size != 36 ||
                     Posix.read (fd, bytes, 37) != 36 || !Uuid.string_is_valid ((string) bytes) ||
                     (fresh != null && (string) bytes != fresh))
-                    throw new IOError.INVALID_DATA ("Invalid .xed-recovery-id. The file was left in place.");
+                    throw new IOError.INVALID_DATA ("Invalid .xed-recovery-id. Expected a 36-character UUID " +
+                                                    "with no trailing newline. The file was left in place.");
                 return PREFIX + entry.fs_type () + ":" + (string) bytes;
             } finally {
                 if (fd >= 0) Posix.close (fd);
