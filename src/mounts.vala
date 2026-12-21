@@ -502,21 +502,38 @@ namespace SessionSaverPlugin {
             return root;
         }
 
-        // Document paths on shares must be direct. Exclusion rules can
-        // contain links and get a separate bounded lookup below.
+        private static bool on_network (Mount.Entry? entry) {
+            return entry != null && (entry.network () ||
+                entry.fs_type () in new string[] {"cifs", "smb3", "nfs", "nfs4"});
+        }
+
+        // Keep the lexical comparison independent of server access.
+        // network_excluded checks both link targets with a shared deadline.
         public string? exclusion_path (string path) {
             var point = registered_root (path);
             if (point != "" && str (registered, point).has_prefix (NetworkShare.PREFIX)) return path;
             unowned var entry = nearest (live, path);
-            if (entry != null && entry.network ()) return path;
+            if (on_network (entry)) return path;
             return resolved_path (path);
         }
 
-        // One table is one inspection. Resolve each matching rule once
-        // with a shared time budget, never once per document or window.
+        // Reuse lookups only within this inspection. The next check (e.g.
+        // publishing a layout) must see a link that has been retargeted.
         private Gee.Map<string,string> targets = new Gee.HashMap<string,string> ();
         private int64 rule_budget = TimeSpan.SECOND;
         public bool unresolved_rules { get; private set; }
+
+        private string? network_target (string root, string path, int mount_id) {
+            string key = mount_id.to_string () + ":" + path;
+            if (!targets.has_key (key)) {
+                int64 start = get_monotonic_time ();
+                string? target = rule_budget <= 0 ? null :
+                    ShareRead.resolve_target (root, path, mount_id, (uint64) rule_budget);
+                rule_budget -= get_monotonic_time () - start;
+                targets[key] = target != null && target.validate () ? target : "";
+            }
+            return targets[key] == "" ? null : targets[key];
+        }
 
         public bool network_excluded (string path, string[] rules, Json.Object? record,
                                       SourceMount? result = null) {
@@ -526,7 +543,7 @@ namespace SessionSaverPlugin {
             unowned var entry = nearest (live, path);
             bool selected = grant.has_prefix (NetworkShare.PREFIX);
             if (!selected) {
-                if (entry == null || !entry.network ()) return false;
+                if (!on_network (entry)) return false;
                 root = entry.target ();
             }
             var relevant = new Gee.TreeSet<string> ();
@@ -535,7 +552,11 @@ namespace SessionSaverPlugin {
                 string dir = Filename.canonicalize (skip);
                 if (below (dir, root)) relevant.add (dir);
             }
-            if (relevant.is_empty) return false;
+            // Direct cached files are checked by ShareRead. A named
+            // reference can instead go straight to Xed, even on a share
+            // that was never registered. Verify its destination as well.
+            if (relevant.is_empty && (result != null ||
+                (selected && record != null && str (record, "protected_id") == grant))) return false;
             if (!path.validate ()) return true;
             string folded = path.casefold ().normalize ();
             foreach (var dir in relevant)
@@ -543,18 +564,17 @@ namespace SessionSaverPlugin {
 
             bool verified = entry != null && entry.target () == root &&
                 (!selected || MountGrant.matches (grant, network_identity (entry), MountGroup.NETWORK));
-            foreach (var dir in relevant) {
-                if (!verified) break;
-                if (!targets.has_key (dir)) {
-                    int64 start = get_monotonic_time ();
-                    string? target = rule_budget <= 0 ? null :
-                        ShareRead.resolve_rule (root, dir, entry.mount_id (), (uint64) rule_budget);
-                    rule_budget -= get_monotonic_time () - start;
-                    targets[dir] = target ?? "";
+            string? actual = verified ? network_target (root, path, entry.mount_id ()) : null;
+            verified = actual != null && below (actual, root);
+            if (verified) {
+                string resolved = actual.casefold ().normalize ();
+                foreach (var dir in relevant) {
+                    if (below (resolved, dir.casefold ().normalize ())) return true;
+                    string? target = network_target (root, dir, entry.mount_id ());
+                    if (target == null) { verified = false; continue; }
+                    string rule = target.casefold ().normalize ();
+                    if (below (folded, rule) || below (resolved, rule)) return true;
                 }
-                string target = targets[dir];
-                if (target == "" || !target.validate ()) verified = false;
-                else if (below (folded, target.casefold ().normalize ())) return true;
             }
 
             // An unreachable rule cannot authorize a new capture or a
@@ -654,7 +674,13 @@ namespace SessionSaverPlugin {
             string expected_root = registered_root (path);
             bool network = saved.has_prefix (NetworkShare.PREFIX) ||
                 (expected_root != "" && str (registered, expected_root).has_prefix (NetworkShare.PREFIX));
-            string? actual = network ? path : resolved_path (path);
+            unowned var origin = nearest (live, path);
+            string? actual;
+            if (network) actual = path;
+            else if (on_network (origin)) {
+                actual = network_target (origin.target (), path, origin.mount_id ());
+                if (actual != null && !below (actual, origin.target ())) actual = null;
+            } else actual = resolved_path (path);
             foreach (var skip in excluded) {
                 if (!Path.is_absolute (skip)) continue;
                 string dir = Filename.canonicalize (skip);

@@ -54,6 +54,25 @@ internal void network_mounts (string folder, string point, string uri, string ro
         assert (Posix.symlink ("private", alias) == 0);
         var location = File.new_for_path (dir + "/notes").get_uri ();
         var notes = document (location, "notes");
+        // Also check the reverse direction. The document itself can be a
+        // link, including in an older reference-only plaintext layout.
+        string shortcut = point + "/link.txt";
+        assert (Posix.symlink ("private/notes", shortcut) == 0);
+        string shortcut_uri = File.new_for_path (shortcut).get_uri ();
+        foreach (var view in new Mounts[] {new TestMounts (folder), table}) {
+            var linked = new LayoutTab (document (shortcut_uri, "link.txt"), "link.txt", false, false, false);
+            linked.classify (view, {dir});
+            assert (linked.kind == Coverage.OMITTED);
+            assert (explicitly_excluded (shortcut_uri, {dir}, view));
+            assert (explicitly_excluded (shortcut_uri, {alias}, view));
+            assert (explicitly_excluded (File.new_for_path (alias + "/notes").get_uri (), {dir}, view));
+            assert (!explicitly_excluded (uri, {dir}, view));
+        }
+        assert (Posix.unlink (shortcut) == 0);
+        assert (Posix.symlink ("missing-link-target", shortcut) == 0);
+        var broken = new TestMounts (folder);
+        assert (explicitly_excluded (shortcut_uri, {dir}, broken) && broken.unresolved_rules);
+        assert (Posix.unlink (shortcut) == 0);
         assert (!new Disk (notes, {alias}, table).allowed);
         assert (explicitly_excluded (location, {alias}, table));
         var hidden = new LayoutTab (notes, "notes", true, false, false);

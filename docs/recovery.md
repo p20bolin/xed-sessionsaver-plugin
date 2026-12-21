@@ -241,7 +241,7 @@ If the share goes offline, unlock recovery to keep editing the cached copy. Reco
 
 If other details changed or the old and new numeric addresses cannot both be verified, use **Save As…** elsewhere or restore the original mapping. Registrations made with an earlier test build need a successful checkpoint while the original mapping is present before an address change can be recognized.
 
-**Excluded directories.** A link inside the share can exclude its target on that share, even when the file is opened directly. Prefer the target directory itself. If Xed cannot verify an exclusion, it suspends new coverage for affected paths. An already checked copy can stay editable offline under unchanged rules. Reconnect before reviewing or removing stored records for a link.
+**Excluded directories.** Exclusions follow links on the same share in both directions. A link to an excluded file is omitted from named layouts, including when the share is unregistered. Earlier layouts skip that link on open. Use **Remove Excluded Records** to remove stored references. A directory exclusion specified through a link also covers its target. If Xed cannot verify an exclusion, it suspends new coverage for affected paths. An already checked copy can stay editable offline under unchanged rules. Reconnect before reviewing or removing stored records for a link.
 
 **Slow or stalled connections.** Recovery waits up to five seconds per share read. While a kernel read is still pending, further attempts on that share use the cached copy when available. Up to four such reads can be outstanding across shares. Linux can still delay Xed’s own open and save operations or the file chooser. Avoid forced or lazy unmounts during a save.
 

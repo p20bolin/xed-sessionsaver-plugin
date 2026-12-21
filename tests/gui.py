@@ -1894,6 +1894,45 @@ def network_share():
     (point / 'inner').mkdir()
     Path('fstab').write_text(f'//fileserver/team {mount} cifs _netdev,noauto 0 0\n'
                             f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
+    Path('mountinfo').write_text(live)
+    private = point / 'restricted'
+    private.mkdir()
+    notes = private / 'notes.txt'
+    notes.write_text('excluded reference\n')
+    link = point / 'link.txt'
+    link.symlink_to('restricted/notes.txt')
+    # Start with an older reference saved before the rule existed.
+    fresh_store('share-references', [['Earlier', link.as_uri(), path.as_uri()]])
+    app = start('--new-document')
+    wait_for(lambda: any(s['name'] == 'Earlier' for s in catalog()['sessions'].values()), 'prior layout')
+    quit_app(app)
+    earlier = next(s for s in catalog()['sessions'].values() if s['name'] == 'Earlier')
+    assert [d['source_uri'] for d in earlier['documents']] == [link.as_uri(), path.as_uri()]
+    settings([str(private)], 'exclude', SCHEMA)
+    app = start('--new-document')
+    open_first()
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'reopen only the allowed reference')
+    keys('Control_L+Alt_L+Page_Down')
+    assert link.name not in windows()[0] and notes.name not in windows()[0]
+    quit_app(app)
+    app = start(str(link), str(notes), str(path))
+    wait_for_focused_xed(1, lambda title: link.name in title, 'unregistered share link')
+    keys('Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('n', 'Alt_L+y')
+    wait_for(lambda: any(s['name'] == 'n' for s in catalog()['sessions'].values()), 'filtered layout')
+    saved = catalog()['sessions'][catalog()['named_save_history'][-1]['session_id']]
+    assert [d['source_uri'] for d in saved['documents']] == [path.as_uri()], saved
+    assert saved['documents'][0]['reference_only']
+    recovery_preferences()
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    keys('Alt_L+r')
+    close_cleanup_result()
+    cleaned = catalog()['sessions'][earlier['session_id']]
+    assert [d['source_uri'] for d in cleaned['documents']] == [path.as_uri()]
+    quit_app(app)
+    settings([], 'exclude', SCHEMA)
     offline_cycle(path, Path('mountinfo'), root, live, network=True)
     settings([], 'exclude', SCHEMA)
     print('network_share passed', flush=True)

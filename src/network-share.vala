@@ -97,10 +97,10 @@ namespace SessionSaverPlugin {
 
         private string? target;
 
-        // Resolve an exclusion inside the verified share without letting a
+        // Resolve a document or rule inside the verified share without letting a
         // stalled realpath() tie up the catalog worker. Use the same cap as
         // content reads. The thread owns copies of all its inputs.
-        public static string? resolve_rule (string root, string path, int mount_id, uint64 timeout) {
+        public static string? resolve_target (string root, string path, int mount_id, uint64 timeout) {
             var result = run (root, path, mount_id, 0, timeout, true);
             return result == null ? null : result.target;
         }
@@ -110,7 +110,7 @@ namespace SessionSaverPlugin {
         }
 
         private static ShareRead? run (string root, string path, int mount_id, int limit,
-                                       uint64 timeout, bool rule) {
+                                       uint64 timeout, bool resolve_only) {
             lock (busy) {
                 if (busy == null) busy = new Gee.HashSet<string> ();
                 if (busy.size >= 4 || !busy.add (root)) return null;
@@ -119,7 +119,7 @@ namespace SessionSaverPlugin {
             new Thread<void*> ("xed-share-read", () => {
                 var result = new ShareRead ();
                 try {
-                    if (rule) {
+                    if (resolve_only) {
                         int fd = Posix.open (root, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_CLOEXEC | Posix.O_NOFOLLOW);
                         if (fd >= 0) {
                             try {
