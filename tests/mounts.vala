@@ -1,34 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using SessionSaverPlugin;
 
-// Exercise the real libmount parsers against disposable tables. Only the
-// hardware lookup is simulated, so none of these tests need root or real disks.
-private class TestMounts : Mounts {
-    private string sysfs;
-    public TestMounts (string folder) {
-        base (folder + "/fstab", folder + "/mountinfo");
-        sysfs = folder + "/devices";
-    }
-    internal override string? backing_disk (string path) {
-        // Stand in for GUdev's partition-to-disk and bus lookup only.
-        if (path == sysfs + "/usb/part1" || path == sysfs + "/removable") return null;
-        if (path == sysfs + "/fixed/part1") return sysfs + "/fixed";
-        return path;
-    }
-    internal override VolumeInfo? device_info (Mount.Entry entry) {
-        switch (entry.source ()) {
-            case "/dev/dm-0":
-                return new VolumeInfo ("volume-a", "ext4",
-                    !fixed_backing (sysfs + "/dm-0", new Gee.HashSet<string> ()));
-            case "/dev/disk": case "/dev/renumbered": return new VolumeInfo ("volume-a", "ext4");
-            case "/dev/other": return new VolumeInfo ("volume-b", "ext4");
-            case "/dev/usb": return new VolumeInfo ("usb", "ext4", true);
-            case "/dev/ntfs": return new VolumeInfo ("ntfs-id", "ntfs");
-            case "/dev/anonymous": return new VolumeInfo ();
-            default: return null;
-        }
-    }
-}
 private string escaped_mount (string path) {
     return path.replace (" ", "\\040");
 }
@@ -97,16 +69,19 @@ private void mount_tables (string folder, string dir, string uri, string root, s
 }
 private void mapped_disks (string folder, string dir, string uri, string root) throws Error {
     string devices = folder + "/devices";
-    foreach (var node in new string[] {"dm-0/slaves", "dm-1/slaves", "fixed/slaves", "fixed/part1",
+    foreach (var node in new string[] {"dm-0/slaves", "dm-1/slaves", "dm-0/dm", "dm-1/dm", "fixed/slaves", "fixed/part1",
                                       "usb/part1", "removable"})
         private_dir (devices + "/" + node);
     durable (folder + "/fstab", boot_line (dir, "auto", "defaults"));
     durable (folder + "/mountinfo", root + mount_line (dir, "ext4", "/dev/dm-0"));
+    durable (devices + "/dm-0/dm/uuid", "LVM-outer");
+    durable (devices + "/dm-1/dm/uuid", "LVM-inner");
     // A mapped internal disk remains covered. A second, USB-backed leg of
     // the same logical volume disqualifies the entire filesystem.
     assert (Posix.symlink ("../../dm-1", devices + "/dm-0/slaves/dm-1") == 0);
     assert (Posix.symlink ("../../fixed/part1", devices + "/dm-1/slaves/internal") == 0);
     assert (new TestMounts (folder).inspect (uri, {}).available);
+    encrypted_disks (folder, dir, uri, root, devices);
     string link = devices + "/dm-1/slaves/extra";
     foreach (var node in new string[] {"usb/part1", "removable", "gone"}) {
         assert (Posix.symlink ("../../" + node, link) == 0);
@@ -115,6 +90,110 @@ private void mapped_disks (string folder, string dir, string uri, string root) t
         assert (FileUtils.unlink (link) == 0);
     }
 }
+private void encrypted_disks (string folder, string dir, string uri, string root, string devices) throws Error {
+    string info = folder + "/mountinfo";
+    string live = root + mount_line (dir, "ext4", "/dev/dm-0");
+    string outer = devices + "/dm-0/dm/uuid";
+    string inner = devices + "/dm-1/dm/uuid";
+    var empty = new Json.Object ();
+    assert (new TestMounts (folder).candidates ().get_size () == 0);
+    // dm-crypt above or below LVM must require the same consent.
+    foreach (string layer in new string[] {outer, inner}) {
+        durable (layer, "CRYPT-LUKS2-test");
+        var disks = new TestMounts (folder);
+        var mount = disks.inspect (uri, {});
+        assert (!mount.covered && !mount.blocked && !mount.available);
+        assert (disks.candidates ().has_member (dir));
+        var ref_tab = new LayoutTab (document (uri, "config"), "config", true, false, false);
+        ref_tab.classify (disks, {});
+        assert (ref_tab.kind == Coverage.REFERENCE);
+        durable (layer, "LVM-test");
+    }
+    durable (inner, "CRYPT-LUKS2-test");
+    var table = new TestMounts (folder);
+    var choices = table.candidates ();
+    var plain = new Store (folder + "/local", 2);
+    var sealed = plain.start_encrypted (folder + "/sealed", "disposable test phrase");
+    bool denied = false;
+    try { plain.configure_mounts (empty, choices, table); }
+    catch (IOError.PERMISSION_DENIED e) { denied = true; }
+    assert (denied);
+    sealed.configure_mounts (empty, choices, table);
+    var reopened = new Store (sealed.path, 2);
+    reopened.unlock ("disposable test phrase");
+    table.registered = reopened.mounts ().registered;
+    assert (table.registered.equal (choices));
+    var record = document (uri, "config");
+    var disk = new Disk (record, {}, table);
+    assert (disk.allowed && disk.status == "available");
+    disk.establish (record, "base");
+    assert (str (record, "protected_id") != "" && str (record, "origin") == "protected");
+    assert (!new Disk (record, {dir}, table).allowed);
+    string wid = uuid ();
+    var clean = new Snapshot (session (wid));
+    var id = str (clean.record, "session_id");
+    var key = str (record, "document_id");
+    clean.add (duplicate (record), "base", null);
+    denied = false;
+    try { plain.commit (clean, 0); }
+    catch (IOError.PERMISSION_DENIED e) { denied = true; }
+    assert (denied && !regular (plain.path + "/catalog.json"));
+    var first = reopened.commit (clean, 0);
+    assert (first.pending_count (first.lookup (id)) == 0);
+    durable (info, root);
+    var absent = new TestMounts (folder);
+    absent.registered = choices;
+    bool damaged;
+    var copy = reopened.restore (id, out damaged);
+    assert (!damaged && copy.payloads[key + "base"] == "base" && !copy.payloads.has_key (key + "draft"));
+    var offline = new Disk (record, {}, absent);
+    assert (offline.allowed && offline.status == "unavailable" && !offline.can_recreate);
+    assert (absent.save_as_blocked (uri + "-copy", record));
+    var edited = new Snapshot (duplicate (clean.record));
+    edited.record.set_array_member ("documents", new Json.Array ());
+    record.set_boolean_member ("modified", true);
+    edited.add (record, "base", "private edit");
+    reopened.commit (edited, num (clean.record, "generation"));
+    copy = reopened.restore (id, out damaged);
+    assert (!damaged && copy.payloads[key + "draft"] == "private edit" && copy.payloads[key + "base"] == "base");
+    inspect_locked (sealed.path);
+    foreach (var mismatch in new string[] {root + mount_line (dir, "ext4", "/dev/other"),
+            root + mount_line (dir, "ext4", "/dev/disk"),
+            root + mount_line (dir, "ext4", "/dev/dm-0").replace (" / ", " /other ")}) {
+        durable (info, mismatch);
+        var wrong = new TestMounts (folder);
+        wrong.registered = choices;
+        assert (wrong.save_as_blocked (uri + "-copy", record));
+        assert (new Disk (record, {}, wrong).text == null);
+        denied = false;
+        try { disk.write_original (record, {}, "wrong".data, false, wrong); }
+        catch (IOError.BUSY e) { denied = true; }
+        assert (denied && read_text (dir + "/config") == "base");
+    }
+    durable (info, live);
+    assert (new Disk (record, {}, table).compare (record, "base", "private edit") == "modified");
+    durable (dir + "/config", "external");
+    assert (new Disk (record, {}, table).compare (record, "base", "private edit") == "conflict");
+    durable (dir + "/config", "base");
+    sealed.configure_mounts (choices, empty, table);
+    var revoked = new TestMounts (folder).inspect (uri, {}, record);
+    assert (!revoked.covered && !revoked.blocked && !revoked.available);
+    durable (info, root);
+    assert (new TestMounts (folder).inspect (uri, {}, record).blocked);
+    durable (info, live);
+    denied = false;
+    try { reopened.commit (edited, num (edited.record, "generation")); }
+    catch (IOError.PERMISSION_DENIED e) { denied = true; }
+    assert (denied && !reopened.mounts ().registered.has_member (dir));
+    // The preceding generation still has consent. A corrupt primary
+    // cannot silently opt a revoked disk back into recovery.
+    durable (sealed.path + "/catalog.json", "damaged");
+    var fallback = new Store (sealed.path, 2);
+    fallback.unlock ("disposable test phrase");
+    assert (fallback.read ().fallback && !fallback.mounts ().registered.has_member (dir));
+    durable (inner, "LVM-test");
+}
+
 internal void mounts (string folder) throws Error {
     string dir = folder + "/work files";
     private_dir (dir);

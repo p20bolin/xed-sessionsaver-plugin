@@ -21,6 +21,7 @@ namespace SessionSaverPlugin {
         public bool blocked { get { return locked || incompatible; } }
         public string? problem;
         public signal void refreshed ();
+        public signal void mount_policy_changed ();
         public signal void initialized ();
         private bool busy;
         private Gee.ArrayQueue<Job> pending = new Gee.ArrayQueue<Job> ();

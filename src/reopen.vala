@@ -82,7 +82,7 @@ namespace SessionSaverPlugin {
                 throw new IOError.BUSY ("The session changed. Open it again.");
             bool copy = append || damaged || named (target);
             skipped = (int) docs (target).get_length () - (int) docs (snapshot.record).get_length ();
-            var mounts = new Mounts ();
+            var mounts = store.mounts ();
             for (uint i = 0; i < docs (snapshot.record).get_length (); i++) {
                 var d = docs (snapshot.record).get_object_element (i);
                 var entry = new RestoreEntry (d, snapshot, filters, mounts, store.limit);

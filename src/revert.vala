@@ -56,13 +56,13 @@ namespace SessionSaverPlugin {
                 ? "Conflict · Use disk version" : "Reload from disk";
         }
 
-        public string verify (string[] filters, string? loaded = null) throws Error {
+        public string verify (string[] filters, Mounts mounts, string? loaded = null) throws Error {
             // The original buffer's BOM setting may predate an external edit.
             // Learn the representation of the fresh native load just as probe()
             // does, without changing the record used to protect the old draft.
             var source = duplicate (info);
             source.remove_member ("bom_in_buffer");
-            var disk = new Disk (source, filters, null, limit);
+            var disk = new Disk (source, filters, mounts, limit);
             if (!disk.allowed || disk.status != "available" || disk.text == null)
                 throw new IOError.FAILED ("Source " + disk.status);
             if (disk.raw_hash != hash || disk.inode != inode || disk.device != device)

@@ -13,8 +13,7 @@ namespace SessionSaverPlugin {
 
         public LayoutReview (bool enabled) { automatic = enabled; }
 
-        public void inspect (string[] filters) {
-            var mounts = new Mounts ();
+        public void inspect (string[] filters, Mounts mounts) {
             foreach (var t in tabs) {
                 t.classify (mounts, filters);
                 if (t.kind != Coverage.OMITTED) retained++;
@@ -46,8 +45,7 @@ namespace SessionSaverPlugin {
             }
             return next == other.tabs.size;
         }
-        public void verify (string[] filters) throws Error {
-            var mounts = new Mounts ();
+        public void verify (string[] filters, Mounts mounts) throws Error {
             foreach (var t in tabs) t.verify (mounts, filters);
         }
         private Gtk.Label line (string message) {

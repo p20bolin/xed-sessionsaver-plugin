@@ -175,10 +175,23 @@ When a source has changed independently, its editable draft shows **Conflict**. 
 Recovery includes ordinary local files on the root filesystem, home (including login-mounted eCryptfs), temporary storage on the root disk and local data volumes mounted at boot through `/etc/fstab`. A configured filesystem type of `auto` uses the live type. Supported types include ext2/3/4, XFS, Btrfs, ZFS, F2FS, overlay, NTFS, FAT and exFAT. A `fuseblk` volume qualifies only when device metadata identifies local NTFS.
 
 - **Check exclusions before opening sensitive files on a boot disk.** Add directories under **Tools → Recovery Preferences…**. Exclusions apply through symlinks as well. A nested mount has its own rules.
-- **Encrypted internal data disks unlocked at boot are covered like other local disks.** Before working on sensitive files, encrypt recovery or add each disk’s mount point to **Excluded directories**.
+- **Encrypted data disks are opt-in.** A separate dm-crypt data volume needs [registration](#protected-data-disks) even when it is unlocked at boot. The system and login home mounts retain their usual coverage.
 - USB and removable media, network filesystems, remote URIs, vaults, other FUSE mounts, `noauto` and `_netdev` entries stay outside content recovery. Additional mounts defined only by systemd units are outside this stage. Explicitly save edits to uncovered tabs before quitting.
 - A mapped volume such as LVM or dm-crypt stays outside recovery if any backing disk is USB or removable, or if the plugin cannot inspect the backing devices. If `/etc/fstab` is missing or unreadable, only the usual system and home locations qualify. Xed can still save ordinary files on other mounted disks.
 - A writable folder left behind by a missing `nofail` mount cannot stand in for the volume. The plugin checks the mount root, relative path and filesystem UUID where available. On a stacked home it can use the backing volume’s UUID. Without a stable identifier, compare the source carefully when reconnecting. File contents still determine conflicts.
+
+### Protected data disks
+
+**Before upgrading**, save or export pending work from encrypted data volumes. Earlier builds treated these as ordinary boot disks. Existing snapshots can still contain plaintext. New builds skip these records until you enable coverage for the matching disk. Keep your previous store until you have checked your work.
+
+1. [Encrypt recovery](#encrypted-recovery) and unlock it. Enable automatic checkpoints. Mount the disk.
+2. Open **Tools → Recovery Preferences… → Protected Mounts…**. Select the mounted disks you want to use offline and choose **Apply**. Each selection covers that mount, subject to the usual exclusions and document size limit. Unselected disks still allow ordinary file editing. Named layouts may keep references. Exclude sensitive paths to omit those too.
+3. Open the file and allow a checkpoint or quit normally before disconnecting. **Automatic recovery** stores the loaded text even for a clean file. A **named layout** still stores only a reference to a sourced file. To edit offline, resume the working window or open its automatic set.
+4. When the source is unavailable the cached tab remains editable. The plugin pauses Xed autosave for covered protected tabs. Use **Save As…** elsewhere for an ordinary file copy. Reconnect the volume and choose **Retry** or return focus to the window. Clean tabs can refresh from disk. If edits are pending, check **Source returned** or resolve a **Conflict** before replacing anything. Reattaching a draft leaves it unsaved.
+
+The list currently accepts fixed dm-crypt data volumes with a filesystem UUID and a local boot entry in `/etc/fstab`, including LVM on dm-crypt. Ordinary LVM retains its previous coverage. A missing or different volume cannot take the place of the registered disk. The mount point, filesystem type, UUID and mounted subtree must match. A clone with identical identifiers cannot be distinguished by these checks. Keep the recovery store on a disk available while the source is offline.
+
+To stop capture, clear the disk’s checkbox. Save pending changes first. Existing encrypted copies may remain. For removal, use [the directory exclusion controls](#excluding-a-directory-after-saving). If a registered volume changes, remove the old selection and verify the replacement before enrolling it. A fallback to an older catalog disables mount permissions to avoid restoring withdrawn consent.
 
 ## Privacy and maintenance
 
@@ -208,7 +221,7 @@ Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merg
 
 ### Encrypted recovery
 
-Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. It does not change which sources are eligible. Protected mount registration and offline remote editing are later work.
+Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. Selecting [protected data disks](#protected-data-disks) requires an unlocked encrypted store. Vault and remote tracking remain disabled.
 
 1. Apply any preference changes first. Close other Xed processes that use the folder. Keep a backup and try this with disposable work first.
 2. Open **Tools → Recovery Preferences… → Encrypt Recovery (Key Setup)…**. Choose a separate empty private folder, enter a strong unique password twice and choose **Encrypt**. Keep the password somewhere safe. There is no reset that can recover a lost key. Setup and password changes warn below 15 characters. **Choose Another Password** is the default. **Use Anyway** accepts a nonempty short password. Length alone cannot establish strength.

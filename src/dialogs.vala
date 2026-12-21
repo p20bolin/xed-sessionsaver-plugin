@@ -59,7 +59,7 @@ namespace SessionSaverPlugin {
         var wait = new MainLoop ();
         bool blocked = true;
         dialog.sensitive = false;
-        w.core.run.begin (() => { blocked = new Mounts ().save_as_blocked (uri, record); }, (obj, res) => {
+        w.core.run.begin (() => { blocked = w.core.store.mounts ().save_as_blocked (uri, record); }, (obj, res) => {
             try { w.core.run.end (res); }
             catch (Error e) { blocked = true; }
             wait.quit ();
@@ -198,7 +198,12 @@ namespace SessionSaverPlugin {
         var protect = new Gtk.Button.with_mnemonic (w.core.store.encrypted ? "Password and _Keyring…" : "Encrypt Recovery (_Key Setup)…");
         protect.sensitive = !w.core.incompatible;
         protect.clicked.connect (() => dialog.response (101));
-        grid.attach (protect, 0, row++, 2);
+        grid.attach (protect, 0, row, 1);
+        var volumes = new Gtk.Button.with_mnemonic ("Protected _Mounts…");
+        volumes.sensitive = w.core.store.encrypted && !w.core.incompatible;
+        volumes.tooltip_text = "Encrypt and unlock recovery to select data disks for offline editing.";
+        volumes.clicked.connect (() => dialog.response (102));
+        grid.attach (volumes, 1, row++);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
         if (focus_exclusions) exclude.grab_focus ();
@@ -239,6 +244,7 @@ namespace SessionSaverPlugin {
         }
         dialog.destroy ();
         if (response == 101) protection_dialog.begin (w, false);
+        if (response == 102) mount_dialog.begin (w);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
@@ -665,7 +671,7 @@ namespace SessionSaverPlugin {
                 yield w.core.run (() => {
                     var store = w.core.store;
                     snapshot = store.read ();
-                    var mounts = new Mounts ();
+                    var mounts = store.mounts ();
                     foreach (var key in snapshot.sessions.get_members ()) {
                         var s = snapshot.lookup (key);
                         if (!named (s) && store.in_use (s)) live.add (key);

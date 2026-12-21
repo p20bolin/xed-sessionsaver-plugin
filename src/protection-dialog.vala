@@ -1,5 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
+    internal async void mount_dialog (SessionSaverWindow w) {
+        var core = w.core;
+        var store = core.store;
+        if (core.blocked || core.prompting || core.moving || !store.encrypted) return;
+        core.prompting = true;
+        try {
+            Json.Object current = null;
+            Json.Object choices = null;
+            yield core.run (() => {
+                if (store.read ().fallback)
+                    throw new IOError.INVALID_DATA ("Repair the damaged catalog before registering volumes.");
+                var table = store.mounts ();
+                current = table.registered;
+                choices = table.candidates ();
+            });
+            if (!w.alive || store != core.store || core.moving) return;
+            var dialog = new Gtk.Dialog.with_buttons ("Protected Mounts", w.window,
+                Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
+                "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
+            var box = dialog.get_content_area ();
+            box.margin = 16;
+            box.spacing = 12;
+            var info = new Gtk.Label ("Select encrypted data disks for offline editing. Automatic recovery keeps clean text and unsaved edits in this encrypted store. Exclusions and size limits still apply. Turning off a disk stops new captures. Earlier copies can remain in recovery.");
+            info.wrap = true;
+            info.max_width_chars = 58;
+            box.add (info);
+            var list = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
+            var scroll = new Gtk.ScrolledWindow (null, null);
+            scroll.set_policy (Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+            scroll.set_size_request (480, 155);
+            scroll.add (list);
+            box.add (scroll);
+            var toggles = new Gee.TreeMap<string,Gtk.CheckButton> ();
+            var roots = new Gee.TreeSet<string> ();
+            foreach (var point in current.get_members ()) roots.add (point);
+            foreach (var point in choices.get_members ()) roots.add (point);
+            foreach (var point in roots) {
+                bool enabled = current.has_member (point);
+                bool missing = enabled && str (choices, point) != str (current, point);
+                var button = new Gtk.CheckButton ();
+                var label = new Gtk.Label (point + (missing ? " (unavailable or changed)" : ""));
+                label.xalign = 0;
+                label.wrap = true;
+                label.wrap_mode = Pango.WrapMode.WORD_CHAR;
+                label.max_width_chars = 52;
+                button.add (label);
+                button.active = enabled;
+                button.tooltip_text = point + "\n" + str (enabled ? current : choices, point);
+                list.add (button);
+                toggles[point] = button;
+            }
+            if (roots.is_empty) list.add (new Gtk.Label ("No eligible encrypted boot disks detected."));
+            dialog.show_all ();
+            int response = dialog.run ();
+            var selected = new Json.Object ();
+            if (response == Gtk.ResponseType.APPLY) {
+                foreach (var point in roots)
+                    if (toggles[point].active)
+                        selected.set_string_member (point, str (current.has_member (point) ? current : choices, point));
+            }
+            dialog.destroy ();
+            if (!w.alive || response != Gtk.ResponseType.APPLY || selected.equal (current) ||
+                core.moving || core.store != store) return;
+            Catalog updated = null;
+            yield core.run (() => { updated = store.configure_mounts (current, selected); });
+            if (store == core.store) {
+                core.publish (updated);
+                core.mount_policy_changed ();
+            }
+        } catch (Error e) {
+            if (w.alive) notice (w.window, e.message);
+        } finally { core.prompting = false; }
+    }
+
     private Gtk.Entry password_field (Gtk.Box box, string hint) {
         var entry = new Gtk.Entry ();
         entry.visibility = false;

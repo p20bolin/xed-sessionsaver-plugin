@@ -50,6 +50,7 @@ namespace SessionSaverPlugin {
         private string? saving;
         private int saving_revision;
         private bool detached { get { return flag (meta, "detached"); } }
+        private bool protected_source { get { return str (meta, "protected_id") != ""; } }
         private bool appended { get { return flag (meta, "appended_copy"); } }
         public Xed.Tab tab { get { return Xed.Tab.get_from_document (doc); } }
         public Tracked (SessionSaverWindow w, Xed.Document d) {
@@ -100,7 +101,7 @@ namespace SessionSaverPlugin {
             owner = null;
         }
         private void autosave_changed () {
-            if (tab != null && (recovered || detached)) inhibit_autosave ();
+            if (tab != null && (recovered || detached || protected_source)) inhibit_autosave ();
         }
         private void inhibit_autosave () {
             if (tab.get_auto_save_enabled ()) {
@@ -195,7 +196,6 @@ namespace SessionSaverPlugin {
             recovered = false;
             large_source = false;
             placeholder = false;
-            if (stopped_autosave) { tab.set_auto_save_enabled (true); stopped_autosave = false; }
             var previous = expected ?? meta;
             meta = document (file.get_uri (), file.get_basename () ?? doc.get_short_name_for_display ());
             meta.set_string_member ("document_id", str (previous, "document_id"));
@@ -203,6 +203,10 @@ namespace SessionSaverPlugin {
                 meta.set_string_member ("draft_epoch", str (previous, "draft_epoch"));
             if (str (previous, "source_uri") == file.get_uri ())
                 SourceMount.copy_identity (previous, meta);
+            if (stopped_autosave && !protected_source) {
+                stopped_autosave = false;
+                tab.set_auto_save_enabled (true);
+            }
             var enc = doc.get_file ().get_encoding ();
             meta.set_string_member ("encoding", enc == null ? "UTF-8" : enc.get_charset ());
             meta.set_boolean_member ("implicit_newline", doc.implicit_trailing_newline);
@@ -218,6 +222,7 @@ namespace SessionSaverPlugin {
             uint sequence = ++probe_sequence;
             var initial = meta;
             var info = duplicate (meta);
+            var store = owner.core.store;
             var filters = owner.core.exclusions ();
             int limit = owner.core.store.limit;
             if (!detached && original == null && doc.get_location () != null && !doc.get_modified ())
@@ -226,14 +231,19 @@ namespace SessionSaverPlugin {
             probing = true;
             Disk disk = null;
             try {
-                yield owner.core.run (() => { disk = new Disk (info, filters, null, limit); });
+                yield owner.core.run (() => { disk = new Disk (info, filters, store.mounts (), limit); });
                 if (sequence != probe_sequence || meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
                 large_source = disk.status == "over size limit";
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
+                if (disk.mount.available && disk.mount.protected_id != "") {
+                    disk.mount.remember (meta);
+                    inhibit_autosave ();
+                }
                 if (disk.mount.blocked && disk.allowed) mount_lost (initial);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
+                else if (detached && protected_source) indicate (str (meta, "source_status"));
                 else if (!detached) {
                     remove_bar ();
                     if (!large_source && loaded != null && disk.text != loaded && doc.get_modified ()) retry.begin ();
@@ -259,7 +269,9 @@ namespace SessionSaverPlugin {
             capture_position (d);
             foreach (var k in new string[] {"base_object","base_sha256","draft_object","draft_sha256"})
                 d.remove_member (k);
-            snap.add (d, dirty ? original : null, dirty ? text () : null);
+            // A clean protected tab needs its loaded text while the disk is
+            // away. Keep it as a base only, so it never counts as a draft.
+            snap.add (d, (dirty || protected_source) ? original : null, dirty ? text () : null);
             if (owner.window.get_active_document () == doc)
                 snap.record.set_string_member ("active_document_id", str (d, "document_id"));
         }
@@ -308,14 +320,15 @@ namespace SessionSaverPlugin {
             pending_load = false;
             excluded = false;
             original = base_text;
-            if (draft != null) {
+            string? restored = draft ?? (protected_source ? base_text : null);
+            if (restored != null) {
                 doc.begin_not_undoable_action ();
-                doc.set_text (draft);
+                doc.set_text (restored);
                 doc.end_not_undoable_action ();
-                doc.set_modified (true);
+                doc.set_modified (draft != null);
             }
             if (state != "none") {
-                placeholder = draft == null;
+                placeholder = restored == null;
                 if (placeholder) {
                     doc.set_modified (false);
                     tab.get_view ().editable = false;
@@ -468,6 +481,7 @@ namespace SessionSaverPlugin {
                 yield;
             }
             if (owner == null || checking || reattaching) return;
+            var store = owner.core.store;
             if (wait) native_save_failed = false;
             if (placeholder && flag (meta, "reference_only")) {
                 yield retry_reference (locate_uri, prompt || save);
@@ -485,7 +499,7 @@ namespace SessionSaverPlugin {
                         try {
                             bool verify = !excluded && !opted_out && str (source, "source_sha256") != "";
                             yield owner.core.run (() => {
-                                var mount = new Mounts ().inspect (uri, {}, source);
+                                var mount = store.mounts ().inspect (uri, {}, source);
                                 blocked = mount.blocked || (verify && (!mount.available || !Disk.matches_source (source)));
                             });
                         } catch (Error e) { /* Keep the tab open. */ }
@@ -512,13 +526,13 @@ namespace SessionSaverPlugin {
                 SourceMount.copy_identity (null, d);
             }
             var filters = owner.core.exclusions ();
-            int limit = owner.core.store.limit;
+            int limit = store.limit;
             var before = revision;
             string? draft = placeholder || (detached && !save && !has_draft ()) ? null : text ();
             Disk disk = null;
             try {
                 yield owner.core.run (() => {
-                    var mounts = new Mounts ();
+                    var mounts = store.mounts ();
                     if (previous_location != null && mounts.save_as_blocked (locate_uri, previous_location))
                         throw new IOError.FAILED ("Cannot use that location. Check the original mount or choose another file.");
                     disk = new Disk (d, filters, mounts, limit);
@@ -528,7 +542,11 @@ namespace SessionSaverPlugin {
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
                     disk.mount.available) {
-                    if (save) yield save_native (wait);
+                    if (save && protected_source) {
+                        // Keep the final write bound to a verified directory
+                        // descriptor, even for an apparently ordinary save.
+                        yield write_checked (d, disk, draft, false);
+                    } else if (save) yield save_native (wait);
                     return;
                 }
                 string previous = str (meta, "source_status");
@@ -627,10 +645,11 @@ namespace SessionSaverPlugin {
             checking = true;
             var initial = meta;
             string uri = location ?? str (initial, "source_uri");
+            var store = owner.core.store;
             var filters = owner.core.exclusions ();
             string state = "unavailable";
             try {
-                yield owner.core.run (() => { state = reference_status (uri, filters, new Mounts ()); });
+                yield owner.core.run (() => { state = reference_status (uri, filters, store.mounts ()); });
                 if (owner == null || initial != meta) return;
                 if (state == "available") {
                     var d = duplicate (meta);
@@ -641,6 +660,7 @@ namespace SessionSaverPlugin {
             finally { checking = false; }
         }
         private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {
+            var store = owner.core.store;
             var filters = owner.core.exclusions ();
             var before = revision;
             var initial = meta;
@@ -655,10 +675,15 @@ namespace SessionSaverPlugin {
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
-                seen.write_original (d, filters, bytes, create);
+                seen.write_original (d, filters, bytes, create, store.mounts ());
             });
             if (owner == null || before != revision || initial != meta) return;
-            if (appended) {
+            if (protected_source && !detached && doc.get_location () != null &&
+                doc.get_location ().get_uri () == str (d, "source_uri")) {
+                doc.set_modified (false);
+                establish (draft);
+                meta.set_string_member ("draft_epoch", uuid ());
+            } else if (appended) {
                 owner.window.close_tab (tab);
                 // Only a checked write followed by our own tab removal
                 // counts as success for a waiting named save.

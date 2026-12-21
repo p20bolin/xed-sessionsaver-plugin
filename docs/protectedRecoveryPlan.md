@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — [Phase 2A merged](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/21).** The maintainer approved proceeding after [Phase 1 acceptance](phase1Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) is opt-in. Protected mount and remote tracking remain disabled.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. The first offline group covers [fixed encrypted data disks](recovery.md#protected-data-disks). Vaults and remote sources remain separate review groups.
 
 ## 1. Scope and goals
 
@@ -114,12 +114,20 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 
 ### Phase 2B — Offline documents
 
-- [ ] Implement protected source registration and mount identification.
+- [x] Identify and register fixed encrypted boot data disks, including dm-crypt beneath LVM.
+- [x] Exercise clean caching, offline edits, reconnection, explicit saves and conflicts for that group.
+- [ ] Extend protected source registration and mount identification to dynamically mounted vaults.
 - [ ] Implement remote source preferences.
 - [ ] Cache clean documents and modified drafts.
 - [ ] Implement offline editing and reconnection.
 - [ ] Implement protected-document conflict and merge workflows.
 - [ ] Validate using a disposable Cryptomator vault and controlled remote storage.
+
+#### Fixed encrypted disks
+
+The encrypted catalog holds per-mount permissions. Registration binds the absolute mount point to the mounted subtree, filesystem type and UUID. The worker checks the device mapper and its backing disks. A protected automatic record carries this identity and a complete base even when clean. Named layouts remain references. Removing permission prevents queued edits from being published under obsolete consent.
+
+The storage fixtures exercise both mapper orders, revocation, plaintext refusal, mismatched disks and subtrees. The `--mounts` GUI lab changes the mount table between launches while retaining a writable unrelated file at the exposed path. The exercise checks clean offline editing, conflict detection, reattachment and an explicit save. A separate offline virtual machine exercised direct dm-crypt, LVM over dm-crypt and plain LVM on disposable block devices. Xed resumed a clean cached file after unmounting the encrypted LVM volume, retained the offline edit, then reattached after remount. Only the subsequent Save changed the file.
 
 ### Phase 2C — Acceptance and rollout
 

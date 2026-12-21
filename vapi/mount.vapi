@@ -33,6 +33,8 @@ namespace Mount {
     public class Entry {
         [CCode (cname = "mnt_fs_get_source")]
         public unowned string? source ();
+        [CCode (cname = "mnt_fs_get_root")]
+        public unowned string? fs_root ();
         [CCode (cname = "mnt_fs_get_target")]
         public unowned string target ();
         [CCode (cname = "mnt_fs_set_target")]

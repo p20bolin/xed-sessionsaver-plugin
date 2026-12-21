@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import resource
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,11 @@ def launch():
         raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
+    if sys.argv[1:2] == ['--mounts']:
+        module = ROOT / 'build/libmount-lab.so'
+        if not module.exists():
+            raise SystemExit('Build the fixture module with meson compile -C build mount-lab')
+        shutil.copyfile(module, folder / 'DATA_HOME/xed/plugins/libsessionsaver.so')
     command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
                'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                'inside', *sys.argv[1:]]
@@ -1797,6 +1803,103 @@ def check_protection_dialog(title):
     assert 0 <= origin.y - top and origin.y + geometry.height + bottom <= screen.screen().height_in_pixels
     print(title, geometry.width + left + right, geometry.height + top + bottom, flush=True)
     shot(title.lower().replace(' ', '-'))
+
+
+def protected_disk():
+    # This separate test module reads only the mount tables below. Xed,
+    # password setup, storage, user actions and text files are real.
+    fresh_store('disk-store')
+    point = Path('locked-volume').resolve()
+    point.mkdir()
+    path = point / 'private-file.txt'
+    path.write_text('originaltext\n')
+    device = Path('devices/dm-0')
+    (device / 'slaves').mkdir(parents=True)
+    (device / 'dm').mkdir()
+    (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
+    mount = str(point).replace(' ', '\\040')
+    Path('fstab').write_text(f'UUID=volume-a {mount} auto defaults,nofail 0 2\n')
+    root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
+    live = root + f'2 1 8:2 / {mount} rw - ext4 /dev/dm-0 rw\n'
+    table = Path('mountinfo')
+    table.write_text(live)
+    app = start(str(path))
+    recovery_preferences()
+    keys('Alt_L+k')
+    wait_for_dialog('Encrypt Recovery', 2)
+    password = 'disposablephrase'
+    keys(*password, 'Tab', *password, 'Return')
+    wait_for_dialog('', 2)
+    keys('Return')
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'encrypted store ready')
+    recovery_preferences()
+    keys('Alt_L+m')
+    check_protection_dialog('Protected Mounts')
+    keys('space', 'Alt_L+a')
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
+    quit_app(app)
+    sealed = Path(str(store) + '-encrypted')
+
+    def resume(matches):
+        app = encrypted_start()
+        keys(*password, 'Return')
+        wait_for_focused_xed(1, matches, 'protected tab')
+        return app
+
+    # An ordinary file at the exposed path must stay untouched.
+    table.write_text(root)
+    path.write_text('unrelated\n')
+    app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
+    keys('Control_L+End', 'z', 'Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Escape')
+    quit_app(app)
+    assert path.read_text() == 'unrelated\n'
+    table.write_text(live.replace('/dev/dm-0', '/dev/other'))
+    app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
+    keys('Control_L+End', 'g')
+    quit_app(app)
+    table.write_text(live)
+    app = resume(lambda title: 'Conflict' in title)
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Return')
+    quit_app(app)
+    assert path.read_text() == 'unrelated\n'
+    path.write_text('originaltext\n')
+    app = resume(lambda title: 'Source returned' in title)
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Left', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith('*' + path.name) and '[' not in title,
+                         'reattached with offline edits')
+    assert path.read_text() == 'originaltext\n'
+    keys('Control_L+s')
+    wait_for(lambda: path.read_text() == 'originaltextzg\n', 'verified protected save')
+    quit_app(app)
+    # With no offline edits the current disk version wins. If the
+    # returned file already matches an offline draft, reopen clean too.
+    table.write_text(root)
+    app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
+    quit_app(app)
+    path.write_text('changedoutside\n')
+    table.write_text(live)
+    app = resume(lambda title: title.startswith(path.name))
+    quit_app(app)
+    table.write_text(root)
+    app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
+    keys('Control_L+End', 'x')
+    quit_app(app)
+    path.write_text('changedoutsidex\n')
+    table.write_text(live)
+    app = resume(lambda title: title.startswith(path.name))
+    quit_app(app)
+    for file in sealed.rglob('*'):
+        if file.is_file():
+            raw = file.read_bytes()
+            assert all(token not in raw for token in
+                       (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'protected_mounts'))
+    print('protected_disk passed', flush=True)
 
 
 def encryption():
@@ -3925,6 +4028,9 @@ if __name__ == '__main__':
         requested = sys.argv[2:]
         if requested[:1] == ['--keyring']:
             scenarios = ['recovery_keyring']
+            requested = requested[1:]
+        elif requested[:1] == ['--mounts']:
+            scenarios = ['protected_disk']
             requested = requested[1:]
         elif requested[:1] == ['--protected']:
             scenarios = ['encryption']

@@ -22,6 +22,7 @@ namespace SessionSaverPlugin {
         public string id;
         public string type_name;
         public bool removable;
+        public bool crypt;
         public VolumeInfo (string id = "", string type_name = "", bool removable = false) {
             this.id = id;
             this.type_name = type_name;
@@ -35,10 +36,13 @@ namespace SessionSaverPlugin {
         public string fs = "";
         public string id = "";
         public string backing = "";
+        public string protected_id = "";
         public bool available;
         public bool covered;
         public bool blocked;
         public bool matches (Json.Object record, bool same_file = true) {
+            string required = str (record, "protected_id");
+            if (required != "" && required != protected_id) return false;
             if (str (record, "source_mount") == "") return true;
             if (str (record, "source_mount") != root ||
                 (same_file && str (record, "source_relative_path") != relative)) return false;
@@ -51,13 +55,17 @@ namespace SessionSaverPlugin {
         }
         public static void copy_identity (Json.Object? from, Json.Object to) {
             foreach (var key in new string[] {"source_mount", "source_relative_path", "filesystem_type",
-                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable"}) {
+                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable", "protected_id"}) {
                 if (from != null && from.has_member (key)) to.set_member (key, from.get_member (key).copy ());
                 else to.remove_member (key);
             }
         }
         public void remember (Json.Object record) {
             if (!available || root == "") return;
+            if (protected_id != "") {
+                record.set_string_member ("protected_id", protected_id);
+                record.set_string_member ("origin", "protected");
+            }
             record.set_string_member ("source_mount", root);
             record.set_string_member ("source_relative_path", relative);
             record.set_string_member ("filesystem_type", fs);
@@ -75,6 +83,9 @@ namespace SessionSaverPlugin {
         private Mount.Table? live;
         private GUdev.Client? devices;
         private static Once<string> login_home;
+        // Supplied from the unlocked catalog only. Paths and volume IDs
+        // must never be written to the desktop settings backend.
+        internal Json.Object registered = new Json.Object ();
 
         // HOME can point inside the login mount (e.g. an isolated test run).
         // Only trust the exact account mount, never an arbitrary ancestor.
@@ -138,16 +149,24 @@ namespace SessionSaverPlugin {
             var dev = devices.query_by_sysfs_path (path);
             return dev == null ? null : fixed_disk (dev);
         }
-        internal bool fixed_backing (string? disk, Gee.Set<string> seen) {
+        internal bool fixed_backing (string? disk, Gee.Set<string> seen, VolumeInfo volume) {
             if (disk == null) return false;
             if (!seen.add (disk)) return true;
             string slaves = disk + "/slaves";
             try {
+                // Inspect every mapper, including the physical volumes
+                // below LVM. An unknown mapper cannot prove ordinary storage.
+                if (Path.get_basename (disk).has_prefix ("dm-")) {
+                    string kind;
+                    FileUtils.get_contents (disk + "/dm/uuid", out kind);
+                    if (kind.has_prefix ("CRYPT-")) volume.crypt = true;
+                    else if (!kind.has_prefix ("LVM-")) return false;
+                }
                 var dir = Dir.open (slaves);
                 string? name;
                 while ((name = dir.read_name ()) != null) {
                     var path = Posix.realpath (slaves + "/" + name);
-                    if (path == null || !fixed_backing (backing_disk (path), seen)) return false;
+                    if (path == null || !fixed_backing (backing_disk (path), seen, volume)) return false;
                 }
             } catch (FileError e) {
                 // An unreadable backing chain cannot establish local storage.
@@ -165,9 +184,9 @@ namespace SessionSaverPlugin {
             if (dev == null && source.has_prefix ("/dev/"))
                 dev = devices.query_by_device_file (source);
             if (dev == null) return null;
-            bool fixed_storage = fixed_backing (fixed_disk (dev), new Gee.HashSet<string> ());
             var result = new VolumeInfo (dev.get_property ("ID_FS_UUID") ?? "",
-                dev.get_property ("ID_FS_TYPE") ?? "", !fixed_storage);
+                dev.get_property ("ID_FS_TYPE") ?? "");
+            result.removable = !fixed_backing (fixed_disk (dev), new Gee.HashSet<string> (), result);
             volumes[key] = result;
             return result;
         }
@@ -213,6 +232,49 @@ namespace SessionSaverPlugin {
             return device_info (parent);
         }
 
+        // The UUID alone cannot distinguish bind mounts or subvolumes.
+        // Match the root within the filesystem as well as the mount point.
+        private static string binding (Mount.Entry entry, VolumeInfo volume) {
+            string subtree = entry.fs_root () ?? "";
+            if (!volume.crypt || volume.removable || volume.id == "" || subtree == "") return "";
+            return volume.id.ascii_down () + ":" + entry.fs_type () + ":" + subtree;
+        }
+        private static bool system_mount (string root) {
+            return root == "/" || root == "/home" || root == Environment.get_home_dir () ||
+                root == login_home.once (account_home);
+        }
+
+        // List only verified, live, fixed data disks. Reuse inspect() for
+        // boot policy, mount shadowing, type and expected UUID checks.
+        public Json.Object candidates () {
+            var choices = new Json.Object ();
+            if (live == null || boot == null) return choices;
+            var iter = new Mount.Iterator ();
+            unowned Mount.Entry row;
+            while (boot.next (iter, out row) == 0) {
+                string root = row.target ();
+                if (root == null || !root.has_prefix ("/") || system_mount (root) ||
+                    row.network () || "_netdev" in (row.options () ?? "").split (",")) continue;
+                unowned var mounted = live.find (root);
+                if (mounted == null || mounted.network () || !local_type (mounted.fs_type () ?? "")) continue;
+                var device = device_info (mounted);
+                if (device == null || !device.crypt) continue;
+                var identity = binding (mounted, device);
+                if (identity == "" || !identity.validate () || !root.validate ()) continue;
+                var m = inspect (File.new_for_path (root).get_uri (), {}, null, true);
+                if (m.protected_id == identity && m.root == root && m.available)
+                    choices.set_string_member (root, identity);
+            }
+            return choices;
+        }
+
+        private string registered_root (string path) {
+            string root = "";
+            foreach (string point in registered.get_members ())
+                if (point.length > root.length && below (path, point)) root = point;
+            return root;
+        }
+
         // Save As may target a different file on the absent disk. Check both
         // its own fstab rule and the volume expected by the working document.
         public bool save_as_blocked (string uri, Json.Object d) {
@@ -236,7 +298,8 @@ namespace SessionSaverPlugin {
             return !target.available || !target.matches (d, false);
         }
 
-        public SourceMount inspect (string uri, string[] excluded, Json.Object? record = null) {
+        public SourceMount inspect (string uri, string[] excluded, Json.Object? record = null,
+                                    bool preview = false) {
             var result = new SourceMount ();
             if (uri == "") {
                 result.covered = true;
@@ -259,6 +322,12 @@ namespace SessionSaverPlugin {
             // or replaced. No read of the file itself is permitted in that case.
             result.covered = record != null && str (record, "source_mount") != "";
             result.blocked = true;
+            string saved = record == null ? "" : str (record, "protected_id");
+            string old_root = record == null ? "" : str (record, "source_mount");
+            // Revocation ends capture immediately. Still verify identity
+            // below so an attached file on the same disk can be saved.
+            if (saved != "" && saved != str (registered, old_root))
+                result.covered = false;
             // A missing fstab contributes no extra eligible disks. Only the
             // live table is required to verify the filesystem at this path.
             if (actual == null || live == null) return result;
@@ -272,10 +341,19 @@ namespace SessionSaverPlugin {
             if (entry == null) return result;
             string root = entry.target ();
             result.root = root;
+            if (!preview) {
+                // Never let the exposed directory underneath a missing
+                // volume (even a symlink out of it) become the source.
+                foreach (string test in new string[] {path, actual}) {
+                    var bound = registered_root (test);
+                    if (bound != "" && root != bound && !below (root, bound)) return result;
+                }
+                if (saved != "" && root != old_root) return result;
+            }
             unowned var configured = nearest (boot, actual);
             if (configured != null && configured.target () != root &&
                 below (configured.target (), root)) {
-                if (!result.covered && bare_manual_file (configured, root, actual))
+                if (!result.covered && saved == "" && bare_manual_file (configured, root, actual))
                     result.blocked = false;
                 return result;
             }
@@ -283,19 +361,18 @@ namespace SessionSaverPlugin {
             if (configured != null) {
                 var flags = (configured.options () ?? "").split (",");
                 if ("noauto" in flags || "_netdev" in flags || configured.network ()) {
-                    result.blocked = result.covered;
+                    result.blocked = result.covered || saved != "" || registered.has_member (root);
                     return result;
                 }
             }
             string fs = entry.fs_type () ?? "";
-            bool system = root == "/" || root == "/home" || root == Environment.get_home_dir () ||
-                root == login_home.once (account_home);
+            bool system = system_mount (root);
             if (root == "/tmp") {
                 unowned var base_mount = live.find ("/");
                 system = base_mount != null && entry.devno () == base_mount.devno ();
             }
             if ((!system && configured == null) || entry.network () || !local_type (fs)) {
-                result.blocked = result.covered;
+                result.blocked = result.covered || saved != "" || registered.has_member (root);
                 return result;
             }
             bool stacked = fs == "overlay" || fs == "ecryptfs";
@@ -305,10 +382,28 @@ namespace SessionSaverPlugin {
                 if (expected != "" && device.id != "" && expected.ascii_casecmp (device.id) != 0)
                     return result;
             }
+            if (!system && device != null && device.crypt && stacked) {
+                result.blocked = result.covered || saved != "" || registered.has_member (root);
+                result.covered = false;
+                return result;
+            }
+            if (!system && device != null && device.crypt) {
+                result.protected_id = binding (entry, device);
+                if (!preview && !registered.has_member (root)) {
+                    // Unregistered data disks keep native editing and
+                    // reference-only named layouts, including old records.
+                    result.covered = false;
+                    result.blocked = (old_root != "" && old_root != root) ||
+                        (saved != "" && saved != result.protected_id);
+                    return result;
+                }
+                if (result.protected_id == "" || (!preview && result.protected_id != str (registered, root)))
+                    return result;
+            } else if (!preview && (saved != "" || registered.has_member (root))) return result;
             if ((device != null && device.removable) ||
                 (fs == "fuseblk" && (device == null || device.type_name != "ntfs")) ||
                 (!system && !stacked && fs != "zfs" && device == null)) {
-                result.blocked = result.covered;
+                result.blocked = result.covered || saved != "" || registered.has_member (root);
                 return result;
             }
             result.relative = actual == root ? "" : actual.substring (root == "/" ? 1 : root.length + 1);
