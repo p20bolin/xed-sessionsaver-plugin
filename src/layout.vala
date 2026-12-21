@@ -105,11 +105,11 @@ namespace SessionSaverPlugin {
             location = safe_location (str (info, "source_uri"));
             if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters)) return;
             kind = Coverage.REFERENCE;
-            if (large || !location.has_prefix ("file:///")) return;
+            if (large || (!location.has_prefix ("file:///") && location != str (info, "source_uri"))) return;
             var disk = mounts.inspect (location, {}, info);
             if (!disk.covered) return;
             Posix.Stat st = {};
-            if (disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
+            if (!disk.remote && disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
                 st.st_size > limit) { large = true; return; }
             kind = Coverage.COVERED;
             if (disk.blocked) {
@@ -135,7 +135,8 @@ namespace SessionSaverPlugin {
                 d.set_boolean_member ("reference_only", true);
                 return d;
             }
-            d.set_string_member ("origin", str (info, "protected_id") == "" ? "local" : "protected");
+            d.set_string_member ("origin", !location.has_prefix ("file:///") ? "remote" :
+                (str (info, "protected_id") == "" ? "local" : "protected"));
             d.set_string_member ("display_name", File.new_for_uri (location).get_basename () ?? location);
             SourceMount.copy_identity (info, d);
             foreach (var key in new string[] {"encoding", "newline", "implicit_newline", "bom",

@@ -234,14 +234,15 @@ namespace SessionSaverPlugin {
                 yield owner.core.run (() => { disk = new Disk (info, filters, store.mounts (), limit); });
                 if (sequence != probe_sequence || meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
-                large_source = disk.status == "over size limit";
+                large_source = disk.status == "over size limit" && !(disk.mount.remote && detached);
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
                 if (disk.mount.available && disk.mount.protected_id != "") {
                     disk.mount.remember (meta);
                     inhibit_autosave ();
                 }
-                if (disk.mount.blocked && disk.allowed) mount_lost (initial);
+                if (disk.allowed && (disk.mount.blocked || (disk.mount.remote &&
+                    disk.status != "available" && !large_source)) && !detached) mount_lost (initial);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (detached && protected_source) indicate (str (meta, "source_status"));
                 else if (!detached) {
@@ -314,7 +315,7 @@ namespace SessionSaverPlugin {
             // belongs to the previous metadata and will be ignored.
             probing = false;
             meta = duplicate (d);
-            large_source = state == "over size limit";
+            large_source = state == "over size limit" && str (d, "origin") != "remote";
             recovered = draft != null;
             if (recovered) inhibit_autosave ();
             pending_load = false;
@@ -494,6 +495,10 @@ namespace SessionSaverPlugin {
                     // mount safe to write to via Xed's native save action.
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
+                    if (protected_source && !uri.has_prefix ("file:///")) {
+                        notice (owner.window, "Remote recovery is unavailable for this tab. Use Save As to keep a separate copy.");
+                        return;
+                    }
                     if (uri.has_prefix ("file:///")) {
                         bool blocked = true;
                         try {
@@ -542,7 +547,15 @@ namespace SessionSaverPlugin {
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
                     disk.mount.available) {
-                    if (save && protected_source) {
+                    if (save && disk.mount.remote) {
+                        if (state == "modified" && confirm (owner.window,
+                            "Save to this remote file? Check the connected account and location.\n" + str (d, "source_uri"))) {
+                            if (owner == null || before != revision || meta != initial) return;
+                            yield write_checked (d, disk, draft, false);
+                        } else if (state == "clean" && doc.get_modified ()) {
+                            remote_saved (disk, draft);
+                        }
+                    } else if (save && protected_source) {
                         // Native Save updates GtkSourceFile's modification
                         // time, undo save point and Xed’s backup policy.
                         int fd = -1;
@@ -666,13 +679,25 @@ namespace SessionSaverPlugin {
             } catch (Error e) { if (owner != null && prompt) notice (owner.window, e.message); }
             finally { checking = false; }
         }
+        // A checked GIO save bypasses Xed’s saved signal. Keep the existing
+        // tab and its undo history, including during Save Files and Session.
+        private void remote_saved (Disk verified, string draft) {
+            original = draft;
+            verified.establish (meta, draft);
+            meta.set_string_member ("draft_epoch", uuid ());
+            doc.set_modified (false);
+            owner.changed ();
+        }
+
         private async void write_checked (Json.Object d, Disk seen, string draft, bool create) throws Error {
             var store = owner.core.store;
             var filters = owner.core.exclusions ();
             var before = revision;
             var initial = meta;
             bool backup = new Settings ("org.x.editor.preferences.editor").get_boolean ("create-backup-copy");
-            yield owner.core.run (() => {
+            var core = owner.core;
+            Disk? verified = null;
+            Work write = () => {
                 string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
                 if (flag (d, "implicit_newline")) output += "\n";
                 if (str (d, "newline") == "CRLF") output = output.replace ("\n", "\r\n");
@@ -683,15 +708,34 @@ namespace SessionSaverPlugin {
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
+                if (seen.mount.remote) store.read (); // Recheck consent after a confirmation dialog.
                 seen.write_original (d, filters, bytes, create, store.mounts (), backup);
-            });
+                if (seen.mount.remote) {
+                    verified = new Disk (d, filters, store.mounts (), store.limit);
+                    if (verified.raw_hash != Checksum.compute_for_data (ChecksumType.SHA256, bytes))
+                        throw new IOError.FAILED ("Could not confirm the saved remote contents. Check the file and retry.");
+                }
+            };
+            try {
+                yield core.run (() => write ());
+            } catch (IOError.CANT_CREATE_BACKUP e) {
+                if (!seen.mount.remote || !backup) throw e;
+                if (owner == null || before != revision || initial != meta || core.store != store ||
+                    !confirm (owner.window, "The remote service cannot create a backup. Save once without a backup?\n" +
+                              str (d, "source_uri"))) return;
+                if (owner == null || before != revision || initial != meta || core.store != store) return;
+                backup = false;
+                yield core.run (() => write ());
+            }
             if (owner == null || before != revision || initial != meta) return;
             if (appended) {
                 owner.window.close_tab (tab);
                 // Only a checked write followed by our own tab removal
                 // counts as success for a waiting named save.
                 saved_and_closed = owner == null;
-            } else owner.reattach (this, d, null, draft);
+            } else if (verified != null && !detached && doc.get_location ()?.get_uri () == str (d, "source_uri"))
+                remote_saved (verified, draft);
+            else owner.reattach (this, d, null, draft);
         }
     }
 }

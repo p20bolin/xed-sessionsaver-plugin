@@ -62,9 +62,9 @@ subdir('data')
 
 store_tests = executable('store-tests',
     ['src/vault.vala', 'src/protection.vapi', 'tests/store.vala', 'tests/protection.vala',
-     'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/vault-mount.vala', 'tests/test-mounts.vala', 'tests/privacy.vala',
+     'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/vault-mount.vala', 'tests/remote.vala', 'tests/test-mounts.vala', 'tests/privacy.vala',
      'tests/layout.vala', 'src/layout.vala', 'tests/routing.vala', 'src/routing.vala', 'tests/manager.vala',
-     'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/merge-export.vala', 'src/mounts.vala', 'src/vault-mount.vala'],
+     'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/remote.vala', 'src/merge-export.vala', 'src/mounts.vala', 'src/vault-mount.vala'],
     link_with: protection,
     dependencies: mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
     vala_args: ['--pkg=posix'])

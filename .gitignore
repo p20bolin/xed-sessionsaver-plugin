@@ -33,6 +33,7 @@ coverage
 lcov.info
 
 tests/_test
+tests/__pycache__/
 
 *~
 .DS_Store

@@ -47,7 +47,8 @@ namespace SessionSaverPlugin {
             return;
         }
         var uri = dialog.get_uri ();
-        if (uri == null || !uri.has_prefix ("file:///")) return;
+        if (uri == null || (!uri.has_prefix ("file:///") &&
+            !str (w.tracked (window.get_active_document ()).meta, "protected_id").has_prefix ("remote:"))) return;
         if (!dialog.sensitive) {
             Signal.stop_emission_by_name (dialog, "response");
             return;
@@ -133,7 +134,7 @@ namespace SessionSaverPlugin {
         var p = w.core.settings;
         var toggles = new Gee.ArrayList<Gtk.CheckButton> ();
         string[] flags = {"automatic", "resume", "positions"};
-        string[] names = {"Checkpoint local documents and keep changes on quit",
+        string[] names = {"Checkpoint covered documents and keep changes on quit",
             "Resume the latest available window on blank launch", "Restore cursor and selection"};
         int row = 0;
         for (int i = 0; i < flags.length; i++) {
@@ -203,7 +204,14 @@ namespace SessionSaverPlugin {
         volumes.sensitive = w.core.store.encrypted && !w.core.incompatible;
         volumes.tooltip_text = "Encrypt and unlock recovery to select data disks and mounted vaults for offline editing.";
         volumes.clicked.connect (() => dialog.response (102));
-        grid.attach (volumes, 1, row++);
+        var remote = new Gtk.Button.with_mnemonic ("Remote _Folders…");
+        remote.sensitive = volumes.sensitive;
+        remote.tooltip_text = "Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB files.";
+        remote.clicked.connect (() => dialog.response (103));
+        var locations = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
+        locations.pack_start (volumes, true, true);
+        locations.pack_start (remote, true, true);
+        grid.attach (locations, 1, row++);
         dialog.get_content_area ().add (grid);
         dialog.show_all ();
         if (focus_exclusions) exclude.grab_focus ();
@@ -244,7 +252,7 @@ namespace SessionSaverPlugin {
         }
         dialog.destroy ();
         if (response == 101) protection_dialog.begin (w, false);
-        if (response == 102) mount_dialog.begin (w);
+        if (response == 102 || response == 103) mount_dialog.begin (w, response == 103);
     }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
@@ -693,6 +701,7 @@ namespace SessionSaverPlugin {
                                 var source = mounts.inspect (uri, excluded, d);
                                 if (!source.covered) state = "excluded";
                                 else if (!source.available) state = "unavailable";
+                                else if (source.remote) continue; // Opening the manager must not poll remote servers.
                                 else if (draft == null) state = file_status (File.new_for_uri (uri));
                                 else {
                                     var disk = new Disk (d, excluded, mounts, store.limit);

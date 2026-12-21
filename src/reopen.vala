@@ -52,6 +52,8 @@ namespace SessionSaverPlugin {
             if (uri != "" && draft == null) {
                 var source = mounts.inspect (uri, filters, d);
                 if (!source.covered) state = "omitted";
+                else if (source.remote && source.available && original != null)
+                    state = new Disk (d, filters, mounts, limit).status;
                 else state = source.available ? file_status (File.new_for_uri (uri)) : "unavailable";
                 return;
             }

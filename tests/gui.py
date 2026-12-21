@@ -50,6 +50,8 @@ def launch():
         if not module.exists():
             raise SystemExit('Build the fixture module with meson compile -C build mount-lab')
         shutil.copyfile(module, folder / 'DATA_HOME/xed/plugins/libsessionsaver.so')
+    if sys.argv[1:2] == ['--remote']:
+        env.update(GIO_USE_VFS='gvfs', GVFS_DISABLE_FUSE='1', no_proxy='127.0.0.1', NO_PROXY='127.0.0.1')
     command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
                'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                'inside', *sys.argv[1:]]
@@ -1990,6 +1992,131 @@ def offline_cycle(path, table, root, live, device=None):
                        (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'protected_mounts'))
             if device is None:
                 assert identity.encode() not in raw and b'fuse-nio-adapter' not in raw
+
+
+def remote_recovery():
+    import webdav
+
+    def mount(*args):
+        subprocess.run(['gio', 'mount', *args, dav.root], check=True, timeout=10, stdin=subprocess.DEVNULL)
+
+    def resume(matches):
+        app = encrypted_start()
+        keys(*password, 'Return')
+        wait_for_focused_xed(1, matches, 'recovered remote tab')
+        return app
+
+    def clean(title):
+        return title.startswith('notes.txt') and '[' not in title
+
+    def edited(title):
+        return title.startswith('*notes.txt') and '[' not in title
+
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    fresh_store('remote-store')
+    password = 'disposablephrase'
+    with webdav.server() as dav:
+        mount()
+        app = start(dav.uri)
+        wait_for_focused_xed(1, clean, 'open remote document')
+        recovery_preferences()
+        keys('Alt_L+k')
+        wait_for_dialog('Encrypt Recovery', 2)
+        keys(*password, 'Tab', *password, 'Return')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, clean, 'encrypted store ready')
+        recovery_preferences()
+        keys('Alt_L+f')
+        check_protection_dialog('Remote Folders')
+        keys('space', 'Alt_L+a')
+        wait_for_focused_xed(1, clean, 'remote folder selected')
+        quit_app(app)
+        mount('-u')
+        app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
+        keys('Control_L+End', 'z', 'Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Escape')
+        quit_app(app)
+        mount()
+        dav.denied = True
+        app = resume(lambda title: 'Source ' in title and title.startswith('*'))
+        keys('Control_L+End', 'x')
+        quit_app(app)
+        dav.denied = False
+        dav.data = b'else text\n'
+        app = resume(lambda title: 'Conflict' in title)
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Return')
+        quit_app(app)
+        assert not dav.writes
+        dav.data = b'base text\n'
+        app = resume(lambda title: 'Source returned' in title)
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, edited, 'reattached offline edits')
+        assert not dav.writes
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        dav.data = b'race text\n'
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, edited, 'still edited after refused save')
+        assert not dav.writes and dav.data == b'race text\n'
+        # A writer can also win after the last content check, at PUT.
+        dav.data = b'base text\n'
+        dav.race = True
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        keys('Return')
+        wait_for_focused_xed(1, edited, 'still edited after server refuses stale tag')
+        assert not dav.writes and dav.data == b'late edit\n'
+        dav.data = b'base text\n'
+        settings('true', 'create-backup-copy', 'org.x.editor.preferences.editor')
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        # This backend cannot make a backup. One-time consent is required.
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, clean, 'remote save complete')
+        assert dav.writes == [b'base textzx\n']
+        assert subprocess.check_output(['gsettings', 'get', 'org.x.editor.preferences.editor',
+                                        'create-backup-copy'], text=True).strip() == 'true'
+        settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+        keys('Control_L+End', 'b', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('p', 'Alt_L+f')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, clean, 'save remote file and layout')
+        assert dav.writes == [b'base textzx\n', b'base textzxb\n']
+        quit_app(app)
+        # A clean working copy should refresh without writing the remote file.
+        dav.data = b'current version\n'
+        app = resume(clean)
+        quit_app(app)
+        mount('-u')
+        app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
+        keys('Control_L+End', 'c')
+        quit_app(app)
+        dav.data = b'current versionc\n'
+        mount()
+        app = resume(clean)
+        quit_app(app)
+        assert len(dav.writes) == 2
+        mount('-u')
+        for file in Path(str(store) + '-encrypted').rglob('*'):
+            if file.is_file():
+                raw = file.read_bytes()
+                assert all(token not in raw for token in
+                           (b'remote_folders', b'127.0.0.1', b'notes.txt', b'base text'))
+    print('remote_recovery passed', flush=True)
 
 
 def encryption():
@@ -4121,6 +4248,9 @@ if __name__ == '__main__':
         requested = sys.argv[2:]
         if requested[:1] == ['--keyring']:
             scenarios = ['recovery_keyring']
+            requested = requested[1:]
+        elif requested[:1] == ['--remote']:
+            scenarios = ['remote_recovery']
             requested = requested[1:]
         elif requested[:1] == ['--vaults']:
             scenarios = ['protected_vault']

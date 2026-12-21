@@ -249,6 +249,7 @@ int main (string[] args) {
         decisions (folder, local);
         mounts (folder);
         vault_mounts (folder + "/vault-tests");
+        remote_tests (folder + "/remote-tests");
         stdout.printf ("Recovery tests passed\n");
         return 0;
     } catch (Error e) { stderr.printf ("%s\n", e.message); return 1; }

@@ -110,18 +110,42 @@ namespace SessionSaverPlugin {
         // Used on the coordinator's serial worker. The writer always
         // refreshes this view before accepting any queued protected edits.
         private Json.Object registrations = new Json.Object ();
+        private Json.Object remotes = new Json.Object ();
         public Mounts mounts () {
 #if MOUNT_LAB
             var result = new TestMounts (Environment.get_home_dir ());
 #else
             var result = new Mounts ();
 #endif
-            if (encrypted) result.registered = registrations;
+            if (encrypted) {
+                result.registered = registrations;
+                result.remotes = remotes;
+            }
             return result;
         }
         private void load_registrations (Catalog c) {
             registrations = encrypted && c.root.has_member ("protected_mounts") ?
                 duplicate (c.root.get_object_member ("protected_mounts")) : new Json.Object ();
+            remotes = encrypted && c.root.has_member ("remote_folders") ?
+                duplicate (c.root.get_object_member ("remote_folders")) : new Json.Object ();
+        }
+        public Catalog configure_remotes (Json.Object expected, Json.Object selected) throws Error {
+            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            // Resolve only newly selected connections, outside the writer lock.
+            var grants = new Json.Object ();
+            foreach (var parent in selected.get_members ()) {
+                string id = str (selected, parent);
+                if (expected.has_member (parent) && id == str (expected, parent))
+                    grants.set_string_member (parent, id);
+                else if (!expected.has_member (parent) && id == Remote.connection (parent))
+                    grants.set_string_member (parent, Remote.grant (id));
+                else throw new IOError.BUSY ("Remote connection changed. Reopen Remote Folders.");
+            }
+            return change ((c) => {
+                if (c.fallback || !remotes.equal (expected))
+                    throw new IOError.BUSY ("Remote permissions changed. Reopen Remote Folders.");
+                c.root.set_object_member ("remote_folders", grants);
+            });
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
                                          Mounts? table = null, bool allow_markers = false) throws Error {
@@ -449,6 +473,7 @@ namespace SessionSaverPlugin {
                 c.fallback = true;
                 // An older catalog cannot renew a revoked opt-in.
                 c.root.remove_member ("protected_mounts");
+                c.root.remove_member ("remote_folders");
             }
             load_registrations (c);
             return c;
@@ -781,7 +806,12 @@ namespace SessionSaverPlugin {
             for (uint i = 0; i < docs (s).get_length (); i++) {
                 var d = docs (s).get_object_element (i);
                 string binding = str (d, "protected_id");
-                if (binding != "" && (!encrypted || binding != str (registrations, str (d, "source_mount"))))
+                var uri = str (d, "source_uri");
+                if (uri != "" && !uri.has_prefix ("file:///")) {
+                    if ((!named (s) || !flag (d, "reference_only")) &&
+                        (!encrypted || !Remote.authorized (d, remotes)))
+                        throw new IOError.PERMISSION_DENIED ("Remote folder permission changed. Check Recovery Preferences.");
+                } else if (binding != "" && (!encrypted || binding != str (registrations, str (d, "source_mount"))))
                     throw new IOError.PERMISSION_DENIED ("Protected mount permission changed. Check Recovery Preferences.");
                 foreach (var kind in new string[] {"base","draft"}) {
                     string? text = snap.payloads[str (d, "document_id") + kind];
