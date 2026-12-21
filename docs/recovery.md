@@ -223,9 +223,11 @@ To continue separately, choose **Start New Encrypted Folder…** in **Unlock Rec
 
 **To return to an earlier encrypted folder or find one that moved**, mount its volume first. Use the following procedure if the path changed or you started a separate store. If the configured folder is back at the same path, simply unlock it.
 
-1. Switch only while recovery is locked. If it is already unlocked, turn off automatic unlock in **Password and Keyring…** if enabled, quit all Xed windows and launch Xed without arguments.
+1. Switch only while recovery is locked. If it is already unlocked, turn off automatic unlock in **Password and Keyring…** if enabled, quit all Xed windows and launch Xed without arguments. At **Unlock Recovery**, leave the current folder’s password blank.
 2. In **Unlock Recovery**, choose **Open Existing Encrypted Folder…**. Use **Browse…** or enter the absolute path of the private folder containing `key.header`. Enter that folder’s password and choose **Open**.
 3. Xed checks the password and reads a valid catalog before changing the setting. It refuses incomplete copies and folders retired by a move. Cancel or failure keeps the previous selection. A successful switch turns off automatic unlock and leaves the other folder and any remaining keyring entry alone.
+
+**Start New Encrypted Folder…** leaves the earlier folder available for switching back. Moving recovery through **Recovery Preferences…** retires the old folder to block stale writes. Its data remains on disk, but Xed cannot reopen it. If the destination volume is unavailable, reconnect it and select the destination folder.
 
 Each folder keeps its own sessions. Switching does not copy or merge work. Keep both locations and passwords if you plan to switch back. A plain launch follows your usual resume setting. If you opened a file while locked, use **Recovery Preferences…** to reach **Unlock Recovery**, then **Manage Sessions…** to open saved work alongside that file.
 

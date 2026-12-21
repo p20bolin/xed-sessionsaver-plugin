@@ -170,11 +170,13 @@ namespace SessionSaverPlugin {
             objects = path + "/objects";
             header = path + "/key.header";
         }
-        private void check_marker () throws Error {
+        private void check_marker (bool selecting = false) throws Error {
             var marker = path + "/moved";
             if (regular (marker)) {
                 if (private_bytes (marker).compare (new Bytes ("incomplete".data)) == 0)
                     throw new IOError.CLOSED ("This encrypted copy is incomplete. Retry from the original store into a different empty folder.");
+                if (selecting)
+                    throw new IOError.CLOSED ("This folder was retired when recovery moved. Choose the folder at the new location.");
                 throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
             }
         }
@@ -999,7 +1001,7 @@ namespace SessionSaverPlugin {
                 throw new IOError.NOT_FOUND ("Recovery folder not found. Check that the volume is mounted.");
             private_dir (destination);
             var dest = new Store (destination, version);
-            dest.check_marker ();
+            dest.check_marker (true);
             dest.unlock (password);
             dest.policy = policy;
             dest.retention = retention;

@@ -116,7 +116,10 @@ internal void protection_tests (string path) throws Error {
     var other = new Store (path + "-unavailable", 2);
     other.require_encryption = true;
     must_reject (() => other.open_encrypted (root, "new password"));
-    must_reject (() => other.open_encrypted (partial, password));
+    try {
+        other.open_encrypted (partial, password);
+        assert_not_reached ();
+    } catch (IOError.CLOSED e) { assert (e.message.contains ("incomplete")); }
     must_reject (() => other.open_encrypted (path + "-absent", password));
     assert (!FileUtils.test (path + "-absent", FileTest.EXISTS));
     private_dir (path + "-empty");
@@ -154,7 +157,15 @@ internal void protection_tests (string path) throws Error {
     assert (moved.encrypted && moved.restore (id, out damaged).payloads[doc + "draft"] == "private latest");
     inspect_locked (root);
     inspect_locked (moved.path);
-    must_reject (() => other.open_encrypted (root, "new password")); // retired
+    var marker = private_bytes (root + "/moved");
+    try {
+        other.open_encrypted (root, "new password");
+        assert_not_reached ();
+    } catch (IOError.CLOSED e) {
+        assert (e.message.contains ("retired") && !e.message.contains ("Restart"));
+    }
+    assert (marker.compare (private_bytes (root + "/moved")) == 0);
+    must_reject (() => reopened.change ((data) => {})); // The old writer stays blocked.
     must_reject (() => other.open_encrypted (moved.path, "wrong password"));
     string alias = path + "-alias";
     assert (Posix.symlink (moved.path, alias) == 0);

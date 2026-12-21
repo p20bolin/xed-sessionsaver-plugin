@@ -226,7 +226,7 @@ namespace SessionSaverPlugin {
                 if (!w.core.store.encrypted && !below (Filename.canonicalize (dir.text.strip ()), Environment.get_home_dir ()) &&
                     !confirm (dialog, "Move recovery outside your home directory?\n\nPlaintext drafts, filenames and session metadata may remain readable at rest on another disk, even if your home is encrypted. Private permissions are still required.")) continue;
                 if (!confirm (dialog, w.core.incompatible ? "Start a new recovery store here? The old folder will remain untouched." :
-                    "Copy and verify the recovery store in the new location?\nThe old folder will remain as a private backup.")) continue;
+                    "Copy and verify the recovery store in the new location?\nThe old folder will keep its data, but Xed will mark it as moved and refuse to reopen it.")) continue;
             }
             if (!apply_exclusions (w, dialog, skips.data)) {
                 retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
