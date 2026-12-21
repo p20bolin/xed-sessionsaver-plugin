@@ -5,6 +5,14 @@ namespace SessionSaverPlugin {
 
     internal delegate void Work () throws Error;
 
+    // A folder grant has a random ID and an exact desktop connection root.
+    // Keep save consent in memory only. The worker checks the cancellation
+    // token after its final read, including retries without a backup.
+    internal class RemoteConsent : Object {
+        public Cancellable guard = new Cancellable ();
+        public bool confirmed;
+    }
+
     // One FIFO for disk work. Only GTK-side continuations publish worker results.
     internal class Coordinator : Object {
         public Settings settings = new Settings (SCHEMA);
@@ -23,6 +31,35 @@ namespace SessionSaverPlugin {
         public signal void refreshed ();
         public signal void mount_policy_changed ();
         public signal void initialized ();
+        private VolumeMonitor? monitor;
+        private Gee.HashMap<string,RemoteConsent> consents = new Gee.HashMap<string,RemoteConsent> ();
+
+        public RemoteConsent remote_consent (string id) {
+            if (monitor == null) {
+                monitor = VolumeMonitor.get ();
+                monitor.mount_removed.connect (connection_changed);
+                monitor.mount_added.connect (connection_changed);
+            }
+            if (!consents.has_key (id)) consents[id] = new RemoteConsent ();
+            return consents[id];
+        }
+        private void connection_changed (GLib.Mount mount) {
+            var root = mount.get_root ().get_uri ();
+            if (!root.has_suffix ("/")) root += "/";
+            var entries = consents.map_iterator ();
+            while (entries.next ()) {
+                if (!Remote.matches (entries.get_key (), root)) continue;
+                entries.get_value ().guard.cancel ();
+                entries.unset ();
+            }
+        }
+        public void forget_remote (string id) {
+            var consent = consents[id];
+            if (consent == null) return;
+            consent.guard.cancel ();
+            consents.unset (id);
+        }
+
         private bool busy;
         private Gee.ArrayQueue<Job> pending = new Gee.ArrayQueue<Job> ();
         private class Job : Object {

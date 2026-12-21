@@ -420,6 +420,8 @@ namespace SessionSaverPlugin {
             bar.show_all ();
         }
         internal void indicate (string status) {
+            if (status == "unavailable" || status == "unreadable")
+                owner.core.forget_remote (str (meta, "protected_id"));
             string label = "Source " + status;
             if (status == "conflict") label = "Conflict";
             if (status == "available") label = "Source returned";
@@ -553,9 +555,7 @@ namespace SessionSaverPlugin {
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
                     disk.mount.available) {
                     if (save && disk.mount.remote) {
-                        if (state == "modified" && confirm (owner.window,
-                            "Save to this remote file? Check the connected account and location.\n" + str (d, "source_uri"))) {
-                            if (owner == null || before != revision || meta != initial) return;
+                        if (state == "modified") {
                             yield write_checked (d, disk, draft, false);
                         } else if (state == "clean" && doc.get_modified ()) {
                             remote_saved (disk, draft);
@@ -701,6 +701,15 @@ namespace SessionSaverPlugin {
             var initial = meta;
             bool backup = new Settings ("org.x.editor.preferences.editor").get_boolean ("create-backup-copy");
             var core = owner.core;
+            RemoteConsent? consent = null;
+            if (seen.mount.remote) {
+                consent = core.remote_consent (seen.mount.protected_id);
+                if (!consent.confirmed && !confirm (owner.window,
+                    "Save to this remote folder? Check the connected account and location.\n" +
+                    seen.mount.root + "\nXed will remember this folder for this run until you reconnect.")) return;
+                if (owner == null || doc == null || before != revision || meta != initial ||
+                    core.store != store || owner.core != core) return;
+            }
             Disk? verified = null;
             Work write = () => {
                 string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
@@ -714,10 +723,11 @@ namespace SessionSaverPlugin {
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
                 if (seen.mount.remote) store.read (); // Recheck consent after a confirmation dialog.
-                seen.write_original (d, filters, bytes, create, store.mounts (), backup);
+                seen.write_original (d, filters, bytes, create, store.mounts (), backup, consent?.guard);
                 if (seen.mount.remote) {
                     verified = new Disk (d, filters, store.mounts (), store.limit);
-                    if (verified.raw_hash != Checksum.compute_for_data (ChecksumType.SHA256, bytes))
+                    if (consent.guard.is_cancelled () ||
+                        verified.raw_hash != Checksum.compute_for_data (ChecksumType.SHA256, bytes))
                         throw new IOError.FAILED ("Could not confirm the saved remote contents. Check the file and retry.");
                 }
             };
@@ -732,6 +742,7 @@ namespace SessionSaverPlugin {
                 backup = false;
                 yield core.run (() => write ());
             }
+            if (consent != null) consent.confirmed = true;
             if (owner == null || before != revision || initial != meta) return;
             if (appended) {
                 owner.window.close_tab (tab);

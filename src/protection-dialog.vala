@@ -45,7 +45,7 @@ namespace SessionSaverPlugin {
             box.margin = 16;
             box.spacing = 12;
             var info = new Gtk.Label (remote ?
-                "Select trusted folders from files open in this window. Automatic recovery caches clean text and edits in this encrypted store for files directly in each folder. Exclusions and size limits apply. Reconnect with the same account. Clearing a selection stops caching and leaves earlier copies in place." :
+                "Select trusted folders from files open in this window. Automatic recovery caches clean text and edits in this encrypted store for files directly in each folder. Exclusions and size limits apply. Reconnect with the same account. Confirm the destination on the first save per folder and after reconnecting. Clearing a selection stops caching and leaves earlier copies in place." :
                 "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
             info.wrap = true;
             info.max_width_chars = 58;
@@ -79,7 +79,7 @@ namespace SessionSaverPlugin {
                 toggles[point] = button;
             }
             if (roots.is_empty) list.add (new Gtk.Label (remote ?
-                "Open a WebDAV, SFTP or SMB file using a URI without login details." :
+                "Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password." :
                 "No eligible disks or unlocked vaults detected."));
             dialog.show_all ();
             int response = dialog.run ();

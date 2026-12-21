@@ -105,8 +105,11 @@ namespace SessionSaverPlugin {
             location = safe_location (str (info, "source_uri"));
             if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters)) return;
             kind = Coverage.REFERENCE;
-            if (large || (!location.has_prefix ("file:///") && location != str (info, "source_uri"))) return;
-            var disk = mounts.inspect (location, {}, info);
+            if (large) return;
+            // Only the exact account-bearing URI can match a remote grant.
+            // Keep location sanitized for the separate named reference.
+            string source = location.has_prefix ("file:///") ? location : str (info, "source_uri");
+            var disk = mounts.inspect (source, {}, info);
             if (!disk.covered) return;
             Posix.Stat st = {};
             if (!disk.remote && disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
@@ -131,7 +134,8 @@ namespace SessionSaverPlugin {
             var d = new Json.Object ();
             d.set_string_member ("document_id", str (info, "document_id"));
             d.set_string_member ("source_uri", location);
-            if (kind == Coverage.REFERENCE) {
+            if (kind == Coverage.REFERENCE ||
+                (!location.has_prefix ("file:///") && location != str (info, "source_uri"))) {
                 d.set_boolean_member ("reference_only", true);
                 return d;
             }

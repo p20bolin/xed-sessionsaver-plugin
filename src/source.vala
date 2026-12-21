@@ -148,12 +148,15 @@ namespace SessionSaverPlugin {
         // Pin the parent before the final check. A disappearing mount cannot
         // redirect exclusive creation into its newly exposed mount directory.
         public void write_original (Json.Object d, string[] filters, uint8[] bytes,
-                                    bool create, Mounts? mounts = null, bool backup = false) throws Error {
+                                    bool create, Mounts? mounts = null, bool backup = false,
+                                    Cancellable? connection = null) throws Error {
             if (mount.remote) {
                 var current = new Disk (d, filters, mounts, limit);
                 if (create || !current.mount.remote || current.status != "available" ||
                     current.raw_hash != raw_hash || current.etag != etag)
                     throw new IOError.BUSY ("Remote source changed or disconnected. Retry to review the current version.");
+                if (connection == null || connection.is_cancelled ())
+                    throw new IOError.BUSY ("Remote connection changed. Check the account and retry.");
                 Remote.replace (File.new_for_uri (str (d, "source_uri")), bytes, etag, backup);
                 return;
             }

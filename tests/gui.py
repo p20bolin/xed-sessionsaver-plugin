@@ -2035,6 +2035,8 @@ def remote_recovery():
     fresh_store('remote-store')
     password = 'disposablephrase'
     with webdav.server() as dav:
+        dav.root = dav.root.replace('dav://', 'dav://tester@')
+        dav.uri = dav.root + dav.path.lstrip('/')
         mount()
         app = enroll_remote(dav, password)
         quit_app(app)
@@ -2094,14 +2096,57 @@ def remote_recovery():
         assert dav.writes == [b'base textzx\n']
         assert subprocess.check_output(['gsettings', 'get', 'org.x.editor.preferences.editor',
                                         'create-backup-copy'], text=True).strip() == 'true'
-        settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
-        keys('Control_L+End', 'b', 'Control_L+Alt_L+s')
-        wait_for_dialog('Save Session As', 2)
-        keys('p', 'Alt_L+f')
+        # Only the backup question repeats. Declining it must not write.
+        tag = dav.tag
+        keys('Control_L+End', 'b', 'Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Escape')
+        wait_for_focused_xed(1, edited, 'declined backup exception')
+        assert dav.writes == [b'base textzx\n']
+        keys('Control_L+s')
         wait_for_dialog('', 2)
         keys('Left', 'Return')
+        wait_for_focused_xed(1, remote_clean, 'second conditional save')
+        assert dav.attempts[-1] == tag and dav.data == b'base textzxb\n'
+        settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+        tag = dav.tag
+        keys('Control_L+End', 'k', 'Control_L+Alt_L+s')
+        wait_for_dialog('Save Session As', 2)
+        keys('p', 'Alt_L+f')
         wait_for_focused_xed(1, remote_clean, 'save remote file and layout')
-        assert dav.writes == [b'base textzx\n', b'base textzxb\n']
+        assert dav.attempts[-1] == tag and dav.data == b'base textzxbk\n'
+        # A remount of the same URI in the same Xed process needs fresh consent.
+        mount('-u')
+        keys('Control_L+End', 'v', 'Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Escape')
+        wait_for_focused_xed(1, lambda title: 'Source unavailable' in title, 'detached while disconnected')
+        mount()
+        # GVfs can still report the old daemon during a fast remount.
+        # Retry explicitly until Xed offers reattachment, never Save As.
+        for _ in range(8):
+            keys('Control_L+s')
+            wait_for_dialog('', 2)
+            if any('Source returned' in title for title in windows()):
+                break
+            assert any('Source unavailable' in title for title in windows()), windows()
+            keys('Escape')
+            wait_for_focused_xed(1, lambda title: 'Source unavailable' in title, 'old mount released')
+        else:
+            raise AssertionError('GVfs did not return the remounted file')
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, edited, 'reattached in same process')
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Escape')
+        wait_for_focused_xed(1, edited, 'remount confirmation canceled')
+        assert len(dav.writes) == 3
+        tag = dav.tag
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_focused_xed(1, remote_clean, 'remounted folder confirmed')
+        assert dav.attempts[-1] == tag and dav.data == b'base textzxbkv\n'
         quit_app(app)
         # A clean working copy should refresh without writing the remote file.
         dav.data = b'current version\n'
@@ -2115,13 +2160,13 @@ def remote_recovery():
         mount()
         app = resume(remote_clean)
         quit_app(app)
-        assert len(dav.writes) == 2
+        assert len(dav.writes) == 4
         mount('-u')
         for file in Path(str(store) + '-encrypted').rglob('*'):
             if file.is_file():
                 raw = file.read_bytes()
                 assert all(token not in raw for token in
-                           (b'remote_folders', b'127.0.0.1', b'notes.txt', b'base text'))
+                           (b'remote_folders', b'tester', b'127.0.0.1', b'notes.txt', b'base text'))
     print('remote_recovery passed', flush=True)
 
 
@@ -2193,9 +2238,7 @@ def remote_close():
         tag = dav.tag
         keys('End', 'x', 'Control_L+w')
         wait_for_dialog('', 2)
-        keys('Return')
-        wait_for_dialog('', 2)
-        keys('Left', 'Return')
+        keys('Return')  # Same folder and connection as Close All, no second destination prompt.
         wait_for_focused_xed(1, lambda title: 'notes.txt' not in title, 'single close finished')
         assert len(dav.attempts) == 2 and dav.attempts[-1] == tag and dav.data == b'base textzx\n'
 

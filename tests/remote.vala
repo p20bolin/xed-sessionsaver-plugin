@@ -2,14 +2,21 @@
 using SessionSaverPlugin;
 
 internal void remote_tests (string path) throws Error {
-    string root = "davs://example.org/";
+    string root = "davs://tester@example.org/";
     string parent = root + "project/";
     string uri = parent + "file%20name";
     foreach (var scheme in new string[] {"sftp", "dav", "davs", "smb"}) {
         string folder = scheme + "://example.org:443/share/";
         assert (Remote.folder (folder + "text.txt") == folder);
+        string account = scheme + "://user@example.org:443/share/";
+        assert (Remote.folder (account + "text.txt") == account);
+        assert (safe_location (account + "text.txt") == folder + "text.txt");
     }
-    foreach (var bad in new string[] {"https://example.org/file", "dav://user@example.org/file",
+    foreach (var bad in new string[] {"https://example.org/file", "dav://@example.org/file",
+             "dav://user:@example.org/file", "smb://user;token@example.org/file",
+             "sftp://user%3Asecret@example.org/file", "sftp://user%253Asecret@example.org/file",
+             "sftp://user%0Ahost@example.org/file", "sftp://user%3Bkey@example.org/file",
+             "dav://user:pass@user@example.org/file", "dav://user@example.org/file?key=value",
              "sftp://user:secret@example.org/file", uri + "?token=secret", uri + "#secret",
              parent + "../child", parent + "%2E%2E/child", parent + "/child", parent + "a%2Fb",
              parent + "a%5Cb", parent + "a%00b", parent + "a%0Ab", parent + "a;key=value", parent})
@@ -25,6 +32,8 @@ internal void remote_tests (string path) throws Error {
     var id = Remote.grant (root);
     permissions.set_string_member (parent, id);
     assert (Remote.matches (id, root) && !Remote.matches (id, parent));
+    assert (!Remote.matches (id, "davs://other@example.org/"));
+    assert (!Remote.matches (id, "davs://example.org/"));
     var d = document (uri, "file name");
     var volume = new SourceMount ();
     volume.root = parent;
@@ -51,9 +60,12 @@ internal void remote_tests (string path) throws Error {
     var offline = new Disk (d, {}, table);
     assert (offline.allowed && offline.status == "unavailable" && !offline.can_recreate);
     assert (!table.inspect (uri, {parent}, d).covered);
+    assert (!table.inspect (uri, {"davs://example.org/project/"}, d).covered);
     assert (!table.inspect (uri, {}, null).covered);
     assert (table.save_as_blocked (uri, d));
     foreach (var changed in new string[] {parent + "other", parent + "nested/child",
+                                          "davs://other@example.org/project/file%20name",
+                                          "davs://example.org/project/file%20name",
                                           root + "project2/file%20name", uri + "?secret"}) {
         var altered = duplicate (d);
         altered.set_string_member ("source_uri", changed);
@@ -61,10 +73,15 @@ internal void remote_tests (string path) throws Error {
     }
     var tab = new LayoutTab (d, "file", true, false, false);
     tab.classify (table, {});
-    assert (tab.kind == Coverage.COVERED && !tab.reference ().has_member ("draft_object"));
+    var reference = tab.reference ();
+    assert (tab.kind == Coverage.COVERED && flag (reference, "reference_only"));
+    assert (reference.get_size () == 3 && str (reference, "source_uri") == safe_location (uri));
+    assert (!encode (reference).contains ("tester"));
     store.commit (snap, 0);
     bool damaged;
     var restored = store.restore (str (snap.record, "session_id"), out damaged);
+    var recovered = docs (restored.record).get_object_element (0);
+    assert (str (recovered, "source_uri") == uri && Remote.authorized (recovered, store.mounts ().remotes));
     assert (!damaged && restored.payloads[str (d, "document_id") + "base"] == "remote base");
     assert (restored.payloads[str (d, "document_id") + "draft"] == "remote draft");
     must_reject (() => { store.configure_remotes (empty, empty); });

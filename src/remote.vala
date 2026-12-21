@@ -5,13 +5,33 @@ namespace SessionSaverPlugin {
     internal class Remote : Object {
         private const string PREFIX = "remote:";
 
+        // Login names belong only to encrypted grants and working copies.
+        // Compare both round trips so the only difference from a sanitized
+        // reference is the account, never a password or a hidden parameter.
+        private static bool valid_address (string uri) {
+            var safe = safe_location (uri);
+            if (safe == null) return false;
+            if (uri == safe) return true;
+            try {
+                var parsed = Uri.parse (uri, UriFlags.ENCODED_PATH |
+                    UriFlags.HAS_PASSWORD | UriFlags.HAS_AUTH_PARAMS);
+                var user = parsed.get_user ();
+                if (user == null || user.strip () == "" || parsed.get_password () != null ||
+                    parsed.get_auth_params () != null || parsed.get_query () != null ||
+                    parsed.get_fragment () != null) return false;
+                foreach (var separator in new string[] {":", ";", "/", "\\", "\r", "\n", "\t", "%", "="})
+                    if (user.contains (separator)) return false;
+                return parsed.to_string () == uri && parsed.to_string_partial (UriHideFlags.USERINFO) == safe;
+            } catch (UriError e) { return false; }
+        }
+
         // Unlike a layout reference, a writable identity must survive a
         // round-trip unchanged. Never strip credentials and then authorize
         // a different URI, or conflate escaped separators and dot segments.
         public static string? folder (string uri) {
             if (!(uri.has_prefix ("dav://") || uri.has_prefix ("davs://") ||
                   uri.has_prefix ("sftp://") || uri.has_prefix ("smb://")) ||
-                uri != safe_location (uri) || uri.has_suffix ("/")) return null;
+                !valid_address (uri) || uri.has_suffix ("/")) return null;
             int slash = uri.index_of_char ('/', uri.index_of ("://") + 3);
             if (slash < 0) return null;
             foreach (var part in uri.substring (slash + 1).split ("/")) {
@@ -32,7 +52,7 @@ namespace SessionSaverPlugin {
                 var file = File.new_for_uri (parent);
                 if (file.is_native ()) return null;
                 var root = file.find_enclosing_mount (cancel).get_root ().get_uri ();
-                if (root != safe_location (root)) return null;
+                if (!valid_address (root)) return null;
                 if (!root.has_suffix ("/")) root += "/";
                 return parent.has_prefix (root) ? root : null;
             } catch (Error e) { return null; }
