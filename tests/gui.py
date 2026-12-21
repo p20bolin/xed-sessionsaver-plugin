@@ -45,7 +45,7 @@ def launch():
         raise SystemExit('Run the GUI suite from a private checkout on an eligible local disk.')
     subprocess.run([sys.executable, str(ROOT / 'build-aux/install-local.py')],
                    env=env, check=True, stdout=subprocess.DEVNULL)
-    if sys.argv[1:2] == ['--mounts']:
+    if sys.argv[1:2] in (['--mounts'], ['--vaults']):
         module = ROOT / 'build/libmount-lab.so'
         if not module.exists():
             raise SystemExit('Build the fixture module with meson compile -C build mount-lab')
@@ -1839,6 +1839,30 @@ def protected_disk():
     assert shared['origin'] == 'local' and 'protected_id' not in shared
     assert payload(shared) == 'originaltexta' and path.read_text() == 'originaltext\n'
 
+    offline_cycle(path, table, root, live, device)
+    print('protected_disk passed', flush=True)
+
+
+def protected_vault():
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    point = Path('locked-volume').resolve()
+    point.mkdir()
+    path = point / 'private-file.txt'
+    path.write_text('originaltext\n')
+    mount = str(point).replace(' ', '\\040')
+    root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
+    # Enrollment checks the mount ID of the opened directory and marker.
+    # Use the real fixture directory's ID even though the table is synthetic.
+    with path.open() as source:
+        info = Path(f'/proc/self/fdinfo/{source.fileno()}').read_text()
+        mid = re.search(r'mnt_id:\s*(\d+)', info)[1]
+    live = root + f'{mid} 1 0:45 / {mount} rw - fuse.fuse-nio-adapter fuse-nio-adapter rw,user_id={os.getuid()}\n'
+    offline_cycle(path, Path('mountinfo'), root, live)
+    print('protected_vault passed', flush=True)
+
+
+def offline_cycle(path, table, root, live, device=None):
+    marker = path.parent / '.xed-recovery-id'
     fresh_store('disk-store')
     table.write_text(live)
     app = start(str(path))
@@ -1854,7 +1878,21 @@ def protected_disk():
     keys('Alt_L+m')
     check_protection_dialog('Protected Mounts')
     keys('space', 'Alt_L+a')
+    if device is None:
+        wait_for_dialog('', 2)
+        keys('Return')  # Cancel is the default. Do not touch the vault.
+        wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'vault enrollment canceled')
+        assert not marker.exists()
+        recovery_preferences()
+        keys('Alt_L+m')
+        wait_for_dialog('Protected Mounts', 2)
+        keys('space', 'Alt_L+a')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
+    if device is None:
+        identity = marker.read_text()
+        assert len(identity) == 36
     quit_app(app)
     sealed = Path(str(store) + '-encrypted')
 
@@ -1873,21 +1911,31 @@ def protected_disk():
     keys('Escape')
     quit_app(app)
     assert path.read_text() == 'unrelated\n'
+    if device is None:
+        marker.unlink()
     table.write_text(live.replace('/dev/dm-0', '/dev/other'))
     app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
     keys('Control_L+End', 'g')
     quit_app(app)
-    # The same UUID on an unidentified mapper is also a replacement.
-    # Keep the enrolled draft editable without touching that volume.
+    # The same path with an unidentified mapper or a different vault
+    # must keep the enrolled draft editable without touching that volume.
     table.write_text(live)
-    (device / 'dm/uuid').write_text('unknown-fixture')
+    if device is None:
+        assert not marker.exists()
+        marker.write_text('ba1d4ac3-491c-4be3-bc29-e1f8f8a87e90')
+    else:
+        (device / 'dm/uuid').write_text('unknown-fixture')
     app = resume(lambda title: 'Source unavailable' in title and title.startswith('*'))
     keys('Control_L+End', 'm', 'Control_L+s')
     wait_for_dialog('', 2)
     keys('Escape')
     quit_app(app)
     assert path.read_text() == 'unrelated\n'
-    (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
+    if device is None:
+        assert marker.read_text() == 'ba1d4ac3-491c-4be3-bc29-e1f8f8a87e90'
+        marker.write_text(identity)
+    else:
+        (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
     app = resume(lambda title: 'Conflict' in title)
     keys('Control_L+s')
     wait_for_dialog('', 2)
@@ -1940,7 +1988,8 @@ def protected_disk():
             raw = file.read_bytes()
             assert all(token not in raw for token in
                        (b'locked-volume', b'private-file', b'originaltext', b'changedoutside', b'volume-a', b'protected_mounts'))
-    print('protected_disk passed', flush=True)
+            if device is None:
+                assert identity.encode() not in raw and b'fuse-nio-adapter' not in raw
 
 
 def encryption():
@@ -4072,6 +4121,9 @@ if __name__ == '__main__':
         requested = sys.argv[2:]
         if requested[:1] == ['--keyring']:
             scenarios = ['recovery_keyring']
+            requested = requested[1:]
+        elif requested[:1] == ['--vaults']:
+            scenarios = ['protected_vault']
             requested = requested[1:]
         elif requested[:1] == ['--mounts']:
             scenarios = ['protected_disk']

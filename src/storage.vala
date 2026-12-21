@@ -124,18 +124,25 @@ namespace SessionSaverPlugin {
                 duplicate (c.root.get_object_member ("protected_mounts")) : new Json.Object ();
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
-                                         Mounts? table = null) throws Error {
+                                         Mounts? table = null, bool allow_markers = false) throws Error {
             if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
             return change ((c) => {
                 if (c.fallback || !registrations.equal (expected))
                     throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
-                var live = (table ?? mounts ()).candidates ();
+                var sources = table ?? mounts ();
+                var live = sources.candidates ();
+                var approved = duplicate (selected);
                 foreach (var root in selected.get_members ()) {
                     var id = str (selected, root);
                     if (id == "" || (id != str (expected, root) && id != str (live, root)))
                         throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
+                    if (id.has_prefix (VaultMount.OFFER)) {
+                        if (!allow_markers || expected.has_member (root))
+                            throw new IOError.PERMISSION_DENIED ("Confirm vault registration first.");
+                        approved.set_string_member (root, sources.enroll_vault (root, id));
+                    }
                 }
-                c.root.set_object_member ("protected_mounts", duplicate (selected));
+                c.root.set_object_member ("protected_mounts", approved);
             });
         }
 

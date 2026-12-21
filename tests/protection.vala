@@ -21,7 +21,7 @@ private void inspect_locked (string folder) throws Error {
         var hex = new StringBuilder ();
         foreach (uint8 b in content.get_data ()) hex.append_printf ("%02x", b);
         foreach (var word in new string[] {"private", "original", "file://", "session_id",
-                                          "named_save_history", "protected_mounts", "volume-a", "private edit", "draft_object", "password"}) {
+                                          "named_save_history", "protected_mounts", "volume-a", "fuse-nio-adapter", "test vault", "private edit", "draft_object", "password"}) {
             var pattern = new StringBuilder ();
             foreach (uint8 b in word.data) pattern.append_printf ("%02x", b);
             assert (!hex.str.contains (pattern.str));

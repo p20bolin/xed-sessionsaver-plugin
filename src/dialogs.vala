@@ -201,7 +201,7 @@ namespace SessionSaverPlugin {
         grid.attach (protect, 0, row, 1);
         var volumes = new Gtk.Button.with_mnemonic ("Protected _Mounts…");
         volumes.sensitive = w.core.store.encrypted && !w.core.incompatible;
-        volumes.tooltip_text = "Encrypt and unlock recovery to select data disks for offline editing.";
+        volumes.tooltip_text = "Encrypt and unlock recovery to select data disks and mounted vaults for offline editing.";
         volumes.clicked.connect (() => dialog.response (102));
         grid.attach (volumes, 1, row++);
         dialog.get_content_area ().add (grid);

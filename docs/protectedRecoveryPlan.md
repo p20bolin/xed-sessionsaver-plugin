@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. The first offline group covers [fixed encrypted data disks](recovery.md#protected-data-disks). Vaults and remote sources remain separate review groups.
+**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. This group adds [Cryptomator FUSE vaults](recovery.md#cryptomator-fuse-vaults). Remote sources including WebDAV follow separately.
 
 ## 1. Scope and goals
 
@@ -116,18 +116,29 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 
 - [x] Register separately encrypted boot data volumes, including dm-crypt beneath LVM, and preserve ordinary recovery on a shared system container.
 - [x] Exercise clean caching, offline edits, reconnection, explicit saves and conflicts for that group.
-- [ ] Extend protected source registration and mount identification to dynamically mounted vaults.
-- [ ] Implement remote source preferences.
-- [ ] Cache clean documents and modified drafts.
-- [ ] Implement offline editing and reconnection.
-- [ ] Implement protected-document conflict and merge workflows.
-- [ ] Validate using a disposable Cryptomator vault and controlled remote storage.
+- [x] Register dynamically mounted Cryptomator FUSE vaults.
+- [x] Exercise clean caching, offline edits, reconnection and conflicts with simulated mounts and validate the offline cycle with a disposable Cryptomator vault.
+- [ ] Implement remote source preferences including WebDAV.
+- [ ] Cache clean remote documents and modified drafts.
+- [ ] Implement remote offline editing and reconnection.
+- [ ] Verify conflict and merge workflows across protected disks, vaults and remote sources.
+- [ ] Validate using controlled remote storage.
 
 #### Fixed encrypted disks
 
 The encrypted catalog holds per-mount permissions. Registration binds the absolute mount point to the mounted subtree, filesystem type and UUID. The worker checks the device mapper and its backing disks. A protected automatic record carries this identity and a complete base even when clean. Named layouts remain references. Removing permission prevents queued edits from being published under obsolete consent.
 
 The storage fixtures exercise both mapper orders, shared and separate containers, mixed backing devices, revocation, plaintext refusal for protected records, mismatched disks and subtrees. The `--mounts` GUI lab changes the mount table between launches while retaining a writable unrelated file at the exposed path. The exercise checks clean offline editing, conflict detection, reattachment and an explicit save. A separate offline virtual machine exercised direct dm-crypt, LVM over dm-crypt and plain LVM on disposable block devices. With the probe rooted on a sibling logical volume, it covered the shared container and excluded the independently encrypted volume. Xed resumed a clean cached file after unmounting the encrypted LVM volume, retained the offline edit, then reattached after remount. Only the subsequent Save changed the file.
+
+#### Dynamic vaults
+
+The Linux FUSE mount ID is temporary. Use it to recheck the selected mount and the open directory and marker descriptors during enrollment. With explicit consent, read or create a random UUID in `.xed-recovery-id` inside the unlocked vault. Bind the encrypted registration to the mount path, adapter type and UUID. Retain the relative path on each document. Never create the identifier on restore or retry. A clone carrying the same marker can match. Registration depends on the user recognizing a trusted vault.
+
+**Known limit.** The storage worker checks the identifier when inspecting a registered vault. If the FUSE service stops responding, checkpoints for all windows in that Xed process can stall. Registration also holds the catalog writer lock while checking and creating identifiers, so other processes using that store can be delayed. The lock lets Xed reject a stale selection before writing inside the vault.
+
+Storage tests cover owner and adapter selection, stale consent, invalid or symlinked markers and revocation. The `--vaults` Xed fixture covers cancellation, offline edits, missing and mismatched identifiers, conflict decisions, explicit saving and checks for plaintext in the encrypted store.
+
+In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through Cryptomator 1.20.0’s CryptoFS and FUSE NIO Adapter libraries (`fuse.fuse-nio-adapter`). The regular plugin registered the vault, cached a clean document, resumed it after unmount and retained an offline edit across restart. After remount, reattachment left the file unchanged until an explicit save. This exercised the filesystem through the libraries. Desktop unlock, reboot and other adapters still need separate acceptance checks.
 
 ### Phase 2C — Acceptance and rollout
 

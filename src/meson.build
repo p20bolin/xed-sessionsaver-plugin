@@ -25,6 +25,7 @@ sources = files(
     'source.vala',
     'merge-export.vala',
     'mounts.vala',
+    'vault-mount.vala',
     'coordinator.vala',
     'lifecycle.vala',
 )
