@@ -110,6 +110,7 @@ namespace SessionSaverPlugin {
         // Used on the coordinator's serial worker. The writer always
         // refreshes this view before accepting any queued protected edits.
         private Json.Object registrations = new Json.Object ();
+        private Json.Object addresses = new Json.Object ();
         private Json.Object remotes = new Json.Object ();
         public Mounts mounts () {
 #if MOUNT_LAB
@@ -119,6 +120,7 @@ namespace SessionSaverPlugin {
 #endif
             if (encrypted) {
                 result.registered = registrations;
+                result.addresses = addresses;
                 result.remotes = remotes;
             }
             return result;
@@ -126,6 +128,8 @@ namespace SessionSaverPlugin {
         private void load_registrations (Catalog c) {
             registrations = encrypted && c.root.has_member ("protected_mounts") ?
                 duplicate (c.root.get_object_member ("protected_mounts")) : new Json.Object ();
+            addresses = encrypted && c.root.has_member ("share_addresses") ?
+                duplicate (c.root.get_object_member ("share_addresses")) : new Json.Object ();
             remotes = encrypted && c.root.has_member ("remote_folders") ?
                 duplicate (c.root.get_object_member ("remote_folders")) : new Json.Object ();
         }
@@ -186,6 +190,25 @@ namespace SessionSaverPlugin {
                     } else approved.set_string_member (root, id);
                 }
                 c.root.set_object_member ("protected_mounts", approved);
+                if (kind == MountGroup.NETWORK) {
+                    sources.addresses = addresses;
+                    c.root.set_object_member ("share_addresses", sources.retain_addresses (approved));
+                }
+            });
+        }
+
+        public Catalog reconnect_share (AddressChange offer, Mounts? table = null) throws Error {
+            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            return change ((c) => {
+                var live = table ?? mounts ();
+                live.registered = registrations;
+                live.addresses = addresses;
+                if (c.fallback || !offer.matches (live.address_change (offer.root)))
+                    throw new IOError.BUSY ("The network share changed again. Check the connection and retry.");
+                var updated = duplicate (addresses);
+                string original = str (updated, offer.grant).split ("|")[0];
+                updated.set_string_member (offer.grant, original + "|" + offer.current);
+                c.root.set_object_member ("share_addresses", updated);
             });
         }
 
@@ -492,6 +515,7 @@ namespace SessionSaverPlugin {
                 c.fallback = true;
                 // An older catalog cannot renew a revoked opt-in.
                 c.root.remove_member ("protected_mounts");
+                c.root.remove_member ("share_addresses");
                 c.root.remove_member ("remote_folders");
             }
             load_registrations (c);
@@ -535,6 +559,22 @@ namespace SessionSaverPlugin {
                 catch (Error e) { expired = null; }
             }
             if (!edit (c)) return c;
+            // An exact match can upgrade a registration made before
+            // address confirmations were supported. Never infer a missing
+            // address from a share that has already changed.
+            if (encrypted && !c.fallback && c.root.has_member ("protected_mounts")) {
+                var grants = c.root.get_object_member ("protected_mounts");
+                var known = c.root.has_member ("share_addresses") ?
+                    c.root.get_object_member ("share_addresses") : new Json.Object ();
+                foreach (var point in grants.get_members ()) {
+                    string grant = str (grants, point);
+                    if (!grant.has_prefix (NetworkShare.PREFIX) || known.has_member (grant)) continue;
+                    var table = mounts ();
+                    table.addresses = known;
+                    c.root.set_object_member ("share_addresses", table.retain_addresses (grants));
+                    break;
+                }
+            }
             c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             var manifest = serialize (c);
             if (verify != null) verify ();

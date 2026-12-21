@@ -102,6 +102,10 @@ namespace SessionSaverPlugin {
         public int mount_id;
         public string share_rules = "";
         public bool offline_rules;
+        public AddressChange? address_change;
+        public string unavailable_status {
+            get { return address_change == null ? "unavailable" : AddressChange.STATUS; }
+        }
         public bool network { get { return protected_id.has_prefix (NetworkShare.PREFIX); } }
         public bool remote { get { return protected_id.has_prefix ("remote:"); } }
         public bool available;
@@ -155,6 +159,7 @@ namespace SessionSaverPlugin {
         // Supplied from the unlocked catalog only. Paths and volume IDs
         // must never be written to the desktop settings backend.
         internal Json.Object registered = new Json.Object ();
+        internal Json.Object addresses = new Json.Object ();
         internal Json.Object remotes = new Json.Object ();
 
         // HOME can point inside the login mount (e.g. an isolated test run).
@@ -389,11 +394,52 @@ namespace SessionSaverPlugin {
             return group;
         }
 
-        private string network_identity (Mount.Entry entry) {
+        private string network_identity (Mount.Entry entry, bool check_address = true) {
             string point = entry.target ();
             if (point == null || !point.validate () || !point.has_prefix ("/") || system_mount (point) ||
                 point == "/tmp" || live.find (point) != entry) return "";
-            return NetworkShare.identity (entry);
+            string grant = str (registered, point);
+            string saved = str (addresses, grant);
+            if (!check_address || saved == "") return NetworkShare.identity (entry);
+            var pair = saved.split ("|");
+            if (pair.length != 2 || pair[1] == "" || NetworkShare.address (entry) != pair[1]) return "";
+            return NetworkShare.identity (entry, pair[0]);
+        }
+
+        // Retain the registration UUID and all document associations.
+        // Earlier builds stored only a fingerprint, so learn their address
+        // only when the original mapping still matches in full.
+        public Json.Object retain_addresses (Json.Object approved) {
+            var kept = new Json.Object ();
+            foreach (var point in approved.get_members ()) {
+                string grant = str (approved, point);
+                if (!grant.has_prefix (NetworkShare.PREFIX)) continue;
+                if (addresses.has_member (grant)) {
+                    kept.set_string_member (grant, str (addresses, grant));
+                    continue;
+                }
+                unowned var entry = live == null ? null : live.find (point);
+                if (entry == null || !MountGrant.matches (grant, network_identity (entry, false),
+                                                           MountGroup.NETWORK)) continue;
+                string addr = NetworkShare.address (entry);
+                kept.set_string_member (grant, addr == "" ? "" : addr + "|" + addr);
+            }
+            return kept;
+        }
+
+        public AddressChange? address_change (string root) {
+            string grant = str (registered, root);
+            if (!grant.has_prefix (NetworkShare.PREFIX) || live == null) return null;
+            var pair = str (addresses, grant).split ("|");
+            if (pair.length != 2 || pair[0] == "" || pair[1] == "") return null;
+            unowned var entry = live.find (root);
+            if (entry == null || network_identity (entry, false) == "") return null;
+            string current = NetworkShare.address (entry);
+            if (current == "" || current == pair[1] ||
+                !MountGrant.matches (grant, NetworkShare.identity (entry, pair[0]), MountGroup.NETWORK))
+                return null;
+            return new AddressChange () { root = root, grant = grant, previous = pair[1],
+                                         current = current, mount_id = entry.mount_id () };
         }
 
         private Json.Object managed_candidates (MountGroup kind) {
@@ -625,7 +671,7 @@ namespace SessionSaverPlugin {
                 result.covered = false;
             // A missing fstab contributes no extra eligible disks. Only the
             // live table is required to verify the filesystem at this path.
-            if (actual == null || live == null || result.offline_rules) return result;
+            if (actual == null || live == null) return result;
             // A symlink within a bare nofail directory must not bypass its
             // missing mount by pointing back onto the root filesystem.
             if (actual != path) {
@@ -661,7 +707,13 @@ namespace SessionSaverPlugin {
                 var kind = MountGrant.group (grant);
                 if (kind == MountGroup.NETWORK && path != actual) return result;
                 string identity = kind == MountGroup.NETWORK ? network_identity (entry) : removable_identity (entry);
-                if (!MountGrant.matches (grant, identity, kind)) return result;
+                if (!MountGrant.matches (grant, identity, kind)) {
+                    if (kind == MountGroup.NETWORK && saved == grant && root == old_root &&
+                        actual == Path.build_filename (root, str (record, "source_relative_path")))
+                        result.address_change = address_change (root);
+                    return result;
+                }
+                if (result.offline_rules) return result;
                 result.protected_id = grant;
                 result.relative = actual == root ? "" : actual.substring (root.length + 1);
                 result.fs = entry.fs_type ();

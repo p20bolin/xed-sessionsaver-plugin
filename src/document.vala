@@ -242,7 +242,7 @@ namespace SessionSaverPlugin {
                     inhibit_autosave ();
                 }
                 if (disk.allowed && (disk.mount.blocked || ((disk.mount.remote || disk.mount.network) &&
-                    disk.status != "available" && !large_source)) && !detached) mount_lost (initial);
+                    disk.status != "available" && !large_source)) && !detached) mount_lost (initial, disk.mount.unavailable_status);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (detached && protected_source) indicate (str (meta, "source_status"));
                 else if (!detached) {
@@ -403,7 +403,7 @@ namespace SessionSaverPlugin {
                 label.xalign = 0;
                 string status = str (meta, "source_status");
                 bar.add_button (appended ? "_Review…" : status == "conflict" ? "_Resolve…" :
-                    (status == "available" ? "_Reattach…" : "_Retry"), 1);
+                    (status == AddressChange.STATUS ? "_Reconnect…" : status == "available" ? "_Reattach…" : "_Retry"), 1);
                 if (!appended) bar.add_button ("Locate Original…", 2);
                 bar.add_button ("Save As…", 3).sensitive = !placeholder;
                 bar.add_button ("Details", 4);
@@ -425,6 +425,7 @@ namespace SessionSaverPlugin {
             if (status == "unavailable" || status == "unreadable")
                 owner.core.forget_remote (str (meta, "protected_id"));
             string label = "Source " + status;
+            if (status == AddressChange.STATUS) label = "Server address changed";
             if (status == "conflict") label = "Conflict";
             if (status == "available") label = "Source returned";
             if (status == "unknown") label = "Check source";
@@ -457,12 +458,12 @@ namespace SessionSaverPlugin {
             if (excluded) return false;
             return str (meta, "source_mount") != "";
         }
-        public void mount_lost (Json.Object expected) {
+        public void mount_lost (Json.Object expected, string reason) {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
             // A loaded document still has its text. Only apply() creates
             // read-only placeholders for entries restored without a buffer.
             if (!doc.get_modified () && original == null) original = bounded_text ();
-            indicate ("unavailable");
+            indicate (reason);
         }
         private async void save_native (bool wait, bool pinned = false) {
             if (!wait && !pinned) {
@@ -556,6 +557,31 @@ namespace SessionSaverPlugin {
                     disk = new Disk (d, filters, mounts, limit);
                 });
                 if (owner == null || doc == null || initial != meta || before != revision) return;
+                var offer = disk.mount.address_change;
+                if (offer != null && previous_location == null && (prompt || save)) {
+                    // Revoke the native destination before opening a nested
+                    // dialog. Cancel must leave this working copy detached.
+                    indicate (AddressChange.STATUS);
+                    string message = "The server address changed for " + NetworkShare.describe (offer.grant) +
+                        "\nMounted at " + offer.root + "\n\nPrevious address  " + offer.previous +
+                        "\nNew address  " + offer.current +
+                        "\n\nReconnect this share for all windows? Only continue if you trust the new address. " +
+                        "Xed will check the file again before reattaching your draft.";
+                    if (ask (owner.window, message, {"Reconnect", "Cancel"}) != 0) return;
+                    if (owner == null || doc == null || initial != meta || before != revision ||
+                        store != owner.core.store || owner.core.moving) return;
+                    var core = owner.core;
+                    Catalog updated = null;
+                    filters = core.exclusions ();
+                    yield core.run (() => {
+                        updated = store.reconnect_share (offer);
+                        disk = new Disk (d, filters, store.mounts (), store.limit);
+                    });
+                    if (store == core.store) core.publish (updated);
+                    if (owner == null || doc == null || initial != meta || before != revision ||
+                        store != core.store || core.moving) return;
+                    if (!has_draft ()) draft = null;
+                }
                 if (locate_uri != null) disk.mount.remember (d);
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&

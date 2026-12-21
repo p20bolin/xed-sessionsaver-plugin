@@ -122,7 +122,7 @@ namespace SessionSaverPlugin {
                 st.st_size > limit) { large = true; return; }
             kind = Coverage.COVERED;
             if (disk.blocked) {
-                info.set_string_member ("source_status", "unavailable");
+                info.set_string_member ("source_status", disk.unavailable_status);
                 info.set_boolean_member ("detached", true);
             } else disk.remember (info);
         }

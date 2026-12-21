@@ -1890,7 +1890,7 @@ def network_share():
         info = Path(f'/proc/self/fdinfo/{source.fileno()}').read_text()
         mid = re.search(r'mnt_id:\s*(\d+)', info)[1]
     root = '1 1 8:1 / / rw - ext4 /dev/disk rw\n'
-    live = root + f'{mid} 1 0:45 / {mount} rw - cifs //fileserver/team rw,username=tester\n'
+    live = root + f'{mid} 1 0:45 / {mount} rw - cifs //fileserver/team rw,username=tester,addr=192.0.2.10\n'
     (point / 'inner').mkdir()
     Path('fstab').write_text(f'//fileserver/team {mount} cifs _netdev,noauto 0 0\n'
                             f'UUID=volume-a {mount}/inner ext4 defaults,nofail 0 0\n')
@@ -2016,6 +2016,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
     # Also reject a changed SMB user or a cloned filesystem UUID on another drive.
     table.write_text(live)
     if network:
+        live = live.replace('192.0.2.10', '192.0.2.11')
         table.write_text(live.replace('username=tester', 'username=another'))
     elif removable:
         table.write_text(live.replace('/dev/usb', '/dev/usb-clone'))
@@ -2037,6 +2038,26 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         marker.write_text(identity)
     else:
         (device / 'dm/uuid').write_text('CRYPT-LUKS2-fixture')
+    if network:
+        # Only the address has changed. No contents can be fetched until
+        # confirmation, and accepting must still surface the conflict.
+        app = resume(lambda title: 'Server address changed' in title and title.startswith('*'))
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        shot('network-address')
+        keys('Return')
+        wait_for_focused_xed(1, lambda t: 'Server address changed' in t, 'default cancels reconnection')
+        assert path.read_text() == 'unrelated\n'
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        before = set(client_ids())
+        keys('Left', 'Return')
+        wait_for(lambda: set(client_ids()) - before, 'separate conflict after reconnection')
+        wait_for_dialog('', 2)
+        keys('Return')  # Decide Later
+        wait_for_focused_xed(1, lambda t: 'Conflict' in t, 'draft retained after reconnection')
+        quit_app(app)
+        assert path.read_text() == 'unrelated\n'
     app = resume(lambda title: 'Conflict' in title)
     if removable or network:
         # Simulate an alternate spelling of the live file on a Linux fixture.

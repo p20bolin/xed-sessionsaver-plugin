@@ -129,6 +129,58 @@ internal void network_mounts (string folder, string point, string uri, string ro
         assert (!table.inspect (uri, {}, doc).covered && table.inspect (uri, {}, doc).blocked);
         must_reject (() => { store.commit (snap, num (snap.record, "generation")); });
     }
+    // Address consent updates the selected destination without replacing
+    // the grant. Recheck the complete proposal under the writer lock.
+    foreach (var src in new string[] {smb, "nfs4 files:/srv/team rw,sec=sys"}) {
+        string first = root + prefix + src + ",addr=192.0.2.10\n";
+        string next = first.replace ("192.0.2.10", "192.0.2.11");
+        durable (info, first);
+        var table = new TestMounts (folder);
+        store.configure_mounts (empty, table.candidates (kind), table, false, kind);
+        var grants = store.mounts ().registrations (kind);
+        table.registered = grants;
+        table.addresses = store.mounts ().addresses;
+        var doc = document (uri, "config");
+        var base_disk = new Disk (doc, {}, table);
+        base_disk.establish (doc, "base");
+        durable (info, next);
+        var moved = new TestMounts (folder);
+        moved.registered = grants;
+        moved.addresses = table.addresses;
+        var waiting = new Disk (doc, {}, moved);
+        var offer = waiting.mount.address_change;
+        assert (waiting.allowed && waiting.status == AddressChange.STATUS && waiting.text == null);
+        assert (offer != null && offer.previous == "192.0.2.10" && offer.current == "192.0.2.11");
+        assert (!moved.inspect (uri, {}).covered && moved.save_as_blocked (uri + "-copy", doc));
+        must_reject (() => { base_disk.pin_for_save (doc, {}, moved); });
+        foreach (var different in new string[] {next.replace ("files", "other"),
+                 next.replace ("team", "different"), next.replace ("0:43 / ", "0:43 /other "),
+                 next.replace (",addr=", ",port=123,addr="), next.replace (",addr=", ",cruid=7,addr="),
+                 next.replace ("tester", "other"), next.replace ("sec=sys", "sec=krb5"),
+                 next.replace ("192.0.2.11", "unknown"), next.replace (",addr=192.0.2.11", "")}) {
+            if (different == next) continue;
+            durable (info, different);
+            var wrong = new TestMounts (folder);
+            wrong.registered = grants;
+            wrong.addresses = table.addresses;
+            var denied = new Disk (doc, {}, wrong);
+            assert (denied.status == "unavailable" && denied.mount.address_change == null);
+            must_reject (() => { store.reconnect_share (offer, wrong); });
+        }
+        durable (info, next.replace ("192.0.2.11", "192.0.2.12"));
+        must_reject (() => { store.reconnect_share (offer, new TestMounts (folder)); });
+        durable (info, next);
+        store.reconnect_share (offer, new TestMounts (folder));
+        must_reject (() => { store.reconnect_share (offer, new TestMounts (folder)); });
+        store.read ();
+        moved.addresses = store.mounts ().addresses;
+        assert (new Disk (doc, {}, moved).text == "base" && moved.candidates (kind).equal (grants));
+        table.addresses = moved.addresses;
+        assert (new Disk (doc, {}, table).status == AddressChange.STATUS);
+        store.configure_mounts (grants, empty, moved, false, kind);
+        assert (store.mounts ().addresses.get_size () == 0);
+        must_reject (() => { store.reconnect_share (offer, moved); });
+    }
     durable (info, live);
     var offered = new TestMounts (folder).candidates (kind);
     durable (info, live.replace ("username=tester", "username=other"));

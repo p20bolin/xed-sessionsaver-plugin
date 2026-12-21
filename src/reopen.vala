@@ -54,7 +54,7 @@ namespace SessionSaverPlugin {
                 if (!source.covered) state = "omitted";
                 else if (source.network || (source.remote && source.available && original != null))
                     state = new Disk (d, filters, mounts, limit).status;
-                else state = source.available ? file_status (File.new_for_uri (uri)) : "unavailable";
+                else state = source.available ? file_status (File.new_for_uri (uri)) : source.unavailable_status;
                 return;
             }
             var disk = new Disk (d, filters, mounts, limit);

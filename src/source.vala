@@ -25,7 +25,7 @@ namespace SessionSaverPlugin {
             mount = (mounts ?? new Mounts ()).inspect (uri, excluded, d);
             allowed = mount.covered;
             if (uri == "") { status = "none"; return; }
-            if (!mount.available) { status = "unavailable"; return; }
+            if (!mount.available) { status = mount.unavailable_status; return; }
             var file = File.new_for_uri (uri);
             if (mount.remote) {
                 try {

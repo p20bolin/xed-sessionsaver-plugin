@@ -758,7 +758,7 @@ namespace SessionSaverPlugin {
                                 if (uri == "") continue;
                                 var source = mounts.inspect (uri, excluded, d);
                                 if (!source.covered) state = "excluded";
-                                else if (!source.available) state = "unavailable";
+                                else if (!source.available) state = source.unavailable_status;
                                 else if (source.remote || source.network) continue; // Opening the manager must not poll remote servers.
                                 else if (draft == null) state = file_status (File.new_for_uri (uri));
                                 else {

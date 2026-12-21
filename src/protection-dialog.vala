@@ -20,6 +20,7 @@ namespace SessionSaverPlugin {
             }
             Json.Object current = null;
             Json.Object choices = null;
+            var changed_addresses = new Gee.HashSet<string> ();
             yield core.run (() => {
                 if (store.read ().fallback)
                     throw new IOError.INVALID_DATA ("Repair the damaged catalog before registering volumes.");
@@ -39,6 +40,9 @@ namespace SessionSaverPlugin {
                 } else {
                     current = table.registrations (kind);
                     choices = table.candidates (kind);
+                    if (network)
+                        foreach (var point in current.get_members ())
+                            if (table.address_change (point) != null) changed_addresses.add (point);
                 }
             });
             if (!w.alive || store != core.store || core.moving) return;
@@ -89,7 +93,8 @@ namespace SessionSaverPlugin {
                 if (removable) description += " · " + MountGrant.describe (id);
                 if (network) description += " · " + NetworkShare.describe (id);
                 var label = new Gtk.Label ((vault ? "Vault · " : "") + description +
-                    (missing ? " (unavailable or changed)" : ""));
+                    (changed_addresses.contains (point) ? " (server address changed)" :
+                     missing ? " (unavailable or changed)" : ""));
                 label.xalign = 0;
                 label.wrap = true;
                 label.wrap_mode = Pango.WrapMode.WORD_CHAR;

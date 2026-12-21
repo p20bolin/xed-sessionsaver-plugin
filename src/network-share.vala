@@ -2,11 +2,41 @@
 namespace SessionSaverPlugin {
     internal enum MountGroup { PROTECTED, REMOVABLE, NETWORK }
 
+    // A proposal is short lived. Compare it again under the writer lock
+    // after the user has checked the source and the two addresses.
+    internal class AddressChange : Object {
+        public const string STATUS = "address changed";
+        public string root;
+        public string grant;
+        public string previous;
+        public string current;
+        public int mount_id;
+
+        public bool matches (AddressChange? other) {
+            return other != null && root == other.root && grant == other.grant &&
+                previous == other.previous && current == other.current && mount_id == other.mount_id;
+        }
+    }
+
     // Match only kernel SMB and NFS mounts. Never store mount options,
     // passwords, arbitrary URIs, or a marker on the server.
     internal class NetworkShare : Object {
         public const string PREFIX = "network:";
-        public static string identity (Mount.Entry entry) {
+        // Missing, ambiguous and nonnumeric addresses cannot be confirmed.
+        public static string address (Mount.Entry entry) {
+            string value = "";
+            foreach (string option in (entry.options () ?? "").split (",")) {
+                if (!option.has_prefix ("addr=")) continue;
+                if (value != "") return "";
+                value = option.substring (5);
+                if (new InetAddress.from_string (value) == null) return "";
+            }
+            return value;
+        }
+
+        // The original grant includes addr=. Substituting just that
+        // field must reproduce the entire original fingerprint.
+        public static string identity (Mount.Entry entry, string? original_address = null) {
             string fs = entry.fs_type () ?? "";
             string source = entry.source () ?? "";
             string subtree = entry.fs_root () ?? "";
@@ -29,6 +59,10 @@ namespace SessionSaverPlugin {
             var options = new Gee.TreeSet<string> ();
             foreach (string option in (entry.options () ?? "").split (",")) {
                 if (option == "multiuser") return "";
+                if (original_address != null && option.has_prefix ("addr=")) {
+                    options.add ("addr=" + original_address);
+                    continue;
+                }
                 foreach (string key in new string[] {"username=", "domain=", "sec=", "port=", "addr=", "prefixpath=", "cruid="})
                     if (option.has_prefix (key)) options.add (option);
             }
