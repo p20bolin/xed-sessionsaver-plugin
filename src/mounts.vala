@@ -23,6 +23,7 @@ namespace SessionSaverPlugin {
         public string type_name;
         public bool removable;
         public bool crypt;
+        public bool unknown_mapper;
         public VolumeInfo (string id = "", string type_name = "", bool removable = false) {
             this.id = id;
             this.type_name = type_name;
@@ -158,9 +159,12 @@ namespace SessionSaverPlugin {
                 // below LVM. An unknown mapper cannot prove ordinary storage.
                 if (Path.get_basename (disk).has_prefix ("dm-")) {
                     string kind;
-                    FileUtils.get_contents (disk + "/dm/uuid", out kind);
+                    try { FileUtils.get_contents (disk + "/dm/uuid", out kind); }
+                    catch (FileError e) { kind = ""; }
                     if (kind.has_prefix ("CRYPT-")) volume.crypt = true;
-                    else if (!kind.has_prefix ("LVM-")) return false;
+                    else if (!kind.has_prefix ("LVM-")) volume.unknown_mapper = true;
+                    // Continue checking all backing disks. System and home
+                    // allow other mapper types only on verified fixed media.
                 }
                 var dir = Dir.open (slaves);
                 string? name;
@@ -236,7 +240,7 @@ namespace SessionSaverPlugin {
         // Match the root within the filesystem as well as the mount point.
         private static string binding (Mount.Entry entry, VolumeInfo volume) {
             string subtree = entry.fs_root () ?? "";
-            if (!volume.crypt || volume.removable || volume.id == "" || subtree == "") return "";
+            if (!volume.crypt || volume.removable || volume.unknown_mapper || volume.id == "" || subtree == "") return "";
             return volume.id.ascii_down () + ":" + entry.fs_type () + ":" + subtree;
         }
         private static bool system_mount (string root) {
@@ -382,7 +386,7 @@ namespace SessionSaverPlugin {
                 if (expected != "" && device.id != "" && expected.ascii_casecmp (device.id) != 0)
                     return result;
             }
-            if (!system && device != null && device.crypt && stacked) {
+            if (!system && device != null && (device.unknown_mapper || (device.crypt && stacked))) {
                 result.blocked = result.covered || saved != "" || registered.has_member (root);
                 result.covered = false;
                 return result;

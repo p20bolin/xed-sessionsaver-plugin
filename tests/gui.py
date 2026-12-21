@@ -1809,6 +1809,7 @@ def protected_disk():
     # This separate test module reads only the mount tables below. Xed,
     # password setup, storage, user actions and text files are real.
     fresh_store('disk-store')
+    settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
     point = Path('locked-volume').resolve()
     point.mkdir()
     path = point / 'private-file.txt'
@@ -1876,6 +1877,19 @@ def protected_disk():
     assert path.read_text() == 'originaltext\n'
     keys('Control_L+s')
     wait_for(lambda: path.read_text() == 'originaltextzg\n', 'verified protected save')
+    backup = Path(str(path) + '~')
+    unexpected_backup = backup.exists()
+    # Refocusing triggers Xed's external-change check. A plugin write
+    # that left GtkSourceFile's timestamp stale would block these keys.
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'first save complete')
+    recovery_preferences()
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'saved tab refocused')
+    settings('true', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    keys('Control_L+End', 'q', 'Control_L+s')
+    wait_for(lambda: path.read_text() == 'originaltextzgq\n', 'second save after refocusing')
+    assert not unexpected_backup, 'backup created with backups disabled'
+    assert backup.read_text() == 'originaltextzg\n'
     quit_app(app)
     # With no offline edits the current disk version wins. If the
     # returned file already matches an offline draft, reopen clean too.

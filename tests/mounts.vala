@@ -83,6 +83,21 @@ private void mapped_disks (string folder, string dir, string uri, string root) t
     assert (new TestMounts (folder).inspect (uri, {}).available);
     encrypted_disks (folder, dir, uri, root, devices);
     string link = devices + "/dm-1/slaves/extra";
+    // Unknown mapper types exclude extra data volumes but do not turn
+    // a fixed root or home into removable media. Still inspect the legs.
+    durable (devices + "/dm-1/dm/uuid", "mpath-test");
+    var unknown = new TestMounts (folder);
+    assert (!unknown.inspect (uri, {}).covered && unknown.candidates ().get_size () == 0);
+    foreach (string point in new string[] {"/", "/home"}) {
+        durable (folder + "/mountinfo", mount_line (point, "ext4", "/dev/dm-0"));
+        string system_uri = File.new_for_path (Path.build_filename (point, "test-file")).get_uri ();
+        assert (new TestMounts (folder).inspect (system_uri, {}).available);
+        assert (Posix.symlink ("../../usb/part1", link) == 0);
+        assert (!new TestMounts (folder).inspect (system_uri, {}).covered);
+        assert (FileUtils.unlink (link) == 0);
+    }
+    durable (folder + "/mountinfo", root + mount_line (dir, "ext4", "/dev/dm-0"));
+    durable (devices + "/dm-1/dm/uuid", "LVM-inner");
     foreach (var node in new string[] {"usb/part1", "removable", "gone"}) {
         assert (Posix.symlink ("../../" + node, link) == 0);
         var m = new TestMounts (folder).inspect (uri, {});
@@ -166,13 +181,22 @@ private void encrypted_disks (string folder, string dir, string uri, string root
         assert (wrong.save_as_blocked (uri + "-copy", record));
         assert (new Disk (record, {}, wrong).text == null);
         denied = false;
+        try { Posix.close (disk.pin_for_save (record, {}, wrong)); }
+        catch (IOError.BUSY e) { denied = true; }
+        assert (denied);
+        denied = false;
         try { disk.write_original (record, {}, "wrong".data, false, wrong); }
         catch (IOError.BUSY e) { denied = true; }
         assert (denied && read_text (dir + "/config") == "base");
     }
     durable (info, live);
     assert (new Disk (record, {}, table).compare (record, "base", "private edit") == "modified");
+    Posix.close (disk.pin_for_save (record, {}, table));
     durable (dir + "/config", "external");
+    denied = false;
+    try { Posix.close (disk.pin_for_save (record, {}, table)); }
+    catch (IOError.BUSY e) { denied = true; }
+    assert (denied);
     assert (new Disk (record, {}, table).compare (record, "base", "private edit") == "conflict");
     durable (dir + "/config", "base");
     sealed.configure_mounts (choices, empty, table);
@@ -325,8 +349,11 @@ internal void mounts (string folder) throws Error {
         assert (recreate.can_recreate);
         recreate.write_original (home, {}, "base".data, true, new TestMounts (folder));
         var fresh = new Disk (home, {}, new TestMounts (folder));
-        fresh.write_original (home, {}, "saved".data, false, new TestMounts (folder));
+        bool backup = device == "/dev/anonymous";
+        fresh.write_original (home, {}, "saved".data, false, new TestMounts (folder), backup);
         assert (read_text (path) == "saved");
+        assert (regular (path + "~") == backup);
+        if (backup) assert (read_text (path + "~") == "base");
         durable (path, "base");
         if (device == "/dev/disk") {
             durable (info, mount_line ("/", "ext4", "/dev/other", 1) +

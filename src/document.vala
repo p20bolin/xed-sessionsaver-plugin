@@ -459,13 +459,13 @@ namespace SessionSaverPlugin {
             if (!doc.get_modified () && original == null) original = bounded_text ();
             indicate ("unavailable");
         }
-        private async void save_native (bool wait) {
-            if (!wait) {
+        private async void save_native (bool wait, bool pinned = false) {
+            if (!wait && !pinned) {
                 Xed.commands_save_document (owner.window, doc);
                 return;
             }
             var source = doc;
-            owner.window.set_active_tab (tab);
+            if (wait) owner.window.set_active_tab (tab);
             start_save (source, owner.window, null, (obj, result) => {
                 native_save_failed = !finish_save (source, result);
                 save_native.callback ();
@@ -543,9 +543,16 @@ namespace SessionSaverPlugin {
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
                     disk.mount.available) {
                     if (save && protected_source) {
-                        // Keep the final write bound to a verified directory
-                        // descriptor, even for an apparently ordinary save.
-                        yield write_checked (d, disk, draft, false);
+                        // Native Save updates GtkSourceFile's modification
+                        // time, undo save point and Xed’s backup policy.
+                        int fd = -1;
+                        try {
+                            yield owner.core.run (() => { fd = disk.pin_for_save (d, filters, store.mounts ()); });
+                            if (owner == null || doc == null || initial != meta || before != revision ||
+                                detached || doc.get_location () == null ||
+                                doc.get_location ().get_uri () != str (d, "source_uri")) return;
+                            yield save_native (wait, true);
+                        } finally { if (fd >= 0) Posix.close (fd); }
                     } else if (save) yield save_native (wait);
                     return;
                 }
@@ -664,6 +671,7 @@ namespace SessionSaverPlugin {
             var filters = owner.core.exclusions ();
             var before = revision;
             var initial = meta;
+            bool backup = new Settings ("org.x.editor.preferences.editor").get_boolean ("create-backup-copy");
             yield owner.core.run (() => {
                 string output = draft.replace ("\r\n", "\n").replace ("\r", "\n");
                 if (flag (d, "implicit_newline")) output += "\n";
@@ -675,15 +683,10 @@ namespace SessionSaverPlugin {
                 string converted = convert (output, -1, charset == "" ? "UTF-8" : charset, "UTF-8", null, out len);
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
-                seen.write_original (d, filters, bytes, create, store.mounts ());
+                seen.write_original (d, filters, bytes, create, store.mounts (), backup);
             });
             if (owner == null || before != revision || initial != meta) return;
-            if (protected_source && !detached && doc.get_location () != null &&
-                doc.get_location ().get_uri () == str (d, "source_uri")) {
-                doc.set_modified (false);
-                establish (draft);
-                meta.set_string_member ("draft_epoch", uuid ());
-            } else if (appended) {
+            if (appended) {
                 owner.window.close_tab (tab);
                 // Only a checked write followed by our own tab removal
                 // counts as success for a waiting named save.
