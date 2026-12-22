@@ -1441,11 +1441,11 @@ def terminate():
     print('terminate passed', flush=True)
 
 
-def desktop_end():
-    fresh_store('desktop-store')
-    events = Path('session.log')
+def desktop_end(desktop=''):
+    fresh_store(f'desktop{desktop}-store')
+    events = Path(f'session{desktop}.log')
     with events.open('w') as output:
-        manager = subprocess.Popen([sys.executable, str(ROOT / 'tests/session-service.py')],
+        manager = subprocess.Popen([sys.executable, str(ROOT / 'tests/session-service.py'), *filter(None, [desktop])],
                                    stdin=subprocess.PIPE, stdout=output, stderr=output, text=True)
     running.append(manager)
 
@@ -1458,10 +1458,15 @@ def desktop_end():
         wait_for(lambda: events.read_text().count('response True') == count, 'end session response')
 
     wait_for(lambda: 'ready' in events.read_text(), 'private desktop service')
-    path = Path('logout.txt')
+    path = Path(f'logout{desktop}.txt')
     path.write_text('base\n')
     app = start(str(path))
-    wait_for(lambda: 'registered' in events.read_text(), 'session client registration')
+    wait_for(lambda: 'registered xed-sessionsaver' in events.read_text(), 'session client registration')
+    if desktop == 'xfce':
+        # Xfce must tell two Xed processes apart, and must not save a command
+        # line with document paths to start again at the next login.
+        assert f'registered xed-sessionsaver -{app.pid}\n' in events.read_text()
+        wait_for(lambda: 'property RestartStyleHint Byte 3' in events.read_text(), 'restart opt-out')
     keys('End', 'x')
     start('--new-window')
     keys('a')
@@ -1489,8 +1494,13 @@ def desktop_end():
     assert set(sets) == set(after) and all(s['closed_at'] is None for s in after.values())
     assert sorted(payload(s['documents'][0]) for s in after.values()) == ['ab', 'basex']
     assert path.read_text() == 'base\n'
-    app.kill()
-    app.wait(timeout=5)
+    if desktop == 'xfce':
+        assert app.wait(timeout=5) == 0
+        assert catalog()['sessions'] == after
+        assert path.read_text() == 'base\n'
+    else:
+        app.kill()
+        app.wait(timeout=5)
     manager.stdin.close()
     assert manager.wait(timeout=5) == 0
     wait_for(lambda: not existing_xed(), 'desktop client exit')
@@ -1498,7 +1508,11 @@ def desktop_end():
     keys('End', 'z')
     quit_app(app)
     assert payload(latest()['documents'][0]) == 'abz'
-    print('desktop_end passed', flush=True)
+    print(f'desktop_end {desktop}'.strip() + ' passed', flush=True)
+
+
+def desktop_end_xfce():
+    desktop_end('xfce')
 
 
 def close_button():
@@ -3746,6 +3760,42 @@ def grouped_manager():
     keys('Home', 'Down')  # group heading, then its leading layout
 
 
+def readme_screenshot():
+    # Optional, for docs/images. The window shows full paths, so use a neutral
+    # folder on the root disk instead of the lab inside someone's home.
+    from PIL import Image
+    folder = Path('/var/tmp/projects')
+    folder.mkdir(mode=0o700)
+    try:
+        fresh_store('readme-store')
+        for name, files in (('Website', ('index.html', 'style.css')),
+                            ('Recipes', ('bread.txt', 'soup.txt'))):
+            paths = [folder / file for file in files]
+            for path in paths:
+                path.write_text('Example\n')
+            app = start(*map(str, paths))
+            wait_for(lambda: files[-1] in windows()[0] or files[0] in windows()[0], 'example files')
+            keys('Control_L+Alt_L+s')
+            wait_for(lambda: 'Save Session As' in windows(), 'example name')
+            before = len(catalog()['named_save_history'])
+            keys('Shift_L+' + name[0].lower(), *name[1:], 'Return')
+            wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'example session')
+            keys('End', 'x')
+            quit_app(app)
+        app = start('--new-document')
+        grouped_manager()
+        keys('Alt_L+e')
+        time.sleep(.5)
+        shot('manage-sessions')
+        image = Image.open('manage-sessions.png')
+        image.crop(image.getbbox()).save('manage-sessions.png', optimize=True)
+        print(Path('manage-sessions.png').resolve(), flush=True)
+        keys('Escape')
+        quit_app(app)
+    finally:
+        shutil.rmtree(folder)
+
+
 def manager_pair():
     fresh_store('pair-store')
     app = start('--new-document')
@@ -4042,7 +4092,7 @@ def waiting_close():
     rows = sorted(data['sessions'].values(), key=lambda s: s['closed_at'])
     day = 86_400_000_000
     reference = rows[2]['saved_at'] - 3 * day
-    for row, ago in zip(rows, [2 * day, day // 24, 0]):
+    for row, ago in zip(rows, [4 * day, 2 * day, 0]):
         row['saved_at'] = reference - ago
         row['closed_at'] = reference - ago + 1
     write_fixture(data)
@@ -4698,7 +4748,7 @@ if __name__ == '__main__':
             requested = requested[1:]
         elif requested[:1] == ['--lifecycle']:
             scenarios = ['large_save', 'close_button', 'close_all', 'late_clipboard', 'mixed_close', 'stopped',
-                         'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'terminate']
+                         'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'desktop_end_xfce', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--privacy']:
             scenarios = ['privacy_live', 'privacy_opt_out', 'privacy_aside', 'privacy_lease', 'privacy_limit',
@@ -4721,7 +4771,8 @@ if __name__ == '__main__':
                          'partial_resume', 'open_while_typing']
             requested = requested[1:]
         for test in requested or scenarios:
-            assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark', 'encrypted_checkpoint_benchmark')
+            assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark', 'encrypted_checkpoint_benchmark',
+                                                 'readme_screenshot')
             subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()
         check_events()

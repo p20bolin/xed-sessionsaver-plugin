@@ -1,7 +1,13 @@
-#/bin/bash
-sudo dh clean
-sudo dh binary
+#!/bin/bash
+# Build a .deb in the folder above this one. No sudo needed.
+# Extra arguments go to dpkg-buildpackage: use -d where xed-dev is not a
+# package, such as Ubuntu with Xed built from source.
+set -euo pipefail
+cd "$(dirname "$0")"
 
-# when run in the docker container
-# fakeroot dh clean
-# fakeroot dh binary
+if [ "$(id -u)" -eq 0 ]; then
+    echo "Run this without sudo." >&2
+    exit 1
+fi
+dpkg-buildpackage -us -uc -b "$@"
+echo "Install it with: sudo apt install $(realpath ..)/$(awk '$1 ~ /\.deb$/ {print $1; exit}' debian/files)"

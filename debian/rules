@@ -2,24 +2,11 @@
 
 export DEB_LDFLAGS_MAINT_APPEND = -Wl,--as-needed
 
+# meson.build is the one place that sets the version.
+VERSION := $(shell sed -n "s/^project.*version: '\([^']*\)'.*/\1/p" meson.build)
+
 %:
-	dh $@ --parallel
+	dh $@ --buildsystem=meson --builddirectory=debian/build
 
-override_dh_missing:
-	dh_missing --list-missing
-	dh_missing --fail-missing
-
-override_dh_auto_configure:
-	meson debian/build \
-		--prefix=/usr \
-		--buildtype=plain
-
-override_dh_auto_clean:
-	-dh_auto_clean
-
-override_dh_auto_install:
-	DESTDIR=${CURDIR}/debian/tmp \
-	ninja -v -C debian/build install
-
-override_dh_auto_build:
-	ninja -v -C debian/build
+override_dh_gencontrol:
+	dh_gencontrol -- -v$(VERSION)

@@ -1,70 +1,184 @@
 # SessionSaver & Recovery for Xed
 
-This local Vala plugin saves named window layouts and checkpoints unsaved text in Xed 3.4.3. On a blank launch it resumes the newest eligible working window. The first window [reports other waiting work](docs/recovery.md#waiting-windows) once. Opening a name switches to its live window or offers pending work before opening the saved layout. Use **Tools → Manage Sessions…** to reopen others.
+A plugin for [Xed](https://github.com/linuxmint/xed), the Linux Mint text editor. It brings back unsaved work after you quit, log out or crash, and saves sets of open files as named sessions.
 
-**Recovery defaults to plaintext.** You can [encrypt local recovery](docs/recovery.md#encrypted-recovery) from Recovery Preferences. Check exclusions before working with sensitive material. The plugin now covers eligible local boot disks listed in `/etc/fstab`, including verified local NTFS. Data volumes sharing the system’s dm-crypt container get ordinary recovery. Separate encrypted data volumes require [encrypted recovery and explicit selection](docs/recovery.md#protected-data-disks) for offline editing. To work offline with a [Cryptomator FUSE vault](docs/recovery.md#cryptomator-fuse-vaults), encrypt recovery and register the unlocked vault. For [WebDAV, SFTP and SMB](docs/recovery.md#remote-folders), select the remote folder separately after opening a file through the desktop connection. For [USB and removable drives](docs/recovery.md#removable-drives), select each mounted volume under **Removable Drives** in encrypted recovery. For [SMB and NFS shares mounted at local paths](docs/recovery.md#network-shares), use **Network Shares**. Named layouts can retain paths and filenames for unregistered removable drives, uncovered network shares, unregistered vaults, other FUSE mounts and oversized files. Automatic recovery skips their contents. See [covered locations and exclusions](docs/recovery.md#covered-locations-and-exclusions). An untitled document has no source to classify. Use **Tools → Toggle Recovery for This Tab** before typing sensitive text.
+![The Manage Sessions window, listing two named sessions, their files and the unsaved changes kept for one of them](docs/images/manage-sessions.png)
 
-Read the [user guide](docs/recovery.md), the [local recovery plan](docs/keepUnsavedChgsPlan.md) and the [protected recovery acceptance report](docs/phase2Acceptance.md).
+## What you can do with it
 
-## Build and test
+- **Quit without saving.** Close Xed with edits and untitled notes still open. They return the next time you start it, and your original files stay unchanged until you save them.
+- **Recover from a crash or power cut.** The plugin saves a copy of unsaved text after five seconds without typing, or every thirty seconds while you keep typing. You can change both times.
+- **Switch between projects.** Save a window's tabs under a name, then reopen them together later.
+- **Keep working when a drive or share goes away.** With encrypted recovery you can edit files from USB drives, network shares and Cryptomator vaults while they are disconnected, then save once they return.
+- **Catch conflicts.** If a file changed on disk since your draft, the plugin asks before replacing anything.
 
-**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files to try [encrypted and offline recovery](docs/recovery.md#encrypted-recovery) before moving everyday work.
+## Before you rely on it
 
-Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. Install `libsodium-dev` and `libsecret-1-dev` for recovery encryption. The bundled Xed bindings target the GTK 3 plugin API.
+**Unsaved text is stored unencrypted by default**, in a private folder under your home directory. Before working with sensitive text, [turn on encryption](docs/recovery.md#encrypted-recovery) or [exclude those folders](docs/recovery.md#privacy-and-maintenance).
+
+What is recovered depends on where the file is:
+
+| Where the text is | Unsaved edits recovered? |
+|---|---|
+| Untitled documents | Yes |
+| Internal disks: system, home, and data disks mounted at startup | Yes |
+| [Separately encrypted disks](docs/recovery.md#protected-data-disks), [Cryptomator vaults](docs/recovery.md#cryptomator-fuse-vaults), [USB and removable drives](docs/recovery.md#removable-drives) | After you encrypt recovery and select each one |
+| [SMB and NFS shares mounted as folders](docs/recovery.md#network-shares), [WebDAV, SFTP and SMB folders opened from the file manager](docs/recovery.md#remote-folders) | After you encrypt recovery and select each one |
+| Documents over 10 MiB | No, unless you [raise the limit](docs/recovery.md#document-size) |
+
+See [covered locations](docs/recovery.md#covered-locations-and-exclusions) for the exact rules. Recovery is not a backup, so keep saving your files as usual.
+
+## Supported platforms
+
+The plugin aims to work wherever Xed does, on the desktops that XApp supports. Not every combination has been tried yet:
+
+| System | Status |
+|---|---|
+| Linux Mint, Cinnamon | **Tested** on Mint 21.2 with Xed 3.4.3, including real logouts and reboots |
+| Linux Mint, MATE or Xfce | Supported, but not yet tried in a real session. Logout uses the same interface on MATE as on Cinnamon. Xfce support has been tested against a simulated session manager. |
+| LMDE | Not tried |
+| Ubuntu and its variants | Experimental. Ubuntu does not package Xed, so you have to build Xed too. On Ubuntu 26.04 with Xed 3.9.5, the plugin builds and passes its automated tests. Other releases and real desktop sessions have not been tried. |
+
+Logging out behaves differently on each desktop. See [what to expect](docs/recovery.md#desktop-shutdown). If you try one of the untested systems, please [tell us how it went](https://github.com/p20bolin/xed-sessionsaver-plugin/issues).
+
+## Install
+
+There is no ready-made download yet, so you build the plugin from source.
+
+### 1. Install the build packages
+
+On Linux Mint:
+
+```sh
+sudo apt install git build-essential meson ninja-build valac gettext pkg-config \
+    libglib2.0-dev libgtk-3-dev libgtksourceview-4-dev libpeas-dev \
+    libgee-0.8-dev libjson-glib-dev libxapp-dev xed-dev \
+    libmount-dev libgudev-1.0-dev libsodium-dev libsecret-1-dev
+```
+
+Ubuntu does not package Xed or `xed-dev`. There, build and install [Xed from source](https://github.com/linuxmint/xed) first and leave `xed-dev` out of the command.
+
+### 2. Get the code and install
+
+Save your work and close Xed. If you have the original SessionSaver plugin, uninstall it first, because this one replaces it. Then run these as your normal user:
+
+```sh
+git clone https://github.com/p20bolin/xed-sessionsaver-plugin.git
+cd xed-sessionsaver-plugin
+./run.sh
+```
+
+`run.sh` builds the plugin and installs it for all users. **Don't start it with `sudo`.** It asks for your password when it's ready to install. Keep the folder, because updating and uninstalling use it.
+
+<details>
+<summary>Other ways to install</summary>
+
+**By hand.** These are the steps `run.sh` performs:
 
 ```sh
 meson setup build --prefix=/usr --buildtype=debugoptimized
 meson compile -C build
-meson test -C build --print-errorlogs
-/usr/bin/python3 tests/gui.py
-/usr/bin/python3 tests/gui.py --layouts
-/usr/bin/python3 tests/gui.py --resume
-/usr/bin/python3 tests/gui.py --lifecycle
-/usr/bin/python3 tests/gui.py --waiting
-/usr/bin/python3 tests/gui.py --manager
-/usr/bin/python3 tests/gui.py --revert
-/usr/bin/python3 tests/gui.py --privacy
-/usr/bin/python3 tests/gui.py --protected
-/usr/bin/python3 tests/gui.py --keyring
-/usr/bin/python3 tests/gui.py --remote
-meson compile -C build mount-lab
-/usr/bin/python3 tests/gui.py --mounts
-/usr/bin/python3 tests/gui.py --vaults
-/usr/bin/python3 tests/gui.py --removable
-/usr/bin/python3 tests/gui.py --shares
+sudo meson install -C build --no-rebuild
 ```
 
-The password and migration checks use `--protected`. The separate `--keyring` check requires `gnome-keyring-daemon` and creates a disposable login keyring on the private session bus.
-
-The separate `--remote` test needs `gio`, GVfs and its WebDAV backend (`gvfs-backends` on Mint). It runs a loopback WebDAV server with disposable files, a private session bus and an isolated desktop profile. No network share or credentials are required.
-
-The GUI runs exercise ordinary recovery, [named saves](docs/recovery.md#named-layouts), [resume and ownership](docs/recovery.md#opening-a-layout), [window close and shutdown](docs/recovery.md#what-closes-and-what-survives) and [first-window notices](docs/recovery.md#waiting-windows). The GUI suite requires Xed, Xvfb, xauth, Metacity, dbus-run-session, Python Xlib and Pillow. The lifecycle tests also use `python3-dbus` and `python3-gi` to simulate the Cinnamon session service. They never log out or reboot the host. It uses a separate home folder, X server, session bus, settings backend and XDG directories. Run `/usr/bin/python3 tests/gui.py mount_loss` for the missing-volume scenario alone. Screenshots, test documents, recovery stores and logs remain under the printed private directory in `build/gui/`. Run `/usr/bin/python3 tests/gui.py benchmark` for a separate warm-start comparison.
-
-The `--mounts`, `--vaults`, `--removable` and `--shares` GUI tests use a separate, uninstalled test module built by the `mount-lab` target. It supplies disposable mount tables and simulated device metadata to Xed. The regular plugin always inspects the live system.
-
-The Meson storage tests use simulated mount tables and can run with a tmpfs `/tmp`. The GUI suite checks real mount coverage and the recovery folder's privacy rules before launching Xed. Use a private checkout on a covered disk, such as a login-mounted home. A checkout under `/tmp` works when it shares the root filesystem and the checkout is inside a directory you own (mode `0700`). A separate tmpfs or a group-writable directory above the test folder can block GUI recovery. The check names the failing directory.
-
-The GUI harness waits for a new active Xed window before typing. Xed 3.9.5 can log a search bar assertion once per window, even with all plugins disabled. The suite accepts that exact diagnostic only after checking the counts per process and reproducing it in an isolated plugin-free run. Compare `events.log` and `xed-control.log` in the test folder. Extra assertions, other critical messages and Pango warnings still fail the run.
-
-For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The [manager checks](docs/recovery.md#managing-layouts-and-automatic-recovery) cover expansion, selection, copying file paths, direct resume, deletion, competing edits, busy checkpoints and scratchpad recovery. The clipboard check uses `setxkbmap` from `x11-xkb-utils` to switch layouts on the private Xvfb display. The [selective revert checks](docs/recovery.md#reverting-unsaved-files) cover the checklist, failed reads, disk changes and a delayed paste. Run the optional checkpoint benchmarks separately to compare publication and tab switching on two document sizes. The encrypted benchmark sets up a disposable encrypted store for each size and excludes setup time.
-
-```sh
-/usr/bin/python3 tests/gui.py checkpoint_benchmark
-/usr/bin/python3 tests/gui.py encrypted_checkpoint_benchmark
-```
-
-## Per-user installation for a fresh trial
-
-Close Xed after saving any work you need. Run the installer as your normal user.
+**For your own account only.** Build with the first two commands above, then run this without `sudo`:
 
 ```sh
 /usr/bin/python3 build-aux/install-local.py
 ```
 
-The installer leaves the active plugin list unchanged. In Xed's plugin preferences, disable **Restore Tabs**, then enable **SessionSaver & Recovery**. The plugin replaces the original SessionSaver module. The installer stops if it finds a different local copy.
+**As a package.** This needs `debhelper` and `dpkg-dev`. It builds a `.deb` in the folder above this one and prints the command to install it. On Ubuntu with Xed built from source, add `-d`:
 
-Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) to set the [document size limit and exclusions](docs/recovery.md#privacy-and-maintenance). Review existing records before removing stored drafts. Running Xed as root disables this plugin’s recovery features.
+```sh
+./create-deb.sh
+```
+
+Choose only one of these. A leftover copy of one can hide updates to another.
+
+</details>
+
+### 3. Turn it on
+
+1. Open Xed and go to **Edit → Preferences → Plugins**.
+2. If **Restore Tabs** is listed, turn it off. The two can't run together.
+3. Turn on **SessionSaver & Recovery**.
+
+If the menu entries don't appear, see [troubleshooting](docs/recovery.md#troubleshooting-and-rollback).
+
+### 4. Set it up
+
+The defaults work without any changes. Open **Tools → Recovery Preferences…** to adjust them:
+
+- **Excluded directories:** folders whose files should not be stored.
+- **Encrypt Recovery (Key Setup)…:** protect stored text with a password. There is no way to recover a lost password.
+- **Protected Mounts…, Removable Drives…, Network Shares… and Remote Folders…:** choose what else to cover, once recovery is encrypted.
+- **Idle delay and Maximum interval:** how often unsaved text is stored.
+- **Maximum document size:** larger documents are skipped.
+- **Resume the latest available window on blank launch:** turn this off to start with an empty window.
+
+### Update
+
+Close Xed, then run this in the folder you cloned:
+
+```sh
+git pull
+./run.sh
+```
+
+### Uninstall
+
+Save any recovered drafts as ordinary files, turn the plugin off and close Xed. Then run this in the folder you cloned:
+
+```sh
+./uninstall.sh
+```
+
+It can report a few failures for shared folders that it leaves in place.
+
+If you installed the package, use `sudo apt remove xed-sessionsaver-plugin` instead. For an own-account install, follow the [rollback steps](docs/recovery.md#troubleshooting-and-rollback), both to uninstall and before installing a newer version.
+
+### Remove stored data
+
+Uninstalling keeps your recovery folder and settings, so you can reinstall without losing drafts. To remove those too:
+
+1. **Before uninstalling**, note the recovery folder shown in **Recovery Preferences…**. It is normally `~/.local/state/xed/session-recovery/`.
+2. Turn the plugin off, close Xed and reset its settings. This also clears sessions saved by the original plugin:
+
+    ```sh
+    gsettings reset-recursively com.github.tudo75.xed-sessionsaver-plugin
+    ```
+
+3. Uninstall as above.
+4. Delete the recovery folder, and any earlier one you moved from. **This permanently deletes the drafts in it.**
+5. If you turned on automatic unlock, delete the "Xed recovery" entry in your desktop's password manager.
+
+## Use
+
+Try it with a throwaway file first. Type something, quit with Ctrl+Q, then start Xed again without a file name. Your text should come back.
+
+Everything is in the **Tools** menu:
+
+| Command | Shortcut | What it does |
+|---|---|---|
+| Save Session As… | Ctrl+Alt+S | Save this window's tabs under a name |
+| Update Named Session… | | Save the current tabs over that session |
+| Manage Sessions… | Ctrl+Alt+M | Open, rename or delete sessions and recovered windows |
+| Revert Unsaved Files… | Ctrl+Alt+R | Drop selected edits and go back to the files on disk |
+| Recovery Preferences… | Ctrl+Alt+P | Set exclusions, timing, size limit, folder and encryption |
+| Toggle Recovery for This Tab | | Stop or resume recovery for one tab. Use it before typing sensitive text. |
+
+A few things to know:
+
+- **Starting Xed on its own** brings back the most recent window. If other windows have unsaved work, a bar tells you. Opening a specific file skips this, and your earlier work stays in **Manage Sessions…**.
+- **A named session remembers which files were open, not your edits to them.** Untitled notes are saved with it. Edits to existing files are kept separately, by automatic recovery.
+- **Closing a tab and choosing not to save discards that text.** To keep unsaved work for later, quit or close the whole window instead.
+
+The [user guide](docs/recovery.md) covers all of this in detail, including [opening sessions](docs/recovery.md#opening-a-layout), [what survives each way of closing](docs/recovery.md#what-closes-and-what-survives) and [missing or conflicting files](docs/recovery.md#missing-files-and-independent-edits).
+
+## Help and contributing
+
+Report problems in [this fork's issues](https://github.com/p20bolin/xed-sessionsaver-plugin/issues). [CONTRIBUTING.md](CONTRIBUTING.md) covers what to include, how to run the tests and how to send a change.
 
 ## Credits
 
-Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This branch combines their functionality under GPL-3.0-only.
+Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This fork combines their functionality under GPL-3.0-only.

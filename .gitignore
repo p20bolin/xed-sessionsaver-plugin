@@ -26,6 +26,7 @@ debian/.debhelper
 debian/xed-sessionsaver-plugin.substvars
 debian/xed-sessionsaver-plugin.debhelper.log
 debian/files
+debian/debhelper-build-stamp
 
 *.gcda
 *.gcno
