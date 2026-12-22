@@ -24,7 +24,8 @@ People keep their only copy of unsaved work in it, so the rules under
   was tested on which version, and the remaining limits.
 
 Change behaviour and the document that describes it in the same change. A gap
-already recorded in a plan needs no separate GitHub issue.
+already recorded in a plan needs no separate GitHub issue. When such a gap is
+taken up, then create an issue for it to track and agree on details.
 
 ## Code map (`src/`)
 
