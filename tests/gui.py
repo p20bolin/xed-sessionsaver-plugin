@@ -1938,11 +1938,49 @@ def network_share():
     print('network_share passed', flush=True)
 
 
+def install_merge_handler():
+    # Keep folder launches inside the lab and avoid opening a real file manager.
+    apps = Path(os.environ['XDG_DATA_HOME']) / 'applications'
+    apps.mkdir(exist_ok=True)
+    (apps / 'merge-test.desktop').write_text(
+        '[Desktop Entry]\nType=Application\nName=Test Folder Handler\nExec=/usr/bin/true %f\nMimeType=inode/directory;\n')
+    (Path(os.environ['XDG_CONFIG_HOME']) / 'mimeapps.list').write_text(
+        '[Default Applications]\ninode/directory=merge-test.desktop;\n')
+    handler = subprocess.check_output(['gio', 'mime', 'inode/directory'], text=True)
+    assert 'merge-test.desktop' in handler.splitlines()[0], handler
+
+
+def check_merge_export(name, base, draft, current):
+    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+    for accept in (False, True):
+        keys('Control_L+s')
+        wait_for_dialog('', 2)
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        assert not list(runtime.glob('xed-merge-*'))
+        if not accept:
+            keys('Return')
+            encrypted_editor()
+            assert not list(runtime.glob('xed-merge-*'))
+            continue
+        keys('Left', 'Return')
+        wait_for_dialog('', 2)
+        folder, = runtime.glob('xed-merge-*')
+        assert folder.stat().st_mode & 0o777 == 0o700
+        assert {f.name: f.read_bytes() for f in folder.iterdir()} == {
+            name + '.base': base, name + '.recovered': draft, name + '.current': current}
+        assert all(f.stat().st_mode & 0o777 == 0o600 for f in folder.iterdir())
+        keys('Left', 'Return')
+        wait_for(lambda: not folder.exists(), 'decrypted merge cleanup')
+        encrypted_editor()
+
+
 def offline_cycle(path, table, root, live, device=None, removable=False, network=False):
     vault = device is None and not (removable or network)
     shortcut = 'Alt_L+n' if network else 'Alt_L+d' if removable else 'Alt_L+m'
     title = 'Network Shares' if network else 'Removable Drives' if removable else 'Protected Mounts'
     marker = path.parent / '.xed-recovery-id'
+    install_merge_handler()
     fresh_store('disk-store')
     table.write_text(live)
     app = start(str(path))
@@ -2098,6 +2136,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         quit_app(app)
         assert path.read_text() == 'unrelated\n'
     app = resume(lambda title: 'Conflict' in title)
+    check_merge_export(path.name, b'originaltext', b'originaltextzgm', b'unrelated')
     if removable or network:
         # Simulate an alternate spelling of the live file on a Linux fixture.
         # Even accepting GTK's overwrite prompt cannot bypass the conflict.
@@ -2235,6 +2274,7 @@ def remote_recovery():
         return title.startswith('*notes.txt') and '[' not in title
 
     settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
+    install_merge_handler()
     fresh_store('remote-store')
     password = 'disposablephrase'
     with webdav.server() as dav:
@@ -2244,6 +2284,13 @@ def remote_recovery():
         mount()
         app = enroll_remote(dav, password, parent=True)
         quit_app(app)
+        # Lose the transport during a read on an existing desktop connection.
+        # The subsequent offline edit and merge must use the complete base.
+        dav.interrupt_read = True
+        app = resume(lambda title: 'Source ' in title and not title.startswith('*'))
+        assert dav.interrupted and not dav.attempts
+        quit_app(app)
+        dav.interrupt_read = False
         mount('-u')
         app = resume(lambda title: 'Source unavailable' in title and not title.startswith('*'))
         keys('Control_L+End', 'z', 'Control_L+s')
@@ -2258,6 +2305,7 @@ def remote_recovery():
         dav.denied = False
         dav.data = b'else text\n'
         app = resume(lambda title: 'Conflict' in title)
+        check_merge_export('notes.txt', b'base text', b'base textzx', b'else text')
         keys('Control_L+s')
         wait_for_dialog('', 2)
         keys('Return')
@@ -2484,15 +2532,7 @@ def remote_close():
 
 def encryption():
     fresh_store('before-encryption')
-    # Keep folder launches inside the lab and avoid opening a real file manager.
-    apps = Path(os.environ['XDG_DATA_HOME']) / 'applications'
-    apps.mkdir(exist_ok=True)
-    (apps / 'merge-test.desktop').write_text(
-        '[Desktop Entry]\nType=Application\nName=Test Folder Handler\nExec=/usr/bin/true %f\nMimeType=inode/directory;\n')
-    (Path(os.environ['XDG_CONFIG_HOME']) / 'mimeapps.list').write_text(
-        '[Default Applications]\ninode/directory=merge-test.desktop;\n')
-    handler = subprocess.check_output(['gio', 'mime', 'inode/directory'], text=True)
-    assert 'merge-test.desktop' in handler.splitlines()[0], handler
+    install_merge_handler()
     settings(1, 'idle-seconds', SCHEMA)
     app = start('--new-document')
     keys(*'private')
@@ -2558,8 +2598,21 @@ def encryption():
     wait_for_dialog('', 3)
     keys('Alt_L+a')
     encrypted_editor()
-    keys('End', 'z')
-    quit_app(app)
+    # Deny creation of the next encrypted object. A failed final checkpoint
+    # must keep both the working buffer and the committed catalog intact.
+    before = current.read_bytes()
+    objects = sealed / 'objects'
+    objects.chmod(0o500)
+    try:
+        keys('End', 'z', 'Control_L+q')
+        wait_for_dialog('', 2)
+        assert app.poll() is None and current.read_bytes() == before
+        check_store()
+    finally:
+        objects.chmod(0o700)
+    keys('Left', 'Left', 'Return')  # Retry
+    assert app.wait(5) == 0
+    assert current.read_bytes() != before
     check_store()
     app = encrypted_start()
     keys(*'second', 'Return')
@@ -2580,26 +2633,7 @@ def encryption():
     wait_for_focused_xed(1, lambda title: title.startswith(dest.name), 'restored clean file')
     keys('Control_L+End', 'x')
     dest.write_text('other')
-    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
-    for accept in (False, True):
-        keys('Control_L+s')
-        wait_for_dialog('', 2)
-        keys('Left', 'Return')
-        wait_for_dialog('', 2)
-        assert not list(runtime.glob('xed-merge-*'))
-        if not accept:
-            keys('Return')
-            encrypted_editor()
-            continue
-        keys('Left', 'Return')
-        wait_for_dialog('', 2)
-        folder, = runtime.glob('xed-merge-*')
-        assert folder.stat().st_mode & 0o777 == 0o700
-        assert {f.name: f.read_text() for f in folder.iterdir()} == {
-            'verified.txt.base': 'privatenotesz', 'verified.txt.recovered': 'privatenoteszx',
-            'verified.txt.current': 'other'}
-        keys('Left', 'Return')
-        wait_for(lambda: not folder.exists(), 'decrypted merge cleanup')
+    check_merge_export(dest.name, b'privatenotesz', b'privatenoteszx', b'other')
     quit_app(app)
     assert dest.read_text() == 'other'
     check_store()
@@ -4509,20 +4543,48 @@ def changed_source():
     print('changed_source passed', flush=True)
 
 
-def checkpoint_benchmark():
+def encrypted_checkpoint_benchmark():
+    checkpoint_benchmark(encrypted=True)
+
+
+def checkpoint_benchmark(encrypted=False):
     """Measure end-to-end publication and tab switching near the idle timer."""
     import statistics
-    settings(1, 'idle-seconds', SCHEMA)
+
+    def publication():
+        # Authenticated catalogs are opaque. Compare successive publications
+        # without handling any keys or decoding the encrypted store.
+        return sealed.read_bytes() if encrypted else catalog()['generation']
+
     for size in (4096, 1024 * 1024):
+        if encrypted:
+            # Give each sample size a separate store in this disposable profile.
+            settings("''", 'encrypted-directory', SCHEMA)
+            fresh_store(f'benchmark-store-{size}')
+        settings(1, 'idle-seconds', SCHEMA)
         path = Path(f'sample-{size}.txt')
         path.write_text(('a' * 63 + '\n') * (size // 64))
         app = start(str(path))
+        if encrypted:
+            # A large document can map the window before its load completes.
+            wait_for(lambda: (store / 'catalog.json').exists() and catalog()['sessions'],
+                     'first file checkpoint', timeout=10)
+            password = 'disposablephrase'
+            sealed = Path(str(store) + '-encrypted') / 'catalog.json'
+            recovery_preferences()
+            keys('Alt_L+k')
+            wait_for_dialog('Encrypt Recovery', 2)
+            keys(*password, 'Tab', *password, 'Return')
+            wait_for_dialog('', 2)
+            keys('Return')
+            wait_for_focused_xed(1, lambda t: t.startswith(path.name), 'benchmark file')
+            wait_for(sealed.is_file, 'encrypted catalog')
         keys('Control_L+n', 'Control_L+Alt_L+Page_Up')
         time.sleep(1.4)
         assert path.name in windows()[0]
         samples = []
         for _ in range(5):
-            generation = catalog()['generation']
+            before = publication()
             started = time.monotonic()
             send_key('b')
             time.sleep(max(0, started + 1 - time.monotonic()))
@@ -4532,16 +4594,16 @@ def checkpoint_benchmark():
             while visible is None or published is None:
                 if visible is None and any('Unsaved' in title for title in windows()):
                     visible = time.monotonic() - switch
-                if published is None and catalog()['generation'] > generation:
+                if published is None and publication() != before:
                     published = time.monotonic() - started
                 assert time.monotonic() - started < 6
                 time.sleep(.002)
             samples.append([round(published * 1000, 1), round(visible * 1000, 1)])
             keys('Control_L+Alt_L+Page_Up')
-        generation = catalog()['generation']
+        before = publication()
         keys('Right', 'Shift_L+Right', 'Left')
         time.sleep(1.4)
-        assert catalog()['generation'] == generation
+        assert publication() == before
         print(f'{size} bytes, median publication (including 1 s idle) and tab switch in ms',
               [statistics.median(v) for v in zip(*samples)], samples, flush=True)
         quit_app(app)
@@ -4659,7 +4721,7 @@ if __name__ == '__main__':
                          'partial_resume', 'open_while_typing']
             requested = requested[1:]
         for test in requested or scenarios:
-            assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark')
+            assert test in scenarios or test in ('benchmark', 'checkpoint_benchmark', 'encrypted_checkpoint_benchmark')
             subprocess.run(['gsettings', 'reset', SCHEMA, 'idle-seconds'], check=True)
             globals()[test]()
         check_events()

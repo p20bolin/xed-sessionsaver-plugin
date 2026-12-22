@@ -1,6 +1,6 @@
 # Protected and offline recovery for Xed
 
-**Status — Phase 2B in progress.** [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. [Remote folders opened by URI](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/28) have merged. [USB and removable drives](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/29) have merged. This group adds [locally mounted network shares](recovery.md#network-shares).
+**Status — Phase 2C acceptance review, 2026-12-22.** See the [acceptance results and limits](phase2Acceptance.md). [Local recovery encryption](recovery.md#encrypted-recovery) and [encrypted folder selection](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/23) have merged. [Fixed encrypted data disks](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/25) have merged. [Cryptomator FUSE vaults](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/26) have merged. [Remote folders opened by URI](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/28) have merged. [USB and removable drives](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/29) have merged. [Locally mounted network shares](https://github.com/p20bolin/xed-sessionsaver-plugin/pull/30) have merged.
 
 ## 1. Scope and goals
 
@@ -123,7 +123,7 @@ The storage tests cover truncation, mismatched slots, damaged keys, fallback, na
 - [x] Implement remote offline editing and reconnection.
 - [x] Add opt-in encrypted recovery for USB and removable media in a separate PR. Test removal, device and path reuse, changed files, revocation and reattachment on disposable media.
 - [x] Add opt-in encrypted recovery for locally mounted network shares in a separate PR. Check the server, share or export and mount root. Test stale mounts, offline startup, missing credentials, mount substitution and reconnection.
-- [ ] Verify conflict and merge workflows across protected disks, vaults and remote sources.
+- [x] Verify conflict and merge workflows across protected disks, vaults and remote sources.
 - [x] Validate URI-based recovery using controlled remote storage.
 
 #### Fixed encrypted disks
@@ -140,7 +140,7 @@ The Linux FUSE mount ID is temporary. Use it to recheck the selected mount and t
 
 Storage tests cover owner and adapter selection, stale consent, invalid or symlinked markers and revocation. The `--vaults` Xed fixture covers cancellation, offline edits, missing and mismatched identifiers, conflict decisions, explicit saving and checks for plaintext in the encrypted store.
 
-In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through Cryptomator 1.20.0’s CryptoFS and FUSE NIO Adapter libraries (`fuse.fuse-nio-adapter`). The regular plugin registered the vault, cached a clean document, resumed it after unmount and retained an offline edit across restart. After remount, reattachment left the file unchanged until an explicit save. This exercised the filesystem through the libraries. Desktop unlock, reboot and other adapters still need separate acceptance checks.
+In an offline virtual machine, Xed 3.4.3 used a disposable vault mounted through Cryptomator 1.20.0’s CryptoFS and FUSE NIO Adapter libraries (`fuse.fuse-nio-adapter`). The regular plugin registered the vault, cached a clean document, resumed it after unmount and retained an offline edit across restart. After remount, reattachment left the file unchanged until an explicit save. This exercised the filesystem through the libraries. The [Phase 2C reboot test](phase2Acceptance.md#offline-guest-tests) used the same adapter. Desktop unlock and other adapters remain untested.
 
 #### Removable drives
 
@@ -156,7 +156,7 @@ When only the numeric server address changes, leave the tab detached until the u
 
 Check the live mount table before source access and verify the opened file’s mount ID before reading. Limit the wait to five seconds for a recovery read. Allow one pending read per mount point and four in the process. A late result cannot change the recovered document. Compare the entered paths and the resolved targets of both document links and exclusion rules. Share a one-second lookup budget across the mount table inspection, including unregistered network references. An unresolved rule blocks new capture and cleanup. The encrypted document record retains a fingerprint of the checked rule set, permission and path so unrelated drafts can continue offline under unchanged rules. Before native save, pin the parent directory and recheck the mount, file identity and contents. Holding the old file open instead prevented Samba from replacing the destination during testing. Native file operations can still block if the server becomes unresponsive.
 
-The storage tests use SMB and NFS mount tables to exercise opt-in, stale registration, altered endpoints, subtrees, accounts, permission loss, exclusions, mount ID changes and revocation. The `--shares` Xed fixture covers clean caching, offline edits across restarts, a different server and account, conflicts, reattachment, backup and explicit saves. In a separate offline virtual machine, Xed 3.4.3 used the regular plugin and a Linux CIFS mount backed by loopback Samba. Recovery survived unmount, rejected credentials and another share mounted at the same path. Reattachment kept server contents unchanged until explicit save. A second loopback address for the same Samba share exercised cancellation, confirmation, reattachment and a separate explicit save. With Samba paused and the mount still present, Xed opened the encrypted copy, accepted an edit and quit before service resumed. Live NFS remains an acceptance check.
+The storage tests use SMB and NFS mount tables to exercise opt-in, stale registration, altered endpoints, subtrees, accounts, permission loss, exclusions, mount ID changes and revocation. The `--shares` Xed fixture covers clean caching, offline edits across restarts, a different server and account, conflicts, reattachment, backup and explicit saves. In a separate offline virtual machine, Xed 3.4.3 used the regular plugin and a Linux CIFS mount backed by loopback Samba. Recovery survived unmount, rejected credentials and another share mounted at the same path. Reattachment kept server contents unchanged until explicit save. A second loopback address for the same Samba share exercised cancellation, confirmation, reattachment and a separate explicit save. With Samba paused and the mount still present, Xed opened the encrypted copy, accepted an edit and quit before service resumed. The [acceptance run](phase2Acceptance.md#offline-guest-tests) adds a live NFSv4.1 export and actual SMB password expiry.
 
 #### Remote folders
 
@@ -170,18 +170,18 @@ Only use existing desktop connections. Unavailable files remain editable from th
 
 The `--remote` Xed test uses the normal plugin and a loopback WebDAV server on a private desktop bus. It covers a clean cached file, unmount, offline edits, denied access, a same-size external change, safe cancellation, reattachment, concurrent writes during confirmation and at conditional PUT, one-time backup handling, encrypted storage and folder revocation. The server accepts unconditional PUTs so the tests can detect a missing version check. Ctrl+W and mixed local and remote Close All selections exercise cancellation, conflict detection and successful conditional writes to different levels of a single tree. Tests also cover a user name in the connection address, password rejection, sanitized named references, repeat saves, reconnection, permission scope, stale selection and revocation. In a separate VM without an external network interface, Xed 3.4.3 used OpenSSH SFTP and Samba SMB shares over loopback. Both connections recovered a clean file after disconnection, kept offline edits across a restart, reattached the draft after reconnection and changed the server copy only on explicit save.
 
-The acceptance pass still needs loss of connectivity during a live connection and expired credentials.
+The [acceptance run](phase2Acceptance.md) adds an interrupted WebDAV transfer on an existing connection. The expired password test uses a kernel CIFS mount.
 
 ### Phase 2C — Acceptance and rollout
 
-- [ ] Test reboot with a locked vault.
-- [ ] Test unavailable network sources, including desktop connections and shares mounted as local paths.
-- [ ] Repeat offline recovery with a missing removable drive and with a different device at its former mount point.
-- [ ] Test changes made independently while disconnected.
-- [ ] Test mount-point reuse and incorrect source identity.
-- [ ] Test keyring availability and password fallback.
-- [ ] Repeat performance and failure-recovery testing.
-- [ ] Document security properties and recovery limitations.
+- [x] Test reboot with a locked vault.
+- [x] Test unavailable network sources, including desktop connections and shares mounted as local paths.
+- [x] Repeat offline recovery with a missing removable drive and with a different device at its former mount point.
+- [x] Test changes made independently while disconnected.
+- [x] Test mount-point reuse and incorrect source identity.
+- [x] Test keyring availability and password fallback.
+- [x] Repeat performance and failure-recovery testing.
+- [x] Document security properties and recovery limitations.
 
 | Tests | Expected result | Requirements |
 |---|---|---|
@@ -193,9 +193,9 @@ The acceptance pass still needs loss of connectivity during a live connection an
 | Change a file at either end and reconnect. Substitute a different mount at the same path | Apply the reconnection table. Prevent writes to an incorrect or missing volume | P2-R4, P2-R5 |
 | Decline, then approve protected merge export and run cleanup | No decrypted file before consent. Only private requested exports remain until cleanup | P2-R6 |
 
-## 6. Questions before implementation
+## 6. Rollout decisions and limits
 
-- Which metadata must remain outside the encrypted header for locking and safe recovery? Start with opaque local identifiers and test that source names cannot leak.
-- How should users distinguish an intentional restore from replay of a complete old store? Document the limits before offering rollback checks.
-- What are the default lock interval, offline cache limits and authentication retry behavior? Measure with disposable sources before selecting defaults.
-- How should automatic keyring unlock interact with desktop locking? Keep it off by default and require an explicit explanation of the tradeoff.
+- The [user guide](recovery.md#encrypted-recovery) describes visible metadata, retained plaintext stores and key lifetime. Restarting with a complete earlier backup can replay an older state. Freshness verification remains open.
+- The key stays available in the running editor until the plugin releases it. Desktop locking does not lock recovery. Automatic keyring unlock remains opt-in.
+- The [document size limit](recovery.md#document-size) also applies to offline coverage. Recovery requires an available store. Reconnect or renew credentials through the system before retrying. The plugin does not manage network credentials.
+- Review the [tested configurations and remaining limits](phase2Acceptance.md#rollout-limits) before using a new filesystem or desktop provider with sensitive work.
