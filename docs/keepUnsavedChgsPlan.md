@@ -2,7 +2,7 @@
 
 **Status — Phase 1 acceptance review, 2026-12-20.** The [acceptance record](phase1Acceptance.md) maps all 54 rows in §§10.1–10.5 to automated and supplemental checks on Xed 3.4.3. The maintainer has exercised the local recovery build in daily use. Review the scratchpad observation, remaining limitations and trial defaults before the [protected recovery work](protectedRecoveryPlan.md).
 
-**Target** — Linux Mint Cinnamon and Xed 3.4.3. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
+**Target** — Xed 3.4.3 on Linux Mint, under the desktops XApp supports: Cinnamon, MATE and Xfce. Cinnamon is the tested baseline. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
 
 **Review and rollout**
 
@@ -111,7 +111,7 @@ For example, save **Project** with an edit B based on file A. Continue editing a
 
 **U1 — Persistent scratchpad.** Create an untitled document, type notes, quit Xed, and resume editing the next day without inventing a filename.
 
-**U2 — Interrupted work.** Edit several files, log out or restart Cinnamon and recover at least the latest completed checkpoint without writing the drafts over their originals.
+**U2 — Interrupted work.** Edit several files, log out or restart the desktop and recover at least the latest completed checkpoint without writing the drafts over their originals.
 
 **U3 — Named projects.** Save a collection of source files, reference documents and scratchpads under a recognizable name. Reopen that collection later.
 
@@ -121,7 +121,7 @@ For example, save **Project** with an edit B based on file A. Continue editing a
 
 **U6 — External changes.** Resume editing after a Git operation, package upgrade, synchronization service or another editor has changed the underlying file.
 
-**U7 — Ordinary file opening.** Double-click a file in Nemo and quickly open the requested document.
+**U7 — Ordinary file opening.** Double-click a file in the file manager and quickly open the requested document.
 
 **U8 and U9** — Disconnection and reconnection move to the [protected recovery plan](protectedRecoveryPlan.md). Their identifiers are reserved.
 
@@ -197,8 +197,8 @@ Phase 1 reserves the storage and source identity interfaces in §7.11. Named lay
 | Close All | Normal Xed confirmation |
 | Ctrl+Q | Checkpoint the affected window and quit |
 | Window close button or Alt+F4 | Follow the same verified commit rule as Ctrl+Q |
-| Cinnamon logout | Keep the desktop warning if required. If logout proceeds, recover at least the last completed checkpoint |
-| Cinnamon restart | Attempt a final checkpoint when notified. Restore the last completed work after reboot |
+| Desktop logout | Keep the desktop warning if required. If logout proceeds, recover at least the last completed checkpoint |
+| Desktop restart | Attempt a final checkpoint when notified. Restore the last completed work after reboot |
 | SIGTERM | Request a bounded final checkpoint for each live window if possible. Preserve the previous commit if interrupted |
 | Cancel | Preserve the open document and its recovery state |
 | Unexpected termination | Recover the most recent completed checkpoint |
@@ -237,7 +237,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#isolated-tests).
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](testing.md#isolated-tests).
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 
@@ -269,7 +269,7 @@ Keep named sessions until explicitly removed. Retain unresolved and unsaved work
 
 ### D4 — Resume one window and identify waiting work
 
-**R5, R6, R23, R24 · Finding 5 · Agreed.** On a plain launch resume the newest eligible, nonempty automatic set. Preserve explicit file opening, stdin, new-document requests, Ctrl+N, additional windows and `--wait`. Opening every window would interfere with a specific request. Complete silence can make older work appear lost. Apply the one-time notice rule in §7.5.3, with a 24-hour trial interval.
+**R5, R6, R23, R24 · Finding 5 · Agreed.** On a plain launch resume the newest eligible, nonempty automatic set. Preserve explicit file opening, stdin, new-document requests, Ctrl+N, additional windows and `--wait`. Opening every window would interfere with a specific request. Complete silence can make older work appear lost. Apply the one-time notice rule in §7.5.3, with a 72-hour interval (24 hours during the trial).
 
 ### D5 — Full base and draft for modified files
 
@@ -637,6 +637,8 @@ With recovery off, use Xed’s ordinary save and close prompts. On resume of an 
 
 Xed 3.4.3’s `update_can_close()` in `xed-window.c` installs a GTK logout inhibitor when tabs cannot close. Its cookie is private. Cinnamon may report “There are unsaved documents” even after a checkpoint because recovered edits deliberately remain modified. Preserve that warning if safe plugin-level removal is unavailable. Document the observed behavior after testing. Never mark a draft clean to silence it.
 
+Cinnamon and MATE offer `org.gnome.SessionManager`. Xfce offers `org.xfce.SessionManager` with the same registration, query, end, cancel and stop steps. Watch for both names and register with the one that appears. Two details apply only to Xfce. Its 4.18 release builds a client’s object path from the registration strings alone, so include the process ID. It also keeps a registered client’s command line in a saved session. Set `RestartStyleHint` to never, because that command line can name excluded documents and resuming work is the plugin’s job.
+
 On a supported desktop termination notification or SIGTERM, request a bounded final checkpoint of all live windows through the main loop and storage worker. Avoid GTK or file I/O in an asynchronous signal handler. Respect termination deadlines and normal process exit. If no hook runs, a deadline expires or a write fails, restore at least the most recent complete commit. A kill or power cut cannot promise later keystrokes. At the default intervals, edits since the last checkpoint can include five seconds of idle delay or thirty seconds of continuous typing, plus any write in progress.
 
 Leave `closed_at` unset for logout, restart, SIGTERM and crashes, even when a final checkpoint succeeds. Verify this separately from normal window close. A canceled logout must leave live documents and leases intact.
@@ -648,11 +650,11 @@ Leave `closed_at` unset for logout, restart, SIGTERM and crashes, even when a fi
 | Waiting automatic set | Plain start | Start by opening a file |
 |---|---|---|
 | No `closed_at` and no live lease, regardless of checkpoint age | Announce | Announce |
-| Normally closed no earlier than 24 hours before the reference checkpoint, including closes after it | Announce | Silent |
+| Normally closed no earlier than 72 hours before the reference checkpoint, including closes after it | Announce | Silent |
 | Normally closed earlier | Silent | Silent |
 | Already resumed, live anywhere, clean, set aside, tracking stopped or already announced | Silent | Silent |
 
-Check the exclusion row first. For a normal close use `closed_at >= reference_saved_at - RELATED_CLOSE_WINDOW`, initially 24 hours, with no upper bound. A window can close after the reference without advancing its own last checkpoint. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
+Check the exclusion row first. For a normal close use `closed_at >= reference_saved_at - RELATED_CLOSE_WINDOW`, 72 hours, with no upper bound. The trial used 24 hours, which missed a window closed on Friday once another had been used on Monday. A window can close after the reference without advancing its own last checkpoint. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
 
 #### 7.5.4 One window summary
 
@@ -756,7 +758,7 @@ example.conf.recovered
 example.conf.current
 ```
 
-Open the containing directory in Nemo. The user can perform the merge using an external application of their choice.
+Open the containing directory in the default file manager. The user can perform the merge using an external application of their choice.
 
 **Decide Later** keeps the working text, underlying file and unresolved recovery entry intact.
 
@@ -1024,7 +1026,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 
 - [x] **1A** — Combined plugin, coordinator, window IDs, named-save event log, URI migration and startup guards in the baseline (R4, R6, R13, R20).
 - [x] **1B** — Versioned objects, atomic catalog replacement, leases, base capture, draft checkpoints, storage preferences and write-failure handling in the baseline (R1, R7, R12, R14).
-- [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](recovery.md#group-b-verification-on-2026-12-18).
+- [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](testing.md#group-b-verification-on-2026-12-18).
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
 - [x] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
@@ -1033,7 +1035,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1D** — Group H selective revert in isolated profiles (R2, R9, R15, R25). See [Reverting unsaved files](recovery.md#reverting-unsaved-files) and M6–M7.
 - [x] **1D** — Group I size limits, exclusion cleanup, root and permission guards and verified moves in isolated profiles (R12, R14, R15, R26). See [Privacy and maintenance](recovery.md#privacy-and-maintenance) and P1–P5. The [follow-up tests](phase1Acceptance.md#privacy-and-migration) include real filesystems on guest disks.
 - [x] **1D** — Repeat the daily-use trial and exercise shutdown, named updates and selective revert in controlled tests (R3–R7, R15, R17, R20–R25).
-- [ ] Review the [observations and limits](phase1Acceptance.md#interpretation-and-remaining-decisions) and confirm the 24-hour notice interval and 10 MiB default for Phase 2.
+- [ ] Review the [observations and limits](phase1Acceptance.md#interpretation-and-remaining-decisions) and confirm the 10 MiB default for Phase 2.
 
 #### Proposed pull request sequence
 
@@ -1130,7 +1132,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | W3 | Double-click a file, press Ctrl+N immediately and type. Repeat launches with explicit options, stdin pipe, stdin file, `--wait` and an extra window. Preserve launch intent and all new tabs | R5, R6 |
 | W4 | Crash with three dirty windows, one idle for more than a day. Plain start restores one and announces two, even after a weekend | R5, R24 |
 | W5 | Repeat W4 starting by opening a file. Open only that file and announce all three crash sets | R5, R6 |
-| W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
+| W6 | Close three windows normally four days ago, two days ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 72-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
 | W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress sets that are live, clean, set aside or marked `tracking_stopped` | R4, R5, R23 |
 | W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs. Resume an unnamed window with an excluded draft. Relaunch and verify no second notice for its original, the copy has the newer edits and the skipped draft survives in the set-aside original | R5, R24, R25 |
 | P1 | Open files below, at and above 10 MiB, then repeat with a custom limit. Compare blank-launch resume and reopening a named layout for a clean oversized local file (D9). Grow an untitled buffer past the limit. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
@@ -1149,7 +1151,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | Q1 | Include local boot-mounted data disks, including NTFS and FAT. Exclusions win | D9, §7.6.1 |
 | Q2 | Named layouts omit edits to sourced files. With recovery on, the same commit protects all covered pending edits. See Q6 and Q7 for exceptions | D2, D12, §7.3.1, §7.6, §7.8 |
 | Q3 | The logout warning may remain if it cannot safely be removed, is documented and the last checkpoint is recovered | R17, §7.5.2 |
-| Q4 | Announce related waiting work once in the first window. Trial the 24-hour interval | D4, §7.5.3 |
+| Q4 | Announce related waiting work once in the first window. The interval is 72 hours | D4, §7.5.3 |
 | Q5 | Give protected and offline recovery a separate plan, gated by acceptance of local recovery | D10, §7.11 |
 | Q6 · PR #2 comment 8 | Keep references only for USB, network, vault and oversize files. Explicit exclusions omit even paths and filenames. Warn users to exclude sensitive locations before saving plaintext layouts | D2, D9, §§7.2.2, 7.3.1, 7.9, S2 |
 | Q7 · PR #2 comment 9 | Save Files and Session works with recovery off. Disable Save Session Only while recovery is off and sourced edits remain, offering to enable it. With recovery on, allow uncovered edits after naming each file and warning about loss on close. Commit all covered work together | R22, §7.3.1, N3 |
@@ -1165,7 +1167,7 @@ The earlier decisions on independent windows, keeping changes after successful q
 | How should older trial drafts migrate? | Defer conversion until needed. The trial used disposable edits. Preserve older stores and use a fresh destination for version 2 (§7.10.1, N5) |
 | How should a live owner in another Xed process be handled if focus cannot be transferred? | Attempt activation through supported desktop APIs. Otherwise identify the owner in the manager and leave its lease intact |
 | How should Append affect the current name? | Treat Append as a copy into the destination. Preserve the destination’s working association and the source lease. Keep differing drafts separate (§7.8.4, M5) |
-| Is 24 hours appropriate for normal close notices? | Keep the 24-hour interval through the next daily-use trial. Adjust from observed false notices or missed related windows |
+| Is 24 hours appropriate for normal close notices? | Raised to 72 hours in the review of PR 36, so that work left on Friday is still announced after a Monday session. Adjust from observed false notices or missed related windows |
 | What can Cinnamon guarantee at termination? | Record the warning and last recovered revision for every tested path. Keep the warning if necessary. Document any time limits and remaining loss window before acceptance |
 
 ## 11. Future work

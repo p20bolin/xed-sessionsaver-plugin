@@ -142,8 +142,8 @@ private void waiting_tests (string path) throws Error {
             c.lookup (id).set_int_member ("saved_at", 1);
             c.lookup (id).set_null_member ("closed_at");
         }
-        c.lookup (ids["boundary"]).set_int_member ("closed_at", reference - TimeSpan.DAY);
-        c.lookup (ids["older"]).set_int_member ("closed_at", reference - TimeSpan.DAY - 1);
+        c.lookup (ids["boundary"]).set_int_member ("closed_at", reference - 3 * TimeSpan.DAY);
+        c.lookup (ids["older"]).set_int_member ("closed_at", reference - 3 * TimeSpan.DAY - 1);
         c.lookup (ids["later"]).set_int_member ("closed_at", reference + 1);
         c.lookup (ids["aside"]).set_boolean_member ("set_aside", true);
         c.lookup (ids["stopped"]).set_boolean_member ("tracking_stopped", true);
@@ -230,9 +230,9 @@ private void waiting_without_resume (string path) throws Error {
         foreach (var id in c.sessions.get_members ()) {
             var s = c.lookup (id);
             s.set_int_member ("saved_at", id == clean ? reference : 1);
-            s.set_int_member ("closed_at", id == clean ? reference : reference - TimeSpan.DAY);
+            s.set_int_member ("closed_at", id == clean ? reference : reference - 3 * TimeSpan.DAY);
         }
-        c.lookup (ids["older"]).set_int_member ("closed_at", reference - TimeSpan.DAY - 1);
+        c.lookup (ids["older"]).set_int_member ("closed_at", reference - 3 * TimeSpan.DAY - 1);
     });
     WaitingNotice waiting;
     var initial = store.read_startup (true, out waiting);
