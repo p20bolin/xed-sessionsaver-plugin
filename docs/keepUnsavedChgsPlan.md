@@ -269,7 +269,7 @@ Keep named sessions until explicitly removed. Retain unresolved and unsaved work
 
 ### D4 — Resume one window and identify waiting work
 
-**R5, R6, R23, R24 · Finding 5 · Agreed.** On a plain launch resume the newest eligible, nonempty automatic set. Preserve explicit file opening, stdin, new-document requests, Ctrl+N, additional windows and `--wait`. Opening every window would interfere with a specific request. Complete silence can make older work appear lost. Apply the one-time notice rule in §7.5.3, with a 24-hour trial interval.
+**R5, R6, R23, R24 · Finding 5 · Agreed.** On a plain launch resume the newest eligible, nonempty automatic set. Preserve explicit file opening, stdin, new-document requests, Ctrl+N, additional windows and `--wait`. Opening every window would interfere with a specific request. Complete silence can make older work appear lost. Apply the one-time notice rule in §7.5.3, with a 72-hour interval (24 hours during the trial).
 
 ### D5 — Full base and draft for modified files
 
@@ -650,11 +650,11 @@ Leave `closed_at` unset for logout, restart, SIGTERM and crashes, even when a fi
 | Waiting automatic set | Plain start | Start by opening a file |
 |---|---|---|
 | No `closed_at` and no live lease, regardless of checkpoint age | Announce | Announce |
-| Normally closed no earlier than 24 hours before the reference checkpoint, including closes after it | Announce | Silent |
+| Normally closed no earlier than 72 hours before the reference checkpoint, including closes after it | Announce | Silent |
 | Normally closed earlier | Silent | Silent |
 | Already resumed, live anywhere, clean, set aside, tracking stopped or already announced | Silent | Silent |
 
-Check the exclusion row first. For a normal close use `closed_at >= reference_saved_at - RELATED_CLOSE_WINDOW`, initially 24 hours, with no upper bound. A window can close after the reference without advancing its own last checkpoint. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
+Check the exclusion row first. For a normal close use `closed_at >= reference_saved_at - RELATED_CLOSE_WINDOW`, 72 hours, with no upper bound. The trial used 24 hours, which missed a window closed on Friday once another had been used on Monday. A window can close after the reference without advancing its own last checkpoint. Comparing with the current wall clock would hide work after a weekend. Comparing only checkpoint ages would hide a window left idle before a crash. Revalidate leases under the catalog lock, record each included set as announced once, and leave dismissal independent of set-aside status. A set becomes eligible for another notice only after resume and a subsequent departure with pending work. All sets remain accessible through the manager.
 
 #### 7.5.4 One window summary
 
@@ -1035,7 +1035,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 - [x] **1D** — Group H selective revert in isolated profiles (R2, R9, R15, R25). See [Reverting unsaved files](recovery.md#reverting-unsaved-files) and M6–M7.
 - [x] **1D** — Group I size limits, exclusion cleanup, root and permission guards and verified moves in isolated profiles (R12, R14, R15, R26). See [Privacy and maintenance](recovery.md#privacy-and-maintenance) and P1–P5. The [follow-up tests](phase1Acceptance.md#privacy-and-migration) include real filesystems on guest disks.
 - [x] **1D** — Repeat the daily-use trial and exercise shutdown, named updates and selective revert in controlled tests (R3–R7, R15, R17, R20–R25).
-- [ ] Review the [observations and limits](phase1Acceptance.md#interpretation-and-remaining-decisions) and confirm the 24-hour notice interval and 10 MiB default for Phase 2.
+- [ ] Review the [observations and limits](phase1Acceptance.md#interpretation-and-remaining-decisions) and confirm the 10 MiB default for Phase 2.
 
 #### Proposed pull request sequence
 
@@ -1132,7 +1132,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | W3 | Double-click a file, press Ctrl+N immediately and type. Repeat launches with explicit options, stdin pipe, stdin file, `--wait` and an extra window. Preserve launch intent and all new tabs | R5, R6 |
 | W4 | Crash with three dirty windows, one idle for more than a day. Plain start restores one and announces two, even after a weekend | R5, R24 |
 | W5 | Repeat W4 starting by opening a file. Open only that file and announce all three crash sets | R5, R6 |
-| W6 | Close three windows normally two days ago, one hour ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 24-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
+| W6 | Close three windows normally four days ago, two days ago and now. After a weekend, a plain start resumes the last and announces only the middle one. An explicit file launch stays silent. Test both sides of the 72-hour threshold and a window last edited before the reference checkpoint but closed after it. A close with no new work updates `closed_at` and leaves `saved_at` unchanged | R5, R6 |
 | W7 | Dismiss the notice and relaunch. No repeated notice or notice in later windows. Resume and leave work again to requalify. Suppress sets that are live, clean, set aside or marked `tracking_stopped` | R4, R5, R23 |
 | W8 | Combine restored edits, untitled drafts, waiting sets and skipped files. Show one summary with only applicable actions plus individual status details inside affected tabs. Resume an unnamed window with an excluded draft. Relaunch and verify no second notice for its original, the copy has the newer edits and the skipped draft survives in the set-aside original | R5, R24, R25 |
 | P1 | Open files below, at and above 10 MiB, then repeat with a custom limit. Compare blank-launch resume and reopening a named layout for a clean oversized local file (D9). Grow an untitled buffer past the limit. Check visible limits, bounded copying, prior valid data, named file references and uncovered-tab confirmation | R12, R17, R26 |
@@ -1151,7 +1151,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | Q1 | Include local boot-mounted data disks, including NTFS and FAT. Exclusions win | D9, §7.6.1 |
 | Q2 | Named layouts omit edits to sourced files. With recovery on, the same commit protects all covered pending edits. See Q6 and Q7 for exceptions | D2, D12, §7.3.1, §7.6, §7.8 |
 | Q3 | The logout warning may remain if it cannot safely be removed, is documented and the last checkpoint is recovered | R17, §7.5.2 |
-| Q4 | Announce related waiting work once in the first window. Trial the 24-hour interval | D4, §7.5.3 |
+| Q4 | Announce related waiting work once in the first window. The interval is 72 hours | D4, §7.5.3 |
 | Q5 | Give protected and offline recovery a separate plan, gated by acceptance of local recovery | D10, §7.11 |
 | Q6 · PR #2 comment 8 | Keep references only for USB, network, vault and oversize files. Explicit exclusions omit even paths and filenames. Warn users to exclude sensitive locations before saving plaintext layouts | D2, D9, §§7.2.2, 7.3.1, 7.9, S2 |
 | Q7 · PR #2 comment 9 | Save Files and Session works with recovery off. Disable Save Session Only while recovery is off and sourced edits remain, offering to enable it. With recovery on, allow uncovered edits after naming each file and warning about loss on close. Commit all covered work together | R22, §7.3.1, N3 |
@@ -1167,7 +1167,7 @@ The earlier decisions on independent windows, keeping changes after successful q
 | How should older trial drafts migrate? | Defer conversion until needed. The trial used disposable edits. Preserve older stores and use a fresh destination for version 2 (§7.10.1, N5) |
 | How should a live owner in another Xed process be handled if focus cannot be transferred? | Attempt activation through supported desktop APIs. Otherwise identify the owner in the manager and leave its lease intact |
 | How should Append affect the current name? | Treat Append as a copy into the destination. Preserve the destination’s working association and the source lease. Keep differing drafts separate (§7.8.4, M5) |
-| Is 24 hours appropriate for normal close notices? | Keep the 24-hour interval through the next daily-use trial. Adjust from observed false notices or missed related windows |
+| Is 24 hours appropriate for normal close notices? | Raised to 72 hours in the review of PR 36, so that work left on Friday is still announced after a Monday session. Adjust from observed false notices or missed related windows |
 | What can Cinnamon guarantee at termination? | Record the warning and last recovered revision for every tested path. Keep the warning if necessary. Document any time limits and remaining loss window before acceptance |
 
 ## 11. Future work

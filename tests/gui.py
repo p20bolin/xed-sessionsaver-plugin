@@ -4092,7 +4092,7 @@ def waiting_close():
     rows = sorted(data['sessions'].values(), key=lambda s: s['closed_at'])
     day = 86_400_000_000
     reference = rows[2]['saved_at'] - 3 * day
-    for row, ago in zip(rows, [2 * day, day // 24, 0]):
+    for row, ago in zip(rows, [4 * day, 2 * day, 0]):
         row['saved_at'] = reference - ago
         row['closed_at'] = reference - ago + 1
     write_fixture(data)

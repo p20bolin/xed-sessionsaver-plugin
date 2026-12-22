@@ -3,7 +3,9 @@ namespace SessionSaverPlugin {
     // Later windows must neither enter the count nor shift the cutoff
     // while the first window is loading.
     internal class WaitingNotice : Object {
-        private const int64 RELATED_CLOSE_WINDOW = TimeSpan.DAY;
+        // Counted back from the newest window's checkpoint, not from now.
+        // Three days link a window closed on Friday to work on Monday.
+        private const int64 RELATED_CLOSE_WINDOW = 3 * TimeSpan.DAY;
         private bool plain;
         private int64? startup_cutoff;
         private Gee.ArrayList<string> candidates = new Gee.ArrayList<string> ();
