@@ -39,37 +39,39 @@ namespace SessionSaverPlugin {
         }
     }
 
-    internal class Lifecycle : Object {
-        private const string MANAGER = "org.gnome.SessionManager";
-        private const string PATH = "/org/gnome/SessionManager";
-        private const string CLIENT = "org.gnome.SessionManager.ClientPrivate";
+    // The two session managers a desktop can run. The calls and signals are
+    // the same, under different names. GTK looks for the same two.
+    private class SessionClient : Object {
         private Xed.App app;
-        private DBusConnection? bus;
+        private DBusConnection bus;
+        private bool xfce;
+        private string service;
+        private string path;
+        private string iface;
+        private string client_iface;
         private string? manager;
         private string? client;
         private uint watch;
         private uint subscription;
-        private uint term;
         private bool ending;
         private ShutdownBatch? batch;
 
-        public Lifecycle (Xed.App app) {
+        // Cinnamon, MATE and GNOME share the first set of names.
+        public SessionClient (Xed.App app, DBusConnection bus, bool xfce) {
             this.app = app;
-            // GLib dispatches on the main context, never inside a POSIX handler.
-            term = Unix.signal_add (Posix.Signal.TERM, terminate, Priority.HIGH);
-            app.query_end.connect (query_end);
-            bus = app.get_dbus_connection ();
-            // GTK only registers on startup if register-session is enabled.
-            // Xed 3.4.3 uses GTK's logout inhibitor but does not register.
-            if (bus != null && !app.register_session)
-                watch = Bus.watch_name_on_connection (bus, MANAGER, BusNameWatcherFlags.NONE,
-                    (conn, name, owner) => { register_client.begin (owner); },
-                    () => { disconnect_client (); });
+            this.bus = bus;
+            this.xfce = xfce;
+            service = xfce ? "org.xfce.SessionManager" : "org.gnome.SessionManager";
+            path = xfce ? "/org/xfce/SessionManager" : "/org/gnome/SessionManager";
+            iface = xfce ? "org.xfce.Session.Manager" : service;
+            client_iface = xfce ? "org.xfce.Session.Client" : "org.gnome.SessionManager.ClientPrivate";
+            watch = Bus.watch_name_on_connection (bus, service, BusNameWatcherFlags.NONE,
+                (conn, name, owner) => { register_client.begin (owner); },
+                () => { disconnect_client (); });
         }
         public void stop () {
-            if (term != 0) Source.remove (term);
-            app.query_end.disconnect (query_end);
             if (watch != 0) Bus.unwatch_name (watch);
+            watch = 0;
             if (client != null) unregister (manager, client);
             disconnect_client ();
         }
@@ -82,20 +84,22 @@ namespace SessionSaverPlugin {
             client = null;
             ending = false;
         }
-        private void unregister (string owner, string path) {
-            bus.call.begin (owner, PATH, MANAGER, "UnregisterClient", new Variant ("(o)", path),
+        private void unregister (string owner, string client_path) {
+            bus.call.begin (owner, path, iface, "UnregisterClient", new Variant ("(o)", client_path),
                             null, DBusCallFlags.NO_AUTO_START, 1000);
         }
         private async void register_client (string owner) {
             manager = owner;
             try {
-                var reply = yield bus.call (owner, PATH, MANAGER, "RegisterClient",
-                    new Variant ("(ss)", "xed-sessionsaver", ""), new VariantType ("(o)"),
-                    DBusCallFlags.NO_AUTO_START, 2000);
-                string path = reply.get_child_value (0).get_string ();
-                if (manager != owner) { unregister (owner, path); return; }
-                client = path;
-                subscription = bus.signal_subscribe (owner, CLIENT, null, path, null,
+                // Xfce 4.18 builds the client's object path from these strings
+                // alone, so two Xed processes need different ones.
+                var reply = yield bus.call (owner, path, iface, "RegisterClient",
+                    new Variant ("(ss)", "xed-sessionsaver", xfce ? "-%d".printf (Posix.getpid ()) : ""),
+                    new VariantType ("(o)"), DBusCallFlags.NO_AUTO_START, 2000);
+                string client_path = reply.get_child_value (0).get_string ();
+                if (manager != owner) { unregister (owner, client_path); return; }
+                client = client_path;
+                subscription = bus.signal_subscribe (owner, client_iface, null, client_path, null,
                     DBusSignalFlags.NONE, (conn, sender, object_path, iface, name, args) => {
                         if (manager != sender || client != object_path) return;
                         if (name == "CancelEndSession") {
@@ -104,23 +108,65 @@ namespace SessionSaverPlugin {
                             batch = null;
                         } else if (name == "QueryEndSession" || name == "EndSession") {
                             ending = name == "EndSession";
-                            flush (true);
+                            flush ();
                         } else if (name == "Stop" && ending) app.quit ();
                     });
+                if (xfce) never_restart ();
             } catch (Error e) { /* No compatible session service. Timers and SIGTERM still apply. */ }
         }
-        private void query_end () { flush (false); }
-        private void flush (bool respond) {
+        // Xfce 4.18 keeps the command line of a registered client in a saved
+        // session and runs it at the next login. It can name excluded documents,
+        // and resuming work is this plugin's job.
+        private void never_restart () {
+            var hints = new VariantBuilder (new VariantType ("a{sv}"));
+            hints.add ("{sv}", "RestartStyleHint", new Variant.byte (3)); // SmRestartNever
+            bus.call.begin (manager, client, client_iface, "SetSmProperties", new Variant ("(a{sv})", hints),
+                            null, DBusCallFlags.NO_AUTO_START, 1000);
+        }
+        private void flush () {
             batch?.cancel ();
             batch = new ShutdownBatch ();
             batch.finished.connect (() => {
                 batch = null;
                 // Xed owns the inhibitor. Do not remove it or mark tabs clean.
-                if (respond && client != null)
-                    bus.call.begin (manager, client, CLIENT, "EndSessionResponse", new Variant ("(bs)", true, ""),
+                if (client != null)
+                    bus.call.begin (manager, client, client_iface, "EndSessionResponse", new Variant ("(bs)", true, ""),
                                     null, DBusCallFlags.NO_AUTO_START, 1000);
             });
             batch.start (app, ending ? 1500 : 650);
+        }
+    }
+
+    internal class Lifecycle : Object {
+        private Xed.App app;
+        private SessionClient[] clients = {};
+        private uint term;
+        private ShutdownBatch? batch;
+
+        public Lifecycle (Xed.App app) {
+            this.app = app;
+            // GLib dispatches on the main context, never inside a POSIX handler.
+            term = Unix.signal_add (Posix.Signal.TERM, terminate, Priority.HIGH);
+            app.query_end.connect (query_end);
+            var bus = app.get_dbus_connection ();
+            // GTK only registers on startup if register-session is enabled.
+            // Xed 3.4.3 uses GTK's logout inhibitor but does not register.
+            if (bus != null && !app.register_session)
+                clients = { new SessionClient (app, bus, false), new SessionClient (app, bus, true) };
+        }
+        public void stop () {
+            if (term != 0) Source.remove (term);
+            app.query_end.disconnect (query_end);
+            foreach (var client in clients) client.stop ();
+            clients = {};
+            batch?.cancel ();
+            batch = null;
+        }
+        private void query_end () {
+            batch?.cancel ();
+            batch = new ShutdownBatch ();
+            batch.finished.connect (() => { batch = null; });
+            batch.start (app, 650);
         }
         private bool terminate () {
             term = 0;

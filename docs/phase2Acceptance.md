@@ -4,7 +4,7 @@ Tested **2026-12-22 UTC** on Linux Mint 21.2 Cinnamon with **Xed 3.4.3+victoria*
 
 ## Repeatable tests
 
-The [build and test instructions](../README.md#build-and-test) list the commands. The Meson storage suite passed twice. All **89 GUI scenarios** passed across 15 separate invocations of [the Xed harness](../tests/gui.py). These comprised the 81 local scenarios from [Phase 1](phase1Acceptance.md), one each for password protection, keyring, disks, vaults, removable drives and mounted shares, and two for remote folders. The three optional benchmarks are separate.
+The [build and test instructions](../CONTRIBUTING.md#build-and-test) list the commands. The Meson storage suite passed twice. All **89 GUI scenarios** passed across 15 separate invocations of [the Xed harness](../tests/gui.py). These comprised the 81 local scenarios from [Phase 1](phase1Acceptance.md), one each for password protection, keyring, disks, vaults, removable drives and mounted shares, and two for remote folders. The three optional benchmarks are separate.
 
 Each GUI invocation used Xvfb, Metacity, a private session bus and disposable home, settings and recovery directories. The four local mount scenarios used the test module with simulated mount and device metadata. The WebDAV tests used GVfs and a loopback HTTP server. The guest checks below provide independent coverage with the regular plugin.
 

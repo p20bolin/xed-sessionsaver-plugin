@@ -1,12 +1,79 @@
 # Using SessionSaver & Recovery
 
-This guide covers the local build for Xed 3.4.3 on Mint. See [build and installation](../README.md) and the [design](keepUnsavedChgsPlan.md).
+This guide explains how recovery and named sessions behave, and what to do when something goes wrong. To build and install the plugin, see the [README](../README.md#install). It describes the current build, tested on Xed 3.4.3 on Linux Mint.
 
-**Version 2 needs a fresh private recovery folder.** Keep the trial store intact and use disposable files for testing. See the [Phase 1 acceptance results](phase1Acceptance.md) for the tested Cinnamon logout and restart paths, storage safeguards and limits.
+- **Getting started:** [first run](#first-run), [what closes and what survives](#what-closes-and-what-survives)
+- **Named sessions:** [saving](#named-layouts), [opening](#opening-a-layout), [managing](#managing-layouts-and-automatic-recovery)
+- **Files that changed or went missing:** [missing files and conflicts](#missing-files-and-independent-edits), [reverting](#reverting-unsaved-files)
+- **What is recovered:** [covered locations](#covered-locations-and-exclusions), [encrypted disks](#protected-data-disks), [Cryptomator vaults](#cryptomator-fuse-vaults), [removable drives](#removable-drives), [network shares](#network-shares), [remote folders](#remote-folders)
+- **Privacy:** [exclusions and size limit](#privacy-and-maintenance), [encryption](#encrypted-recovery), [recovery folder](#recovery-folder)
+- **Problems:** [troubleshooting and rollback](#troubleshooting-and-rollback)
+
+A named session is also called a layout here.
+
+## First run
+
+Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
+
+The plugin keeps the original GSettings session lists intact. It imports eligible local URIs once per new store, including missing local files. The original Restore Tabs schema must be installed for its URI list to be visible. Empty entries are ignored. Legacy entries contain no unsaved text. Imported named layouts can include sanitized, reference-only locations. Excluded entries remain only in the old settings.
+
+### Try recovery
+
+1. Type a distinctive line in a new unsaved document. Open a disposable text file, change it and leave it unsaved.
+2. Choose **Tools → Save Session As…** and enter a name. Add another line after saving the layout.
+3. Quit with Ctrl+Q. Check the original file using another viewer. It should be unchanged.
+4. Launch Xed without a filename. The latest working text should return. Use **Tools → Manage Sessions…** to compare the layout with the automatic working set.
+5. Try a second window. Quit each separately. Reopen either recovery set from the manager.
+
+A plain start resumes the eligible window with the most recent checkpoint or normal close, whichever came later. An unchanged close leaves the checkpoint timestamp alone. Opening a name still ranks pending work by checkpoint time.
+
+Opening an explicit file, starting Xed with options, receiving standard input, creating another window or pressing Ctrl+N bypasses blank-launch recovery. A plain launch checks the initial process arguments and the untouched startup tab. It leaves a startup tab alone if it changes during the check.
+
+### Waiting windows
+
+With automatic recovery enabled, the first window of a new Xed process can report **“2 other windows have unsaved work.”** Use **Manage Sessions…** on the bar (Alt+M) to find the automatic sets. The same bar lists restored file edits and drafts, with **Details** for skipped tabs. Closing the bar returns focus to the document. Dismissal leaves the saved work and its eligibility for resume intact.
+
+- **After interruption**, unclaimed windows with pending edits count even if their last checkpoint was days ago. Starting Xed by opening a file can show this count while keeping your requested file active.
+- **After normal closes**, only a plain launch reports related windows. This includes windows closed from 24 hours before the newest eligible window’s last checkpoint onward. Taking the weekend off makes no difference. Closing a window without changes leaves its checkpoint time intact.
+- **With blank-launch resume disabled**, the first window can still report waiting work. Xed takes the 24-hour cutoff from the initial catalog, so another process closing a newer window during startup cannot hide related work. No saved tabs open automatically. Later windows in the same process stay quiet.
+
+A window already resumed, still open elsewhere, set aside or marked **Tracking stopped** is excluded. A scratchpad identical to its saved copy in the current layout does not count as pending. Each qualifying window is announced once. Resuming it and leaving pending work again makes it eligible for another notice. You can always check **Tools → Manage Sessions…** even when there is no notice.
+
+### What closes and what survives
+
+| Action | Result |
+|---|---|
+| Ctrl+Q or window close | Capture the current revision, wait for a durable checkpoint, then close that window. |
+| Ctrl+W or Close All | Xed handles the usual save or discard prompt. Discard removes the tab from subsequent automatic recovery. |
+| Ctrl+S | Check the source and save explicitly. Detached drafts may require a decision first. |
+| Ctrl+Shift+S | Xed opens Save As. A successful save establishes a new source. |
+| Crash or power interruption | Resume the last completed checkpoint. Later keystrokes can be lost. |
+| Uncovered edits during window close | Checkpoint covered work first. Prompt only about dirty tabs outside recovery. |
+| Recovery disabled | Xed handles ordinary close prompts. |
+| Logout, restart or SIGTERM | Attempt a final checkpoint without recording a normal close. If interrupted, only the last completed checkpoint is available. |
+
+If a window has both covered and uncovered edits, read the list before deciding. **Save** runs the native save for each listed tab and rechecks coverage, including any new location chosen through Save As. If those checks take longer than 2.5 seconds, Xed shows **Checking Recovery**. Let the checks finish to close automatically, or choose **Keep Window Open** to continue editing. Files already saved stay on disk. **Close without Saving** discards only the listed edits. Covered files and scratchpads remain recoverable. **Cancel** or a failed save leaves the window open. Use **Close All** only when you intend to save or discard the tabs themselves.
+
+If saving recovery data fails, **Retry** attempts another checkpoint. **Save Normally** offers to save dirty tabs individually and leaves the window open. Skip a tab to keep its edits in memory. **Cancel** leaves the documents open. Resolve any outstanding file errors before trying to quit again.
+
+Turning off automatic recovery or disabling the plugin checkpoints covered work, marks the row **Tracking stopped** and releases the lease. A stopped row stays available in **Manage Sessions…** and is skipped at startup and when opening a name. Native saves or discards while tracking is off can make that checkpoint stale. Re-enabling checkpoints the live tabs. If you renamed the stopped row, it keeps the new name. If you deleted it, the next checkpoint creates a new row for those tabs. If another window claimed or independently edited the set, the live tabs get a separate recovery identity so both versions survive. To inspect an older stopped row after closing that window, enable recovery and open the row directly. If stopping fails, check the last recorded version and its status before relying on it.
+
+#### Desktop shutdown
+
+The plugin leaves Xed’s logout inhibitor in place. Recovered drafts count as unsaved documents. What you see depends on the desktop:
+
+| Desktop | Logging out with unsaved documents | Tested |
+|---|---|---|
+| Cinnamon | May warn that there are unsaved documents. Cancel to keep editing or save uncovered work before proceeding. | Real logout and reboot |
+| MATE | Uses the same session interface as Cinnamon. | Not in a real session |
+| Xfce 4.20 | Log Out, Restart and Shut Down are unavailable in the logout dialog. Close Xed first. Covered drafts return at the next launch. | Simulated session service only |
+| Xfce 4.18 | No warning. Save uncovered work before logging out. | Not in a real session |
+
+On all of them the plugin requests a checkpoint on the session query and again when the session ends. On Xfce it asks not to be started again from a saved session. The response budgets are 650 ms and 1.5 seconds respectively. SIGTERM allows up to 1.8 seconds on the main loop before delivery resumes. A stalled main loop, disk failure, forced kill or power cut can lose edits since the most recent completed checkpoint.
+
+Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
 
 ## Named layouts
-
-The [normal build](../README.md#build-and-test) now saves version 2 layouts. If Xed encounters a version 1 trial, cancel or select a different empty private directory. Both catalogs and all existing drafts stay in the original folder. There is no automatic conversion.
 
 **Save Session As…** keeps ordered file locations, the active tab, view positions for covered files and eligible untitled drafts. A file with a missing original still counts as a file. Its edits and editing base belong to the window’s automatic recovery set. A named layout alone cannot back up edits to an existing file.
 
@@ -39,77 +106,6 @@ Opening a file or starting Xed with `--new-document` skips automatic resume. If 
 When a resume skips some tabs because of exclusions or damage, Xed saves the recoverable tabs in a new working set. In the same step it marks the original **Set aside** in **Automatic**, even for an unnamed window. This keeps skipped drafts available without announcing the original as another waiting window on the next launch. If the window belonged to a named layout, reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
 
 To retrieve work you set aside, open that automatic row directly with recovery enabled. This restores its window identity and makes it eligible for automatic resume again. Other pending sets remain available separately. The dismissible window bar summarizes recovered edits, drafts and skipped or unavailable tabs. Source warnings stay in their tabs.
-
-## Isolated tests
-
-The [test commands](../README.md#build-and-test) run against the same plugin in fresh profiles. The `--resume` suite covers unchanged and edited scratchpads, unchanged closes, opening the manager while a large background file loads, saved and pending versions, partial recovery after exclusions or damage, typing during Open, shared files, owner activation, a separate lease holder that cannot be focused, reference-only tabs, source return and explicit launch requests. The reference checks use a separate local mount and an unavailable remote URI. The live mount check redirects a symlink to a different filesystem and verifies that editing and Save As leave both sources untouched. See [the vault checks](protectedRecoveryPlan.md#dynamic-vaults) for separate FUSE coverage. The [remote tests](protectedRecoveryPlan.md#remote-folders) exercise separate desktop connections. Cross-desktop focus policies still need manual testing.
-
-The `--waiting` suite uses three dirty windows and forced termination, then backdates disposable checkpoints to simulate an idle window and a weekend away. It checks file launches, ordinary closes, the resume preference, an external lease, later windows, plugin reactivation and a combined summary with an excluded file. Inspect the `waiting-*.png` screenshots. To check dismissal, click × on the bar and type into the active document. Quit and reopen the requested file. The edit should be in its automatic set and the original file should be unchanged. The storage tests also cover the exact 24-hour boundary, a later close, scratchpad matches, a competing launch, cancellation and failed notice publication.
-
-The `--layouts` cases exercise immediate process termination, cancellation, native saves with recovery off, privacy warnings and exclusions, named updates, and a separate store for a version 1 trial. The storage tests cover failed publication, concurrent updates, detached file references, sequencing, URI sanitization and format rejection. The original trial reader also rejected a disposable version 2 store with both catalog and object checksums unchanged.
-
-The `--revert` suite opens the checklist from the resume summary and the Tools shortcut. Inspect `revert-defaults.png`, `revert-none.png`, `revert-both.png` and `revert-draft.png` for the warning, disabled rows and counts. The tests compare document IDs, disk contents, new bases, active tab, cursor and saved layout. They also remove a source, rewrite a file with the same size and timestamp, and deliver a delayed clipboard paste while the checklist is open. The `revert_bom` case checks a newly added UTF-8 byte order mark. The `revert_lines` case checks the exact bytes saved after typing at a shortened line end in both CRLF and LF files.
-
-The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.
-
-With all plugins disabled, Xed 3.9.5 calls `_xed_cmd_search_clear_highlight` during search bar initialization, before assigning the parent window. The harness checks that exact assertion against a plugin-free control as described in [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9). A separate shutdown assertion reproduced in the shared-file scenario on 3.4.3. A debugger trace identified Xed’s asynchronous `EditPaste` lookup after its action group was destroyed. The `late_clipboard` test deliberately withholds clipboard replies until after the second window closes. It reproduced the GTK assertion on the Group D build even after pending display events had drained. The window now retains the action group until the last reference is released. The delayed replies, `shared`, `view_state` and `fallback` passed with the fix. Unexpected diagnostics still fail the suite.
-
-## First run
-
-Disable **Restore Tabs** in Xed's plugin preferences before enabling **SessionSaver & Recovery**. Each window has its own recovery set. Open **Tools → Recovery Preferences…** to check the folder, exclusions, retention and timing. The default is to checkpoint after five seconds of inactivity or thirty seconds of continuous editing. The recovery directory is normally `~/.local/state/xed/session-recovery/`, under `$XDG_STATE_HOME` when set.
-
-The plugin keeps the original GSettings session lists intact. It imports eligible local URIs once per new store, including missing local files. The original Restore Tabs schema must be installed for its URI list to be visible. Empty entries are ignored. Legacy entries contain no unsaved text. Imported named layouts can include sanitized, reference-only locations. Excluded entries remain only in the old settings.
-
-### Try recovery
-
-1. Type a distinctive line in a new unsaved document. Open a disposable text file, change it and leave it unsaved.
-2. Choose **Tools → Save Session As…** and enter a name. Add another line after saving the layout.
-3. Quit with Ctrl+Q. Check the original file using another viewer. It should be unchanged.
-4. Launch Xed without a filename. The latest working text should return. Use **Tools → Manage Sessions…** to compare the layout with the automatic working set.
-5. Try a second window. Quit each separately. Reopen either recovery set from the manager.
-
-A plain start resumes the eligible window with the most recent checkpoint or normal close, whichever came later. An unchanged close leaves the checkpoint timestamp alone. Opening a name still ranks pending work by checkpoint time.
-
-Opening an explicit file, starting Xed with options, receiving standard input, creating another window or pressing Ctrl+N bypasses blank-launch recovery. A plain launch checks the initial process arguments and the untouched startup tab. It leaves a startup tab alone if it changes during the check.
-
-### Waiting windows
-
-With automatic recovery enabled, the first window of a new Xed process can report **“2 other windows have unsaved work.”** Use **Manage Sessions…** on the bar (Alt+M) to find the automatic sets. The same bar lists restored file edits and drafts, with **Details** for skipped tabs. Closing the bar returns focus to the document. Dismissal leaves the saved work and its eligibility for resume intact.
-
-- **After interruption**, unclaimed windows with pending edits count even if their last checkpoint was days ago. Starting Xed by opening a file can show this count while keeping your requested file active.
-- **After normal closes**, only a plain launch reports related windows. The trial includes windows closed from 24 hours before the newest eligible window’s last checkpoint onward. Taking the weekend off makes no difference. Closing a window without changes leaves its checkpoint time intact.
-- **With blank-launch resume disabled**, the first window can still report waiting work. Xed takes the 24-hour cutoff from the initial catalog, so another process closing a newer window during startup cannot hide related work. No saved tabs open automatically. Later windows in the same process stay quiet.
-
-A window already resumed, still open elsewhere, set aside or marked **Tracking stopped** is excluded. A scratchpad identical to its saved copy in the current layout does not count as pending. Each qualifying window is announced once. Resuming it and leaving pending work again makes it eligible for another notice. You can always check **Tools → Manage Sessions…** even when there is no notice.
-
-### What closes and what survives
-
-| Action | Result |
-|---|---|
-| Ctrl+Q or window close | Capture the current revision, wait for a durable checkpoint, then close that window. |
-| Ctrl+W or Close All | Xed handles the usual save or discard prompt. Discard removes the tab from subsequent automatic recovery. |
-| Ctrl+S | Check the source and save explicitly. Detached drafts may require a decision first. |
-| Ctrl+Shift+S | Xed opens Save As. A successful save establishes a new source. |
-| Crash or power interruption | Resume the last completed checkpoint. Later keystrokes can be lost. |
-| Uncovered edits during window close | Checkpoint covered work first. Prompt only about dirty tabs outside recovery. |
-| Recovery disabled | Xed handles ordinary close prompts. |
-| Logout, restart or SIGTERM | Attempt a final checkpoint without recording a normal close. If interrupted, only the last completed checkpoint is available. |
-
-If a window has both covered and uncovered edits, read the list before deciding. **Save** runs the native save for each listed tab and rechecks coverage, including any new location chosen through Save As. If those checks take longer than 2.5 seconds, Xed shows **Checking Recovery**. Let the checks finish to close automatically, or choose **Keep Window Open** to continue editing. Files already saved stay on disk. **Close without Saving** discards only the listed edits. Covered files and scratchpads remain recoverable. **Cancel** or a failed save leaves the window open. Use **Close All** only when you intend to save or discard the tabs themselves.
-
-If saving recovery data fails, **Retry** attempts another checkpoint. **Save Normally** offers to save dirty tabs individually and leaves the window open. Skip a tab to keep its edits in memory. **Cancel** leaves the documents open. Resolve any outstanding file errors before trying to quit again.
-
-Turning off automatic recovery or disabling the plugin checkpoints covered work, marks the row **Tracking stopped** and releases the lease. A stopped row stays available in **Manage Sessions…** and is skipped at startup and when opening a name. Native saves or discards while tracking is off can make that checkpoint stale. Re-enabling checkpoints the live tabs. If you renamed the stopped row, it keeps the new name. If you deleted it, the next checkpoint creates a new row for those tabs. If another window claimed or independently edited the set, the live tabs get a separate recovery identity so both versions survive. To inspect an older stopped row after closing that window, enable recovery and open the row directly. If stopping fails, check the last recorded version and its status before relying on it.
-
-#### Desktop shutdown
-
-The plugin leaves Xed’s logout inhibitor in place. Cinnamon may warn that there are unsaved documents. Cancel to keep editing or save uncovered work before proceeding. On a compatible session bus the plugin requests a checkpoint on the session query and again when the session ends. Its response budgets are 650 ms and 1.5 seconds respectively. SIGTERM allows up to 1.8 seconds on the main loop before delivery resumes. A stalled main loop, disk failure, forced kill or power cut can lose edits since the most recent completed checkpoint.
-
-The isolated `--lifecycle` tests use Xvfb and Metacity. They click the title-bar close button, exercise mixed windows and tracking changes, deny writes and deliver real SIGTERM to disposable Xed processes. The `large_save` case saves an 11 MiB file on quit and verifies that the covered file’s edits survive without a second quit request. A private session service observed two “There are unsaved documents” inhibitors and no release on cancellation. Both windows stayed modified and retained their leases. The simulated end request preserved edits made after cancellation. These tests do not exercise Cinnamon’s actual confirmation dialog or reboot a computer.
-
-The [separate Cinnamon guest run](phase1Acceptance.md#cinnamon-and-termination-evidence) confirmed both inhibitors, cancellation, logout and a real reboot. Both windows recovered their final edits. For a repeat on another system, use a disposable Cinnamon login with an isolated version 2 folder. Edit a local file and a scratchpad in separate windows. Note each checkpoint and add a distinct final character. Cancel logout once and confirm the tabs remain editable. Continue logout, then compare the restored texts, source files and unset `closed_at` fields before closing a window normally. Repeat for restart with one window idle. Record the warning, whether logout proceeded and the last recovered character in each window.
-
-Moving the cursor, selecting text or switching tabs alone leaves the idle timer and catalog untouched. The next content or recovery change captures the current view. A normal exit also records a changed view. An unexpected exit can return to the last checkpoint's selection or active tab.
 
 ## Managing layouts and automatic recovery
 
@@ -250,10 +246,10 @@ If other details changed or the old and new numeric addresses cannot both be ver
 ### Remote folders
 
 1. [Encrypt recovery](#encrypted-recovery) and keep automatic checkpoints enabled. The recovery folder must be available when the server is offline.
-2. Connect to a trusted share in Nemo and open a file in Xed. Use a desktop URI such as `davs://example.org/project/notes.txt`, `sftp://example.org/project/notes.txt` or `smb://example.org/share/notes.txt`. For a local WebDAV service, `dav://` also works. Use a secure connection for sensitive files. Recovery encryption only protects the plugin’s store.
+2. Connect to a trusted share in your file manager and open a file in Xed. Use a desktop URI such as `davs://example.org/project/notes.txt`, `sftp://example.org/project/notes.txt` or `smb://example.org/share/notes.txt`. For a local WebDAV service, `dav://` also works. Use a secure connection for sensitive files. Recovery encryption only protects the plugin’s store.
 3. In that window, open **Tools → Recovery Preferences… → Remote Folders…**. Choose the folder containing the file or any parent up to the connected share root, then choose **Apply**. The selection covers that folder and **all subfolders** across windows. Selecting the share root caches every eligible file you open on that share, including clean files. Xed does not scan or download unopened files. Earlier direct-only selections stay narrow until you check **Include subfolders for this earlier selection**.
 4. Allow a checkpoint or quit normally before disconnecting. Automatic recovery caches clean files as well as edits. Named layouts keep references. Resume the automatic window to edit offline, even if the underlying file was clean when you disconnected.
-5. Reconnect through Nemo using the same server, account and mount root. Choose **Retry** on the tab. After a quick remount, the desktop may briefly report the old connection as unavailable. Give it a moment and choose **Retry** again. A clean copy can refresh from the server. If an edited copy needs reattachment, check the location and confirm. Reattachment leaves edits unsaved. For independent changes, review the conflict or prepare a merge.
+5. Reconnect through the file manager using the same server, account and mount root. Choose **Retry** on the tab. After a quick remount, the desktop may briefly report the old connection as unavailable. Give it a moment and choose **Retry** again. A clean copy can refresh from the server. If an edited copy needs reattachment, check the location and confirm. Reattachment leaves edits unsaved. For independent changes, review the conflict or prepare a merge.
 
 **Choosing a scope.** Selecting `smb://example.org/share/project/` includes `project/src/notes.txt` and leaves `project-private/` outside the selection. Use **Excluded directories** for a private subfolder or **Toggle Recovery for This Tab** for a single file. These choices take precedence over every registration. Remote exclusions ignore the user name and compare decoded paths without regard to case, even on case-sensitive servers. The document size limit still applies. A server-side link or alias can lead outside the selected tree without revealing the target to Xed. Only select trees whose contents and links you trust.
 
@@ -336,54 +332,12 @@ Choose an empty private folder in **Recovery Preferences…**. Moving plaintext 
 
 The current and previous manifests are `catalog.json` and `catalog.previous.json`. Immutable objects live in `objects/`. With encryption enabled, both catalogs and the objects are binary. Include `key.header` in backups. The catalog maps object UUIDs to tabs and records SHA-256 fingerprints. Lock files contain no document text. GLib stages atomic file replacements in the destination directory. Keep the entire store together when backing it up with Xed closed.
 
-### Group I verification
-
-The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. See the [additional filesystem checks](phase1Acceptance.md#sources-missing-files-and-conflicts) on FAT, exFAT and NTFS guest disks.
-
-Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.
-
 ## Troubleshooting and rollback
 
-- **No recovery menu** — Check that the descriptor, module and compiled schema were installed for the same user and restart Xed. Disable the original Restore Tabs plugin.
+- **No recovery menu** — Check that **SessionSaver & Recovery** is turned on under **Edit → Preferences → Plugins** and that **Restore Tabs** is off, then restart Xed. If it still fails, install again. Keep only one copy: either for all users or for your own account.
 - **No automatic restore** — Check the resume preference, launch without arguments and inspect the manager for active leases or saved sets. A window containing only untouched blank tabs creates no recovery set.
 - **Write failure** — Keep Xed open. Check free space, ownership, permissions and symlinks. Save important drafts separately before attempting repairs.
 - **Damaged data** — An unreadable catalog falls back to the previous valid catalog. Individual damaged objects use the affected tab’s earlier draft. Before further changes, copy the complete store with Xed closed or take a filesystem snapshot. Do not run cleanup while diagnosing corruption.
 - **Session changed** — Reopen the manager and review the latest snapshot before confirming an update, or save under another name.
-- **Rollback** — Save working drafts to ordinary files, disable the plugin and close Xed. Move `libsessionsaver.so` and `sessionsaver.plugin` out of `$XDG_DATA_HOME/xed/plugins/`. Move only `com.github.tudo75.xed-sessionsaver-plugin.gschema.xml` out of `$XDG_DATA_HOME/glib-2.0/schemas/` and recompile that directory with `glib-compile-schemas --strict`. The default data home is `~/.local/share`. Restore any earlier plugin and schema backups. Retain the private recovery directory until you have verified all needed drafts. Legacy plugins cannot read the new snapshots.
-
-## Testing mount handling
-
-`meson test -C build --print-errorlogs` uses private fstab, mountinfo and sysfs fixtures and simulated block-device metadata. It covers missing tables, repeated path separators, missing and substituted volumes, unstable device and inode numbers, nested mounts, exclusions, mapped USB and internal disks, NTFS and stacked filesystems with and without UUIDs. No administrator privileges or changes to real mounts are required.
-
-`/usr/bin/python3 tests/gui.py mount_loss save_as` exercises Save, Save As, restart, conflict detection and normal overwriting of another file. The test changes only an isolated recovery catalog to simulate a missing mount. Physical hot-unplug and desktop logout still require separate testing.
-
-## Group B verification on 2026-12-18
-
-The Meson tests interrupt child processes after an object write and after the previous catalog is published. A separate process tries to clean unused objects during a commit. Tests check that saved drafts and their bases survive unrelated edits, automatic and manual cleanup, and a verified store move. They also inject a no-space error during catalog publication. The GUI test denies object writes and exercises Cancel and Retry. These tests do not fill a physical disk.
-
-The isolated GUI suite ran from an eCryptfs login mount with Xed 3.4.3. The `named_busy` regression holds the writer lock until the name dialog closes. The `view_state` case checks two Unicode scratchpads, a UTF-8 file with a byte order mark and CRLF, tab order, active selection, zero cursor-only writes and an unchanged original. The `fallback` case damages one draft and verifies that the other tab stays current.
-
-The optional `/usr/bin/python3 tests/gui.py checkpoint_benchmark` measured five edits per size with one second of idle time. Publication runs from the keystroke to observing a new catalog generation. The tab-switch measurement runs from the shortcut near the timer deadline to the new window title on the private display.
-
-| File size | Median publication including idle delay | Median tab switch |
-|---|---:|---:|
-| 4 KiB | 1,020.2 ms | 4.0 ms |
-| 1 MiB | 1,054.9 ms | 6.5 ms |
-
-Both runs recorded zero catalog changes during subsequent cursor-only activity. These are local observations and include GTK scheduling and test polling.
-
-## Baseline verification on 2026-12-17
-
-The local branch starts at SessionSaver `592fd8692d9068739d6af2fdce9b3502c2bf8dcf`. The reference Restore Tabs checkout was `b5c22e47e3b4213c80b8b7365eff7a04a389a264`. Baseline tests ran against the installed Xed 3.4.3. The Xed 3.9.5 checkout at `ca4a07a918e5835706d7c13d63f602fb6a15e335` retained the relevant APIs and action IDs in a source comparison. Group C added runtime checks.
-
-The Meson test exercises catalog transactions, competing leases, stale updates, named history, classification, stable sorting, object reuse, corruption fallback, migration, symlink rejection, merge export, source decisions and legacy import. The isolated GUI tests drive the installed editor with XTest. They cover both quit paths, separate windows, named snapshot opening, Ctrl+N, Ctrl+W, crash recovery, failed writes, same-size conflicts, source reappearance, reassociation, recreation, Save As, encoding, exclusions and plugin reactivation.
-
-A small-file comparison on the private display used the ordinary plugin list and the same list with SessionSaver enabled. Five warm runs per configuration followed one warm-up each. Startup ends at the first mapped window. Memory is proportional set size from `smaps_rollup` after a short idle. The editing measurement times a burst of 60 keystrokes and Ctrl+N, subtracting the fixed test delay. It is a coarse responsiveness check.
-
-| Median | Ordinary Xed | With recovery |
-|---|---:|---:|
-| Warm startup | 318.76 ms | 310.91 ms |
-| Idle PSS | 38,026 KiB | 38,520 KiB |
-| Editing burst | 4.34 ms | 4.90 ms |
-
-Startup varied between runs. The measured idle PSS increase was 494 KiB. Large workloads, actual power loss, a full physical disk, unusual mount configurations and daily-use acceptance remain outside this run. The failure test denied writes to the object directory. For later encrypted and offline recovery results, see the [Phase 2 acceptance report](phase2Acceptance.md).
+- **Xed asks for a different recovery folder** — It found a folder from an early test build (version 1). Cancel or choose another empty private folder. The old folder keeps its catalogs and drafts. There is no automatic conversion.
+- **Rollback** — Save working drafts to ordinary files, disable the plugin and close Xed. If you installed for all users, use the [uninstall steps](../README.md#uninstall). For an own-account install, move `libsessionsaver.so` and `sessionsaver.plugin` out of `$XDG_DATA_HOME/xed/plugins/`. Move only `com.github.tudo75.xed-sessionsaver-plugin.gschema.xml` out of `$XDG_DATA_HOME/glib-2.0/schemas/` and recompile that directory with `glib-compile-schemas --strict`. The default data home is `~/.local/share`. Restore any earlier plugin and schema backups. Retain the private recovery directory until you have verified all needed drafts. Legacy plugins cannot read the new snapshots.

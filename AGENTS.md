@@ -1,10 +1,11 @@
 # AGENTS.md
 
 SessionSaver & Recovery is a Vala plugin (one shared library, loaded by
-libpeas) for the Xed text editor on Linux Mint Cinnamon. It saves named window
-layouts, checkpoints unsaved text, and recovers it after a crash, logout or
-lost mount, optionally in an encrypted store. Xed 3.4.3 (GTK 3) is the tested
-baseline. It is a public GPL-3.0-only fork of Nicola Tudino's SessionSaver.
+libpeas) for the Xed text editor on Linux Mint. It saves named window layouts,
+checkpoints unsaved text, and recovers it after a crash, logout or lost mount,
+optionally in an encrypted store. It targets the desktops XApp supports:
+Cinnamon, MATE and Xfce. The tested baseline is Xed 3.4.3 (GTK 3) on Cinnamon.
+It is a public GPL-3.0-only fork of Nicola Tudino's SessionSaver.
 
 People keep their only copy of unsaved work in it, so the rules under
 "Principles" outrank convenience and brevity.
@@ -14,8 +15,12 @@ People keep their only copy of unsaved work in it, so the rules under
 - This file is what every session needs. `CLAUDE.md` only imports it: put
   guidance here, where Codex reads it too, and add to `CLAUDE.md`, after the
   import, only what is specific to Claude Code.
-- `README.md`: build, test and per-user install commands.
-- `docs/recovery.md`: the user guide, and what each GUI suite covers.
+- `README.md`: for people installing and using the plugin. Keep developer
+  detail out of it.
+- `CONTRIBUTING.md`: test packages and commands, the GUI test environment,
+  issues and pull requests.
+- `docs/recovery.md`: the user guide. No test notes.
+- `docs/testing.md`: what each GUI suite and storage test covers.
 - `docs/keepUnsavedChgsPlan.md`: the local design. Requirements (R*, NFR*),
   decisions (D*), storage format (§7.2), write protocol (§7.3), test plan (§10).
 - `docs/protectedRecoveryPlan.md`: encryption, protected mounts, removable
@@ -43,8 +48,10 @@ taken up, then create an issue for it to track and agree on details.
 | Selective revert, other dialogs | `revert.vala`, `privacy-dialog.vala`, `protection-dialog.vala` |
 
 `missing-xed-headers/` and `vapi/` are the Xed bindings the distribution does
-not ship. `debian/`, `create-deb.sh`, `run.sh` and `uninstall.sh` come from
-upstream and are not the supported way to install this fork.
+not ship. `run.sh` builds as the user and installs under `/usr`,
+`uninstall.sh` removes that copy, and `create-deb.sh` builds a package from
+`debian/`, which takes its version from `meson.build`. The build packages are
+listed in both `README.md` and `debian/control`.
 
 ## Never
 
@@ -54,8 +61,8 @@ upstream and are not the supported way to install this fork.
   X server, session bus and settings; use it.
 - **Open, edit or clean the real recovery store**
   (`~/.local/state/xed/session-recovery/`, or wherever preferences point).
-- **Run `create-deb.sh`, `run.sh` or `uninstall.sh` without being asked.** They
-  use `sudo` or install under `/usr`.
+- **Run `create-deb.sh`, `run.sh` or `uninstall.sh` without being asked.** The
+  first writes outside the checkout. The others use `sudo` and change `/usr`.
 - **Write a user's source file except through an explicit save**, after the
   source has been checked again.
 - **Fall back to plaintext** when an encrypted store is locked, missing its
@@ -132,7 +139,7 @@ meson compile -C build mount-lab            # before the four mount suites
   `meson compile -C build` does not rebuild `mount-lab`, so compile that again
   too, or the four mount suites silently test old code.
 - Use `/usr/bin/python3`: the harness needs the distribution's Python packages
-  (README lists them all).
+  (`CONTRIBUTING.md` lists them all).
 - The checkout must be on a covered local disk. A group-writable directory in
   its path stops the GUI suite unless a parent above it is yours and mode `0700`.
 - Each run prints its folder under `build/gui/`, which keeps screenshots, logs

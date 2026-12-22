@@ -2,7 +2,7 @@
 
 **Status — Phase 1 acceptance review, 2026-12-20.** The [acceptance record](phase1Acceptance.md) maps all 54 rows in §§10.1–10.5 to automated and supplemental checks on Xed 3.4.3. The maintainer has exercised the local recovery build in daily use. Review the scratchpad observation, remaining limitations and trial defaults before the [protected recovery work](protectedRecoveryPlan.md).
 
-**Target** — Linux Mint Cinnamon and Xed 3.4.3. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
+**Target** — Xed 3.4.3 on Linux Mint, under the desktops XApp supports: Cinnamon, MATE and Xfce. Cinnamon is the tested baseline. SessionSaver & Recovery combines the SessionSaver and Restore Tabs plugins in Vala. Its purpose is to recover unsaved local text, keep useful scratchpads and reopen projects without losing changes made elsewhere.
 
 **Review and rollout**
 
@@ -111,7 +111,7 @@ For example, save **Project** with an edit B based on file A. Continue editing a
 
 **U1 — Persistent scratchpad.** Create an untitled document, type notes, quit Xed, and resume editing the next day without inventing a filename.
 
-**U2 — Interrupted work.** Edit several files, log out or restart Cinnamon and recover at least the latest completed checkpoint without writing the drafts over their originals.
+**U2 — Interrupted work.** Edit several files, log out or restart the desktop and recover at least the latest completed checkpoint without writing the drafts over their originals.
 
 **U3 — Named projects.** Save a collection of source files, reference documents and scratchpads under a recognizable name. Reopen that collection later.
 
@@ -121,7 +121,7 @@ For example, save **Project** with an edit B based on file A. Continue editing a
 
 **U6 — External changes.** Resume editing after a Git operation, package upgrade, synchronization service or another editor has changed the underlying file.
 
-**U7 — Ordinary file opening.** Double-click a file in Nemo and quickly open the requested document.
+**U7 — Ordinary file opening.** Double-click a file in the file manager and quickly open the requested document.
 
 **U8 and U9** — Disconnection and reconnection move to the [protected recovery plan](protectedRecoveryPlan.md). Their identifiers are reserved.
 
@@ -197,8 +197,8 @@ Phase 1 reserves the storage and source identity interfaces in §7.11. Named lay
 | Close All | Normal Xed confirmation |
 | Ctrl+Q | Checkpoint the affected window and quit |
 | Window close button or Alt+F4 | Follow the same verified commit rule as Ctrl+Q |
-| Cinnamon logout | Keep the desktop warning if required. If logout proceeds, recover at least the last completed checkpoint |
-| Cinnamon restart | Attempt a final checkpoint when notified. Restore the last completed work after reboot |
+| Desktop logout | Keep the desktop warning if required. If logout proceeds, recover at least the last completed checkpoint |
+| Desktop restart | Attempt a final checkpoint when notified. Restore the last completed work after reboot |
 | SIGTERM | Request a bounded final checkpoint for each live window if possible. Preserve the previous commit if interrupted |
 | Cancel | Preserve the open document and its recovery state |
 | Unexpected termination | Recover the most recent completed checkpoint |
@@ -237,7 +237,7 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **NFR6 — Maintainability.** Continue using Vala, GTK3, GLib, libpeas and Meson. Keep recovery logic independently testable.
 
-**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](recovery.md#isolated-tests).
+**NFR7 — Compatibility.** Xed 3.4.3 is the tested baseline. Group C also exercised Xed 3.9.5 in the [isolated GUI suite](testing.md#isolated-tests).
 
 **NFR8 — Failure visibility.** Clearly indicate when recovery has failed, been suspended, excluded a document or encountered a missing source.
 
@@ -637,6 +637,8 @@ With recovery off, use Xed’s ordinary save and close prompts. On resume of an 
 
 Xed 3.4.3’s `update_can_close()` in `xed-window.c` installs a GTK logout inhibitor when tabs cannot close. Its cookie is private. Cinnamon may report “There are unsaved documents” even after a checkpoint because recovered edits deliberately remain modified. Preserve that warning if safe plugin-level removal is unavailable. Document the observed behavior after testing. Never mark a draft clean to silence it.
 
+Cinnamon and MATE offer `org.gnome.SessionManager`. Xfce offers `org.xfce.SessionManager` with the same registration, query, end, cancel and stop steps. Watch for both names and register with the one that appears. Two details apply only to Xfce. Its 4.18 release builds a client’s object path from the registration strings alone, so include the process ID. It also keeps a registered client’s command line in a saved session. Set `RestartStyleHint` to never, because that command line can name excluded documents and resuming work is the plugin’s job.
+
 On a supported desktop termination notification or SIGTERM, request a bounded final checkpoint of all live windows through the main loop and storage worker. Avoid GTK or file I/O in an asynchronous signal handler. Respect termination deadlines and normal process exit. If no hook runs, a deadline expires or a write fails, restore at least the most recent complete commit. A kill or power cut cannot promise later keystrokes. At the default intervals, edits since the last checkpoint can include five seconds of idle delay or thirty seconds of continuous typing, plus any write in progress.
 
 Leave `closed_at` unset for logout, restart, SIGTERM and crashes, even when a final checkpoint succeeds. Verify this separately from normal window close. A canceled logout must leave live documents and leases intact.
@@ -756,7 +758,7 @@ example.conf.recovered
 example.conf.current
 ```
 
-Open the containing directory in Nemo. The user can perform the merge using an external application of their choice.
+Open the containing directory in the default file manager. The user can perform the merge using an external application of their choice.
 
 **Decide Later** keeps the working text, underlying file and unresolved recovery entry intact.
 
@@ -1024,7 +1026,7 @@ The initial 1A–1D implementation is a trial baseline. The isolated tests exerc
 
 - [x] **1A** — Combined plugin, coordinator, window IDs, named-save event log, URI migration and startup guards in the baseline (R4, R6, R13, R20).
 - [x] **1B** — Versioned objects, atomic catalog replacement, leases, base capture, draft checkpoints, storage preferences and write-failure handling in the baseline (R1, R7, R12, R14).
-- [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](recovery.md#group-b-verification-on-2026-12-18).
+- [x] **1B** — Independent corruption fallback after unrelated and no-op checkpoints, including cleanup and migration (R14). See [Group B verification](testing.md#group-b-verification-on-2026-12-18).
 - [x] **1C** — Baseline source checks, missing-file identity, Save As, conflict choices, position and encoding restoration and merge export (R8–R11, R18, R19).
 - [x] **1C** — Shared files, deferred conflicts, verified mounted disks and safe handling of older stores (R8–R10, R18, R19, R24, R26).
 - [x] **1D** — Baseline manager, preferences, isolated tests, small-file performance comparison and local trial installation (R12, R15, R20, R21).
