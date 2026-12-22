@@ -23,6 +23,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('ETag', self.server.tag)
         self.end_headers()
         if self.command != 'HEAD':
+            if self.command == 'GET' and status == 200 and self.server.interrupt_read:
+                # The client has already seen the full size and valid version tag.
+                # Close the connection halfway through the response.
+                self.server.interrupted = True
+                self.wfile.write(body[:len(body) // 2])
+                self.close_connection = True
+                return
             self.wfile.write(body)
 
     def allowed(self):
@@ -86,6 +93,8 @@ class WebDAV(ThreadingHTTPServer):
     path = '/project/notes.txt'
     data = b'base text\n'
     denied = False
+    interrupt_read = False
+    interrupted = False
     race = False
 
     @property

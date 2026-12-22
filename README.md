@@ -4,11 +4,11 @@ This local Vala plugin saves named window layouts and checkpoints unsaved text i
 
 **Recovery defaults to plaintext.** You can [encrypt local recovery](docs/recovery.md#encrypted-recovery) from Recovery Preferences. Check exclusions before working with sensitive material. The plugin now covers eligible local boot disks listed in `/etc/fstab`, including verified local NTFS. Data volumes sharing the system’s dm-crypt container get ordinary recovery. Separate encrypted data volumes require [encrypted recovery and explicit selection](docs/recovery.md#protected-data-disks) for offline editing. To work offline with a [Cryptomator FUSE vault](docs/recovery.md#cryptomator-fuse-vaults), encrypt recovery and register the unlocked vault. For [WebDAV, SFTP and SMB](docs/recovery.md#remote-folders), select the remote folder separately after opening a file through the desktop connection. For [USB and removable drives](docs/recovery.md#removable-drives), select each mounted volume under **Removable Drives** in encrypted recovery. For [SMB and NFS shares mounted at local paths](docs/recovery.md#network-shares), use **Network Shares**. Named layouts can retain paths and filenames for unregistered removable drives, uncovered network shares, unregistered vaults, other FUSE mounts and oversized files. Automatic recovery skips their contents. See [covered locations and exclusions](docs/recovery.md#covered-locations-and-exclusions). An untitled document has no source to classify. Use **Tools → Toggle Recovery for This Tab** before typing sensitive text.
 
-Read the [user guide and test report](docs/recovery.md) and the [implementation plan](docs/keepUnsavedChgsPlan.md).
+Read the [user guide](docs/recovery.md), the [local recovery plan](docs/keepUnsavedChgsPlan.md) and the [protected recovery acceptance report](docs/phase2Acceptance.md).
 
 ## Build and test
 
-**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files to try [Phase 2A](docs/protectedRecoveryPlan.md#phase-2a--encrypted-storage) before moving everyday work.
+**Start version 2 in a fresh private folder.** The normal build includes named layouts, resume and window lifecycle handling. If Xed finds a version 1 trial store, choose another empty folder or cancel. Keep the old store and plugin backups. There is no conversion. Use disposable files to try [encrypted and offline recovery](docs/recovery.md#encrypted-recovery) before moving everyday work.
 
 Use the Mint packages for Meson, Ninja, GCC, Vala, gettext, pkg-config and the development files for GTK 3, GtkSourceView 4, GLib, libpeas, libgee, JSON-GLib, XApp and Xed. Mount detection also needs `libmount-dev` and `libgudev-1.0-dev`. Install `libsodium-dev` and `libsecret-1-dev` for recovery encryption. The bundled Xed bindings target the GTK 3 plugin API.
 
@@ -46,7 +46,12 @@ The Meson storage tests use simulated mount tables and can run with a tmpfs `/tm
 
 The GUI harness waits for a new active Xed window before typing. Xed 3.9.5 can log a search bar assertion once per window, even with all plugins disabled. The suite accepts that exact diagnostic only after checking the counts per process and reproducing it in an isolated plugin-free run. Compare `events.log` and `xed-control.log` in the test folder. Extra assertions, other critical messages and Pango warnings still fail the run.
 
-For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The [manager checks](docs/recovery.md#managing-layouts-and-automatic-recovery) cover expansion, selection, copying file paths, direct resume, deletion, competing edits, busy checkpoints and scratchpad recovery. The clipboard check uses `setxkbmap` from `x11-xkb-utils` to switch layouts on the private Xvfb display. The [selective revert checks](docs/recovery.md#reverting-unsaved-files) cover the checklist, failed reads, disk changes and a delayed paste. The optional `checkpoint_benchmark` scenario measures publication and tab switching on two document sizes.
+For focused checks run `/usr/bin/python3 tests/gui.py view_state revert_history named_busy multi fallback`. The [manager checks](docs/recovery.md#managing-layouts-and-automatic-recovery) cover expansion, selection, copying file paths, direct resume, deletion, competing edits, busy checkpoints and scratchpad recovery. The clipboard check uses `setxkbmap` from `x11-xkb-utils` to switch layouts on the private Xvfb display. The [selective revert checks](docs/recovery.md#reverting-unsaved-files) cover the checklist, failed reads, disk changes and a delayed paste. Run the optional checkpoint benchmarks separately to compare publication and tab switching on two document sizes. The encrypted benchmark sets up a disposable encrypted store for each size and excludes setup time.
+
+```sh
+/usr/bin/python3 tests/gui.py checkpoint_benchmark
+/usr/bin/python3 tests/gui.py encrypted_checkpoint_benchmark
+```
 
 ## Per-user installation for a fresh trial
 

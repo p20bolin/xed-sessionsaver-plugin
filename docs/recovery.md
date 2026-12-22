@@ -295,7 +295,7 @@ Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merg
 
 ### Encrypted recovery
 
-Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. Selecting [protected data disks](#protected-data-disks), [Cryptomator FUSE vaults](#cryptomator-fuse-vaults) [removable drives](#removable-drives) or [network shares](#network-shares) requires an unlocked encrypted store. Remote folders require a [separate selection](#remote-folders) in that store.
+Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. Selecting [protected data disks](#protected-data-disks), [Cryptomator FUSE vaults](#cryptomator-fuse-vaults), [removable drives](#removable-drives) or [network shares](#network-shares) requires an unlocked encrypted store. Remote folders require a [separate selection](#remote-folders) in that store.
 
 1. Apply any preference changes first. Close other Xed processes that use the folder. Keep a backup and try this with disposable work first.
 2. Open **Tools → Recovery Preferences… → Encrypt Recovery (Key Setup)…**. Choose a separate empty private folder, enter a strong unique password twice and choose **Encrypt**. Keep the password somewhere safe. There is no reset that can recover a lost key. Setup and password changes warn below 15 characters. **Choose Another Password** is the default. **Use Anyway** accepts a nonempty short password. Length alone cannot establish strength.
@@ -386,4 +386,4 @@ A small-file comparison on the private display used the ordinary plugin list and
 | Idle PSS | 38,026 KiB | 38,520 KiB |
 | Editing burst | 4.34 ms | 4.90 ms |
 
-Startup varied between runs. The measured idle PSS increase was 494 KiB. Large workloads, actual power loss, a full physical disk, unusual mount configurations and daily-use acceptance remain outside this run. The failure test denied writes to the object directory. Phase 2 encryption, keyring support and offline protected or remote editing await daily-use acceptance.
+Startup varied between runs. The measured idle PSS increase was 494 KiB. Large workloads, actual power loss, a full physical disk, unusual mount configurations and daily-use acceptance remain outside this run. The failure test denied writes to the object directory. For later encrypted and offline recovery results, see the [Phase 2 acceptance report](phase2Acceptance.md).
