@@ -24,7 +24,7 @@ sources = files(
     'document.vala',
     'source.vala', 'remote.vala',
     'merge-export.vala',
-    'mounts.vala',
+    'mounts.vala', 'network-share.vala',
     'vault-mount.vala',
     'coordinator.vala',
     'lifecycle.vala',

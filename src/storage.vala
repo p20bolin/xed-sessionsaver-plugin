@@ -110,6 +110,7 @@ namespace SessionSaverPlugin {
         // Used on the coordinator's serial worker. The writer always
         // refreshes this view before accepting any queued protected edits.
         private Json.Object registrations = new Json.Object ();
+        private Json.Object addresses = new Json.Object ();
         private Json.Object remotes = new Json.Object ();
         public Mounts mounts () {
 #if MOUNT_LAB
@@ -119,6 +120,7 @@ namespace SessionSaverPlugin {
 #endif
             if (encrypted) {
                 result.registered = registrations;
+                result.addresses = addresses;
                 result.remotes = remotes;
             }
             return result;
@@ -126,6 +128,8 @@ namespace SessionSaverPlugin {
         private void load_registrations (Catalog c) {
             registrations = encrypted && c.root.has_member ("protected_mounts") ?
                 duplicate (c.root.get_object_member ("protected_mounts")) : new Json.Object ();
+            addresses = encrypted && c.root.has_member ("share_addresses") ?
+                duplicate (c.root.get_object_member ("share_addresses")) : new Json.Object ();
             remotes = encrypted && c.root.has_member ("remote_folders") ?
                 duplicate (c.root.get_object_member ("remote_folders")) : new Json.Object ();
         }
@@ -161,31 +165,50 @@ namespace SessionSaverPlugin {
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
                                          Mounts? table = null, bool allow_markers = false,
-                                         bool removable = false) throws Error {
+                                         MountGroup kind = MountGroup.PROTECTED) throws Error {
             if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
             return change ((c) => {
                 var current = mounts ();
-                if (c.fallback || !current.registrations (removable).equal (expected))
+                if (c.fallback || !current.registrations (kind).equal (expected))
                     throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
                 var sources = table ?? current;
-                var live = sources.candidates (removable);
-                // Editing one group must preserve the other, including
+                var live = sources.candidates (kind);
+                // Editing one group must preserve the others, including
                 // changes committed by another Xed process in the meantime.
-                var approved = current.registrations (!removable);
+                var approved = current.registrations (kind, true);
                 foreach (var root in selected.get_members ()) {
                     var id = str (selected, root);
                     if (id == "" || approved.has_member (root) ||
                         (id != str (expected, root) && id != str (live, root)))
                         throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
-                    if (removable && !expected.has_member (root)) {
-                        approved.set_string_member (root, Removable.PREFIX + uuid () + ":" + id);
-                    } else if (!removable && id.has_prefix (VaultMount.OFFER)) {
+                    if (kind != MountGroup.PROTECTED && !expected.has_member (root)) {
+                        approved.set_string_member (root, MountGrant.prefix (kind) + uuid () + ":" + id);
+                    } else if (kind == MountGroup.PROTECTED && id.has_prefix (VaultMount.OFFER)) {
                         if (!allow_markers || expected.has_member (root))
                             throw new IOError.PERMISSION_DENIED ("Confirm vault registration first.");
                         approved.set_string_member (root, sources.enroll_vault (root, id));
                     } else approved.set_string_member (root, id);
                 }
                 c.root.set_object_member ("protected_mounts", approved);
+                if (kind == MountGroup.NETWORK) {
+                    sources.addresses = addresses;
+                    c.root.set_object_member ("share_addresses", sources.retain_addresses (approved));
+                }
+            });
+        }
+
+        public Catalog reconnect_share (AddressChange offer, Mounts? table = null) throws Error {
+            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            return change ((c) => {
+                var live = table ?? mounts ();
+                live.registered = registrations;
+                live.addresses = addresses;
+                if (c.fallback || !offer.matches (live.address_change (offer.root)))
+                    throw new IOError.BUSY ("The network share changed again. Check the connection and retry.");
+                var updated = duplicate (addresses);
+                string original = str (updated, offer.grant).split ("|")[0];
+                updated.set_string_member (offer.grant, original + "|" + offer.current);
+                c.root.set_object_member ("share_addresses", updated);
             });
         }
 
@@ -492,6 +515,7 @@ namespace SessionSaverPlugin {
                 c.fallback = true;
                 // An older catalog cannot renew a revoked opt-in.
                 c.root.remove_member ("protected_mounts");
+                c.root.remove_member ("share_addresses");
                 c.root.remove_member ("remote_folders");
             }
             load_registrations (c);
@@ -535,6 +559,22 @@ namespace SessionSaverPlugin {
                 catch (Error e) { expired = null; }
             }
             if (!edit (c)) return c;
+            // An exact match can upgrade a registration made before
+            // address confirmations were supported. Never infer a missing
+            // address from a share that has already changed.
+            if (encrypted && !c.fallback && c.root.has_member ("protected_mounts")) {
+                var grants = c.root.get_object_member ("protected_mounts");
+                var known = c.root.has_member ("share_addresses") ?
+                    c.root.get_object_member ("share_addresses") : new Json.Object ();
+                foreach (var point in grants.get_members ()) {
+                    string grant = str (grants, point);
+                    if (!grant.has_prefix (NetworkShare.PREFIX) || known.has_member (grant)) continue;
+                    var table = mounts ();
+                    table.addresses = known;
+                    c.root.set_object_member ("share_addresses", table.retain_addresses (grants));
+                    break;
+                }
+            }
             c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             var manifest = serialize (c);
             if (verify != null) verify ();
@@ -815,8 +855,9 @@ namespace SessionSaverPlugin {
             if (policy != null) {
                 var rules = policy.get_strv ("exclude");
                 rules += path;
+                var table = mounts ();
                 for (uint i = 0; i < docs (s).get_length (); i++)
-                    check_location (docs (s).get_object_element (i), rules);
+                    check_location (docs (s).get_object_element (i), rules, table);
             }
             var prior = by_document (before);
             var index = new Gee.HashMap<string,string> ();
@@ -931,11 +972,11 @@ namespace SessionSaverPlugin {
                 }
             });
         }
-        private void check_location (Json.Object d, string[] rules) throws Error {
+        private void check_location (Json.Object d, string[] rules, Mounts table) throws Error {
             string uri = str (d, "source_uri");
             if (uri == "") return;
             var safe = safe_location (uri);
-            if (safe == null || explicitly_excluded (safe, rules) || known_exclusion (d, rules))
+            if (safe == null || explicitly_excluded (safe, rules, table, d) || known_exclusion (d, rules, table))
                 throw new IOError.BUSY ("File exclusions changed. Retry the checkpoint.");
         }
 

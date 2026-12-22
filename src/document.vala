@@ -234,15 +234,15 @@ namespace SessionSaverPlugin {
                 yield owner.core.run (() => { disk = new Disk (info, filters, store.mounts (), limit); });
                 if (sequence != probe_sequence || meta != initial || owner == null || doc == null) return;
                 excluded = !disk.allowed;
-                large_source = disk.status == "over size limit" && !(disk.mount.remote && detached);
+                large_source = disk.status == "over size limit" && !((disk.mount.remote || disk.mount.network) && detached);
                 if (!detached && str (meta, "source_uri") != "" && !meta.has_member ("source_sha256") &&
                     disk.mount.available) disk.establish (meta, loaded);
                 if (disk.mount.available && disk.mount.protected_id != "") {
                     disk.mount.remember (meta);
                     inhibit_autosave ();
                 }
-                if (disk.allowed && (disk.mount.blocked || (disk.mount.remote &&
-                    disk.status != "available" && !large_source)) && !detached) mount_lost (initial);
+                if (disk.allowed && (disk.mount.blocked || ((disk.mount.remote || disk.mount.network) &&
+                    disk.status != "available" && !large_source)) && !detached) mount_lost (initial, disk.mount.unavailable_status);
                 else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
                 else if (detached && protected_source) indicate (str (meta, "source_status"));
                 else if (!detached) {
@@ -315,7 +315,8 @@ namespace SessionSaverPlugin {
             // belongs to the previous metadata and will be ignored.
             probing = false;
             meta = duplicate (d);
-            large_source = state == "over size limit" && str (d, "origin") != "remote";
+            large_source = state == "over size limit" && str (d, "origin") != "remote" &&
+                !str (d, "protected_id").has_prefix (NetworkShare.PREFIX);
             recovered = draft != null;
             if (recovered) inhibit_autosave ();
             pending_load = false;
@@ -369,7 +370,8 @@ namespace SessionSaverPlugin {
             if (monitor != null) { monitor.cancel (); monitor = null; }
         }
         private void watch () {
-            if (monitor != null || owner == null || !str (meta, "source_uri").has_prefix ("file:///")) return;
+            if (monitor != null || owner == null || !str (meta, "source_uri").has_prefix ("file:///") ||
+                str (meta, "protected_id").has_prefix (NetworkShare.PREFIX)) return;
             var f = File.new_for_uri (str (meta, "source_uri"));
             try {
                 var parent = f.get_parent ();
@@ -401,7 +403,7 @@ namespace SessionSaverPlugin {
                 label.xalign = 0;
                 string status = str (meta, "source_status");
                 bar.add_button (appended ? "_Review…" : status == "conflict" ? "_Resolve…" :
-                    (status == "available" ? "_Reattach…" : "_Retry"), 1);
+                    (status == AddressChange.STATUS ? "_Reconnect…" : status == "available" ? "_Reattach…" : "_Retry"), 1);
                 if (!appended) bar.add_button ("Locate Original…", 2);
                 bar.add_button ("Save As…", 3).sensitive = !placeholder;
                 bar.add_button ("Details", 4);
@@ -423,6 +425,7 @@ namespace SessionSaverPlugin {
             if (status == "unavailable" || status == "unreadable")
                 owner.core.forget_remote (str (meta, "protected_id"));
             string label = "Source " + status;
+            if (status == AddressChange.STATUS) label = "Server address changed";
             if (status == "conflict") label = "Conflict";
             if (status == "available") label = "Source returned";
             if (status == "unknown") label = "Check source";
@@ -455,12 +458,12 @@ namespace SessionSaverPlugin {
             if (excluded) return false;
             return str (meta, "source_mount") != "";
         }
-        public void mount_lost (Json.Object expected) {
+        public void mount_lost (Json.Object expected, string reason) {
             if (owner == null || doc == null || meta != expected || detached || pending_load) return;
             // A loaded document still has its text. Only apply() creates
             // read-only placeholders for entries restored without a buffer.
             if (!doc.get_modified () && original == null) original = bounded_text ();
-            indicate ("unavailable");
+            indicate (reason);
         }
         private async void save_native (bool wait, bool pinned = false) {
             if (!wait && !pinned) {
@@ -497,8 +500,8 @@ namespace SessionSaverPlugin {
                     // mount safe to write to via Xed's native save action.
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
-                    if (str (source, "protected_id").has_prefix (Removable.PREFIX)) {
-                        notice (owner.window, "Removable drive recovery is inactive for this tab. Use Save As to keep a separate copy.");
+                    if (MountGrant.managed (str (source, "protected_id"))) {
+                        notice (owner.window, "Recovery for this mount is inactive for this tab. Use Save As to keep a separate copy.");
                         return;
                     }
                     if (protected_source && !uri.has_prefix ("file:///")) {
@@ -554,6 +557,31 @@ namespace SessionSaverPlugin {
                     disk = new Disk (d, filters, mounts, limit);
                 });
                 if (owner == null || doc == null || initial != meta || before != revision) return;
+                var offer = disk.mount.address_change;
+                if (offer != null && previous_location == null && (prompt || save)) {
+                    // Revoke the native destination before opening a nested
+                    // dialog. Cancel must leave this working copy detached.
+                    indicate (AddressChange.STATUS);
+                    string message = "The server address changed for " + NetworkShare.describe (offer.grant) +
+                        "\nMounted at " + offer.root + "\n\nPrevious address  " + offer.previous +
+                        "\nNew address  " + offer.current +
+                        "\n\nReconnect this share for all windows? Only continue if you trust the new address. " +
+                        "Xed will check the file again before reattaching your draft.";
+                    if (ask (owner.window, message, {"Reconnect", "Cancel"}) != 0) return;
+                    if (owner == null || doc == null || initial != meta || before != revision ||
+                        store != owner.core.store || owner.core.moving) return;
+                    var core = owner.core;
+                    Catalog updated = null;
+                    filters = core.exclusions ();
+                    yield core.run (() => {
+                        updated = store.reconnect_share (offer);
+                        disk = new Disk (d, filters, store.mounts (), store.limit);
+                    });
+                    if (store == core.store) core.publish (updated);
+                    if (owner == null || doc == null || initial != meta || before != revision ||
+                        store != core.store || core.moving) return;
+                    if (!has_draft ()) draft = null;
+                }
                 if (locate_uri != null) disk.mount.remember (d);
                 string state = disk.compare (d, original, draft);
                 if (!detached && locate_uri == null && (state == "modified" || state == "clean") &&
@@ -570,7 +598,7 @@ namespace SessionSaverPlugin {
                         int fd = -1;
                         try {
                             yield owner.core.run (() => {
-                                if (str (d, "protected_id").has_prefix (Removable.PREFIX)) store.read ();
+                                if (MountGrant.managed (str (d, "protected_id"))) store.read ();
                                 fd = disk.pin_for_save (d, filters, store.mounts ());
                             });
                             if (owner == null || doc == null || initial != meta || before != revision ||
@@ -733,7 +761,7 @@ namespace SessionSaverPlugin {
                 unowned uint8[] bytes = (uint8[]) converted;
                 bytes.length = (int) len;
                 // Recheck consent after a confirmation dialog.
-                if (seen.mount.remote || seen.mount.protected_id.has_prefix (Removable.PREFIX)) store.read ();
+                if (seen.mount.remote || MountGrant.managed (seen.mount.protected_id)) store.read ();
                 seen.write_original (d, filters, bytes, create, store.mounts (), backup, consent?.guard);
                 if (seen.mount.remote) {
                     verified = new Disk (d, filters, store.mounts (), store.limit);

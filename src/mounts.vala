@@ -45,10 +45,21 @@ namespace SessionSaverPlugin {
 
     // A permission is specific to the selected mount point (catalog key),
     // filesystem, backing device when identifiable, and registration lifetime.
-    internal class Removable : Object {
-        public const string PREFIX = "removable:";
+    internal class MountGrant : Object {
+        public const string REMOVABLE = "removable:";
+        public static MountGroup group (string id) {
+            if (id.has_prefix (REMOVABLE)) return MountGroup.REMOVABLE;
+            if (id.has_prefix (NetworkShare.PREFIX)) return MountGroup.NETWORK;
+            return MountGroup.PROTECTED;
+        }
+        public static bool managed (string id) {
+            return group (id) != MountGroup.PROTECTED;
+        }
+        public static string prefix (MountGroup group) {
+            return group == MountGroup.NETWORK ? NetworkShare.PREFIX : REMOVABLE;
+        }
         public static string describe (string id) {
-            int offset = id.has_prefix (PREFIX) ? PREFIX.length + 37 : 0;
+            int offset = id.has_prefix (REMOVABLE) ? REMOVABLE.length + 37 : 0;
             if (id.length <= offset) return "";
             int end = id.index_of_char (':', offset);
             if (end <= offset) return "";
@@ -56,23 +67,24 @@ namespace SessionSaverPlugin {
         }
         // A FAT or NTFS device may accept multiple spellings for a path.
         // Be conservative for exclusions only, never for permission checks.
-        public static bool excluded (string path, string[] rules) {
+        public static bool excluded (string path, string[] rules, Mounts mounts) {
             if (!path.validate ()) return true;
             string folded = path.casefold ().normalize ();
             foreach (var rule in rules) {
                 if (!Path.is_absolute (rule)) continue;
                 var dir = Filename.canonicalize (rule);
                 if (below (folded, dir.casefold ().normalize ())) return true;
-                string? actual = resolved_path (dir);
+                string? actual = mounts.exclusion_path (dir);
                 if (actual != null && actual.validate () &&
                     below (folded, actual.casefold ().normalize ())) return true;
             }
             return false;
         }
-        public static bool matches (string grant, string identity) {
-            return identity != "" && grant.has_prefix (PREFIX) &&
-                grant.length == PREFIX.length + 37 + identity.length &&
-                Uuid.string_is_valid (grant.substring (PREFIX.length, 36)) &&
+        public static bool matches (string grant, string identity, MountGroup kind) {
+            string key = prefix (kind);
+            return identity != "" && grant.has_prefix (key) &&
+                grant.length == key.length + 37 + identity.length &&
+                Uuid.string_is_valid (grant.substring (key.length, 36)) &&
                 grant.has_suffix (":" + identity);
         }
     }
@@ -87,6 +99,14 @@ namespace SessionSaverPlugin {
         // Live consent can be broader than an older document binding.
         public string remote_tree = "";
         public string remote_consent_id = "";
+        public int mount_id;
+        public string share_rules = "";
+        public bool offline_rules;
+        public AddressChange? address_change;
+        public string unavailable_status {
+            get { return address_change == null ? "unavailable" : AddressChange.STATUS; }
+        }
+        public bool network { get { return protected_id.has_prefix (NetworkShare.PREFIX); } }
         public bool remote { get { return protected_id.has_prefix ("remote:"); } }
         public bool available;
         public bool covered;
@@ -106,13 +126,15 @@ namespace SessionSaverPlugin {
         }
         public static void copy_identity (Json.Object? from, Json.Object to) {
             foreach (var key in new string[] {"source_mount", "source_relative_path", "filesystem_type",
-                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable", "protected_id"}) {
+                                             "filesystem_uuid", "backing_uuid", "identity_unverifiable", "protected_id", "share_rules"}) {
                 if (from != null && from.has_member (key)) to.set_member (key, from.get_member (key).copy ());
                 else to.remove_member (key);
             }
         }
         public void remember (Json.Object record) {
             if (!available || root == "") return;
+            if (network && share_rules != "") record.set_string_member ("share_rules", share_rules);
+            else record.remove_member ("share_rules");
             if (protected_id != "") {
                 record.set_string_member ("protected_id", protected_id);
                 record.set_string_member ("origin", remote ? "remote" : "protected");
@@ -137,6 +159,7 @@ namespace SessionSaverPlugin {
         // Supplied from the unlocked catalog only. Paths and volume IDs
         // must never be written to the desktop settings backend.
         internal Json.Object registered = new Json.Object ();
+        internal Json.Object addresses = new Json.Object ();
         internal Json.Object remotes = new Json.Object ();
 
         // HOME can point inside the login mount (e.g. an isolated test run).
@@ -362,35 +385,83 @@ namespace SessionSaverPlugin {
             return device.id.ascii_down () + ":" + fs + ":" + device.media_id + ":" + subtree;
         }
 
-        public Json.Object registrations (bool removable) {
+        public Json.Object registrations (MountGroup kind, bool others = false) {
             var group = new Json.Object ();
             foreach (var point in registered.get_members ()) {
                 string id = str (registered, point);
-                if (id.has_prefix (Removable.PREFIX) == removable) group.set_string_member (point, id);
+                if ((MountGrant.group (id) == kind) != others) group.set_string_member (point, id);
             }
             return group;
         }
 
-        private Json.Object removable_candidates () {
+        private string network_identity (Mount.Entry entry, bool check_address = true) {
+            string point = entry.target ();
+            if (point == null || !point.validate () || !point.has_prefix ("/") || system_mount (point) ||
+                point == "/tmp" || live.find (point) != entry) return "";
+            string grant = str (registered, point);
+            string saved = str (addresses, grant);
+            if (!check_address || saved == "") return NetworkShare.identity (entry);
+            var pair = saved.split ("|");
+            if (pair.length != 2 || pair[1] == "" || NetworkShare.address (entry) != pair[1]) return "";
+            return NetworkShare.identity (entry, pair[0]);
+        }
+
+        // Retain the registration UUID and all document associations.
+        // Earlier builds stored only a fingerprint, so learn their address
+        // only when the original mapping still matches in full.
+        public Json.Object retain_addresses (Json.Object approved) {
+            var kept = new Json.Object ();
+            foreach (var point in approved.get_members ()) {
+                string grant = str (approved, point);
+                if (!grant.has_prefix (NetworkShare.PREFIX)) continue;
+                if (addresses.has_member (grant)) {
+                    kept.set_string_member (grant, str (addresses, grant));
+                    continue;
+                }
+                unowned var entry = live == null ? null : live.find (point);
+                if (entry == null || !MountGrant.matches (grant, network_identity (entry, false),
+                                                           MountGroup.NETWORK)) continue;
+                string addr = NetworkShare.address (entry);
+                kept.set_string_member (grant, addr == "" ? "" : addr + "|" + addr);
+            }
+            return kept;
+        }
+
+        public AddressChange? address_change (string root) {
+            string grant = str (registered, root);
+            if (!grant.has_prefix (NetworkShare.PREFIX) || live == null) return null;
+            var pair = str (addresses, grant).split ("|");
+            if (pair.length != 2 || pair[0] == "" || pair[1] == "") return null;
+            unowned var entry = live.find (root);
+            if (entry == null || network_identity (entry, false) == "") return null;
+            string current = NetworkShare.address (entry);
+            if (current == "" || current == pair[1] ||
+                !MountGrant.matches (grant, NetworkShare.identity (entry, pair[0]), MountGroup.NETWORK))
+                return null;
+            return new AddressChange () { root = root, grant = grant, previous = pair[1],
+                                         current = current, mount_id = entry.mount_id () };
+        }
+
+        private Json.Object managed_candidates (MountGroup kind) {
             var choices = new Json.Object ();
             if (live == null) return choices;
             var iter = new Mount.Iterator ();
             unowned Mount.Entry row;
             while (live.next (iter, out row) == 0) {
-                string identity = removable_identity (row);
+                string identity = kind == MountGroup.NETWORK ? network_identity (row) : removable_identity (row);
                 if (identity == "") continue;
                 string point = row.target ();
                 string grant = str (registered, point);
                 if (grant == "") choices.set_string_member (point, identity);
-                else if (Removable.matches (grant, identity)) choices.set_string_member (point, grant);
+                else if (MountGrant.matches (grant, identity, kind)) choices.set_string_member (point, grant);
             }
             return choices;
         }
 
         // Offer unregistered vaults using only the live mount table. Read
         // a marker only for existing registrations or after consent.
-        public Json.Object candidates (bool removable = false) {
-            if (removable) return removable_candidates ();
+        public Json.Object candidates (MountGroup kind = MountGroup.PROTECTED) {
+            if (kind != MountGroup.PROTECTED) return managed_candidates (kind);
             var choices = new Json.Object ();
             if (live == null) return choices;
             var iter = new Mount.Iterator ();
@@ -431,15 +502,107 @@ namespace SessionSaverPlugin {
             return root;
         }
 
+        private static bool on_network (Mount.Entry? entry) {
+            return entry != null && (entry.network () ||
+                entry.fs_type () in new string[] {"cifs", "smb3", "nfs", "nfs4"});
+        }
+
+        // Keep the lexical comparison independent of server access.
+        // network_excluded checks both link targets with a shared deadline.
+        public string? exclusion_path (string path) {
+            var point = registered_root (path);
+            if (point != "" && str (registered, point).has_prefix (NetworkShare.PREFIX)) return path;
+            unowned var entry = nearest (live, path);
+            if (on_network (entry)) return path;
+            return resolved_path (path);
+        }
+
+        // Reuse lookups only within this inspection. The next check (e.g.
+        // publishing a layout) must see a link that has been retargeted.
+        private Gee.Map<string,string> targets = new Gee.HashMap<string,string> ();
+        private int64 rule_budget = TimeSpan.SECOND;
+        public bool unresolved_rules { get; private set; }
+
+        private string? network_target (string root, string path, int mount_id) {
+            string key = mount_id.to_string () + ":" + path;
+            if (!targets.has_key (key)) {
+                int64 start = get_monotonic_time ();
+                string? target = rule_budget <= 0 ? null :
+                    ShareRead.resolve_target (root, path, mount_id, (uint64) rule_budget);
+                rule_budget -= get_monotonic_time () - start;
+                targets[key] = target != null && target.validate () ? target : "";
+            }
+            return targets[key] == "" ? null : targets[key];
+        }
+
+        public bool network_excluded (string path, string[] rules, Json.Object? record,
+                                      SourceMount? result = null) {
+            if (rules.length == 0) return false;
+            string root = registered_root (path);
+            string grant = str (registered, root);
+            unowned var entry = nearest (live, path);
+            bool selected = grant.has_prefix (NetworkShare.PREFIX);
+            if (!selected) {
+                if (!on_network (entry)) return false;
+                root = entry.target ();
+            }
+            var relevant = new Gee.TreeSet<string> ();
+            foreach (var skip in rules) {
+                if (!Path.is_absolute (skip)) continue;
+                string dir = Filename.canonicalize (skip);
+                if (below (dir, root)) relevant.add (dir);
+            }
+            // Direct cached files are checked by ShareRead. A named
+            // reference can instead go straight to Xed, even on a share
+            // that was never registered. Verify its destination as well.
+            if (relevant.is_empty && (result != null ||
+                (selected && record != null && str (record, "protected_id") == grant))) return false;
+            if (!path.validate ()) return true;
+            string folded = path.casefold ().normalize ();
+            foreach (var dir in relevant)
+                if (below (folded, dir.casefold ().normalize ())) return true;
+
+            bool verified = entry != null && entry.target () == root &&
+                (!selected || MountGrant.matches (grant, network_identity (entry), MountGroup.NETWORK));
+            string? actual = verified ? network_target (root, path, entry.mount_id ()) : null;
+            verified = actual != null && below (actual, root);
+            if (verified) {
+                string resolved = actual.casefold ().normalize ();
+                foreach (var dir in relevant) {
+                    if (below (resolved, dir.casefold ().normalize ())) return true;
+                    string? target = network_target (root, dir, entry.mount_id ());
+                    if (target == null) { verified = false; continue; }
+                    string rule = target.casefold ().normalize ();
+                    if (below (folded, rule) || below (resolved, rule)) return true;
+                }
+            }
+
+            // An unreachable rule cannot authorize a new capture or a
+            // deletion. Only continue a previously checked draft offline
+            // under the exact same permission, path and exclusion set.
+            var policy = new StringBuilder (grant);
+            policy.append ("\n" + Uri.escape_string (path));
+            foreach (var dir in relevant) policy.append ("\n" + Uri.escape_string (dir));
+            string stamp = digest (policy.str);
+            if (verified) {
+                if (result != null) result.share_rules = stamp;
+                return false;
+            }
+            unresolved_rules = true;
+            if (result != null) result.offline_rules = true;
+            return !selected || record == null || str (record, "protected_id") != grant ||
+                str (record, "share_rules") != stamp;
+        }
+
         public bool excluded_drive_path (string uri, string[] rules) {
             if (rules.length == 0 || !uri.has_prefix ("file:///") || registered.get_size () == 0)
                 return false;
             string? path = File.new_for_uri (uri).get_path ();
             if (path == null) return true;
-            foreach (string test in new string[] {path, resolved_path (path) ?? path}) {
+            foreach (string test in new string[] {path, exclusion_path (path) ?? path}) {
                 string point = registered_root (test);
-                if (point != "" && str (registered, point).has_prefix (Removable.PREFIX) &&
-                    Removable.excluded (test, rules)) return true;
+                if (point != "" && MountGrant.managed (str (registered, point)) &&
+                    MountGrant.excluded (test, rules, this)) return true;
             }
             return false;
         }
@@ -472,8 +635,15 @@ namespace SessionSaverPlugin {
             if (!old.has_prefix ("file:///")) return false;
             string? path = File.new_for_uri (old).get_path ();
             if (path == null) return false;
+            // Saving a detached share draft to local storage must not
+            // contact the old server to check for a hard link.
+            if (str (d, "protected_id").has_prefix (NetworkShare.PREFIX)) {
+                if (path == dest || path == actual) return true;
+                unowned var entry = nearest (live, actual);
+                if (entry != null && !entry.network () && !below (actual, str (d, "source_mount"))) return false;
+            }
             if (path == dest || actual == resolved_path (path) || same_existing_file (path, dest))
-                return flag (d, "detached") || str (d, "protected_id").has_prefix (Removable.PREFIX) ||
+                return flag (d, "detached") || MountGrant.managed (str (d, "protected_id")) ||
                     inspect (old, {}, d).blocked;
             string root = str (d, "source_mount");
             if (root == "" || !below (actual, root)) return false;
@@ -491,25 +661,36 @@ namespace SessionSaverPlugin {
                 return result;
             }
             if (!uri.has_prefix ("file:///")) return Remote.inspect (uri, excluded, record, remotes);
-            if ((record != null && known_exclusion (record, excluded)) ||
+            if ((record != null && known_exclusion (record, excluded, this)) ||
                 excluded_drive_path (uri, excluded)) return result;
             var path = File.new_for_uri (uri).get_path ();
-            if (path == null) return result;
+            if (path == null || network_excluded (path, excluded, record, result)) return result;
             foreach (var skip in excluded)
                 if (Path.is_absolute (skip) && below (path, Filename.canonicalize (skip))) return result;
-            var actual = resolved_path (path);
+            // Inspect known network paths from mount metadata alone.
+            // The bounded reader verifies the actual path and mount ID.
+            string saved = record == null ? "" : str (record, "protected_id");
+            string old_root = record == null ? "" : str (record, "source_mount");
+            string expected_root = registered_root (path);
+            bool network = saved.has_prefix (NetworkShare.PREFIX) ||
+                (expected_root != "" && str (registered, expected_root).has_prefix (NetworkShare.PREFIX));
+            unowned var origin = nearest (live, path);
+            string? actual;
+            if (network) actual = path;
+            else if (on_network (origin)) {
+                actual = network_target (origin.target (), path, origin.mount_id ());
+                if (actual != null && !below (actual, origin.target ())) actual = null;
+            } else actual = resolved_path (path);
             foreach (var skip in excluded) {
                 if (!Path.is_absolute (skip)) continue;
                 string dir = Filename.canonicalize (skip);
-                if (actual != null && below (actual, resolved_path (dir) ?? dir)) return result;
+                if (actual != null && below (actual, exclusion_path (dir) ?? dir)) return result;
             }
 
             // Preserve only previously covered work while its mount is absent
             // or replaced. No read of the file itself is permitted in that case.
             result.covered = record != null && str (record, "source_mount") != "";
             result.blocked = true;
-            string saved = record == null ? "" : str (record, "protected_id");
-            string old_root = record == null ? "" : str (record, "source_mount");
             // Revocation ends capture immediately. Still verify identity
             // below so an attached file on the same disk can be saved.
             if (saved != "" && saved != str (registered, old_root))
@@ -537,23 +718,33 @@ namespace SessionSaverPlugin {
                 if (saved != "" && root != old_root) return result;
             }
             string grant = str (registered, root);
-            bool removable = saved.has_prefix (Removable.PREFIX) || grant.has_prefix (Removable.PREFIX);
-            // A noauto drive can be selected explicitly. Its permission
+            bool managed = MountGrant.managed (saved) || MountGrant.managed (grant);
+            // A noauto mount can be selected explicitly. Its permission
             // never extends into the exposed directory of a missing mount.
             unowned var configured = nearest (boot, actual);
             if (configured != null && configured.target () != root &&
                 below (configured.target (), root)) {
-                if (!removable && !result.covered && saved == "" && bare_manual_file (configured, root, actual))
+                if (!managed && !result.covered && saved == "" && bare_manual_file (configured, root, actual))
                     result.blocked = false;
                 return result;
             }
-            if (removable) {
-                if (preview || !Removable.matches (grant, removable_identity (entry)) ||
-                    (saved != "" && saved != grant)) return result;
+            if (managed) {
+                if (preview || grant == "" || (saved != "" && saved != grant)) return result;
+                var kind = MountGrant.group (grant);
+                if (kind == MountGroup.NETWORK && path != actual) return result;
+                string identity = kind == MountGroup.NETWORK ? network_identity (entry) : removable_identity (entry);
+                if (!MountGrant.matches (grant, identity, kind)) {
+                    if (kind == MountGroup.NETWORK && saved == grant && root == old_root &&
+                        actual == Path.build_filename (root, str (record, "source_relative_path")))
+                        result.address_change = address_change (root);
+                    return result;
+                }
+                if (result.offline_rules) return result;
                 result.protected_id = grant;
                 result.relative = actual == root ? "" : actual.substring (root.length + 1);
                 result.fs = entry.fs_type ();
-                result.id = device_info (entry).id;
+                if (result.network) result.mount_id = entry.mount_id ();
+                else result.id = device_info (entry).id;
                 if (record != null && !result.matches (record)) return result;
                 result.blocked = false;
                 result.available = true;

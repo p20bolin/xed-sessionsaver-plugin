@@ -36,17 +36,20 @@ namespace SessionSaverPlugin {
         return below (uri, root.has_suffix ("/") ? root.substring (0, root.length - 1) : root);
     }
 
-    internal bool explicitly_excluded (string safe, string[] exclusions) {
+    internal bool explicitly_excluded (string safe, string[] exclusions, Mounts? mounts = null,
+                                       Json.Object? record = null) {
+        if (exclusions.length == 0) return false;
         if (safe.has_prefix ("file:///")) {
             string path = File.new_for_uri (safe).get_path ();
-            var actual = resolved_path (path);
+            var table = mounts ?? new Mounts ();
+            var actual = table.exclusion_path (path);
             foreach (var skip in exclusions) {
                 if (!Path.is_absolute (skip)) continue;
                 var dir = Filename.canonicalize (skip);
                 if (below (path, dir) || (actual != null &&
-                    below (actual, resolved_path (dir) ?? dir))) return true;
+                    below (actual, table.exclusion_path (dir) ?? dir))) return true;
             }
-            return false;
+            return table.network_excluded (path, exclusions, record);
         }
         var candidate = safe_location (safe, true);
         if (candidate == null) return true;
@@ -65,13 +68,13 @@ namespace SessionSaverPlugin {
 
     // The last verified mount and relative path can still identify the
     // original when a symlink was removed or retargeted after capture.
-    internal bool known_exclusion (Json.Object record, string[] rules) {
+    internal bool known_exclusion (Json.Object record, string[] rules, Mounts mounts) {
         string root = str (record, "source_mount");
         string name = str (record, "source_relative_path");
         if (rules.length == 0 || !Path.is_absolute (root) || name == "") return false;
         string path = Filename.canonicalize (name, root);
-        return below (path, root) && (explicitly_excluded (File.new_for_path (path).get_uri (), rules) ||
-            (str (record, "protected_id").has_prefix (Removable.PREFIX) && Removable.excluded (path, rules)));
+        return below (path, root) && (explicitly_excluded (File.new_for_path (path).get_uri (), rules, mounts, record) ||
+            (MountGrant.managed (str (record, "protected_id")) && MountGrant.excluded (path, rules, mounts)));
     }
 
     // Only this transient object knows about omitted tabs. The dialog and
@@ -104,21 +107,22 @@ namespace SessionSaverPlugin {
                 return;
             }
             location = safe_location (str (info, "source_uri"));
-            if (location == null || explicitly_excluded (location, filters) || known_exclusion (info, filters) ||
+            if (location == null || explicitly_excluded (location, filters, mounts, info) ||
+                known_exclusion (info, filters, mounts) ||
                 mounts.excluded_drive_path (location, filters)) return;
             kind = Coverage.REFERENCE;
             if (large) return;
             // Only the exact account-bearing URI can match a remote grant.
             // Keep location sanitized for the separate named reference.
             string source = location.has_prefix ("file:///") ? location : str (info, "source_uri");
-            var disk = mounts.inspect (source, {}, info);
+            var disk = mounts.inspect (source, filters, info);
             if (!disk.covered) return;
             Posix.Stat st = {};
-            if (!disk.remote && disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
+            if (!disk.remote && !disk.network && disk.available && Posix.stat (File.new_for_uri (location).get_path (), out st) == 0 &&
                 st.st_size > limit) { large = true; return; }
             kind = Coverage.COVERED;
             if (disk.blocked) {
-                info.set_string_member ("source_status", "unavailable");
+                info.set_string_member ("source_status", disk.unavailable_status);
                 info.set_boolean_member ("detached", true);
             } else disk.remember (info);
         }

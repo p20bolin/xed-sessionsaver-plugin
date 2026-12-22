@@ -25,7 +25,7 @@ namespace SessionSaverPlugin {
             mount = (mounts ?? new Mounts ()).inspect (uri, excluded, d);
             allowed = mount.covered;
             if (uri == "") { status = "none"; return; }
-            if (!mount.available) { status = "unavailable"; return; }
+            if (!mount.available) { status = mount.unavailable_status; return; }
             var file = File.new_for_uri (uri);
             if (mount.remote) {
                 try {
@@ -38,6 +38,25 @@ namespace SessionSaverPlugin {
                 return;
             }
             string path = file.get_path ();
+            if (mount.network) {
+                var read = ShareRead.fetch (mount.root, path, mount.mount_id, limit);
+                status = read == null ? "unavailable" : read.status;
+                if (status == "available") {
+                    device = ((uint64) read.info.st_dev).to_string ();
+                    inode = ((uint64) read.info.st_ino).to_string ();
+                    identity_changed = str (d, "source_inode") != "" && inode != str (d, "source_inode");
+                    mtime = (int64) read.info.st_mtim.tv_sec * 1000000 + read.info.st_mtim.tv_nsec / 1000;
+                    etag = read.etag;
+                    decode (read.bytes, d);
+                }
+                if (status != "available") {
+                    mount.available = false;
+                    mount.blocked = true;
+                    // A failed first read never establishes a new association.
+                    if (!d.has_member ("protected_id")) allowed = false;
+                }
+                return;
+            }
             Posix.Stat st;
             if (Posix.stat (path, out st) != 0) {
                 int err = Posix.errno;
@@ -124,19 +143,27 @@ namespace SessionSaverPlugin {
             } finally { Posix.close (fd); }
         }
 
-        // Keep the actual file open through Xed’s async save so a normal
+        // Keep a descriptor open through Xed’s async save so a normal
         // unmount cannot expose the bare directory during the handoff.
         // Recheck both the mounted volume and the bytes after pinning.
         public int pin_for_save (Json.Object d, string[] filters, Mounts mounts) throws Error {
             string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
             if (path == null || status != "available" || !mount.available)
                 throw new IOError.FAILED ("Source unavailable.");
-            int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_NONBLOCK);
+            // Holding the file itself open can prevent SMB rename on save.
+            // Pin the share via its directory. ShareRead verifies the file
+            // descriptor, mount and bytes separately before handing off.
+            int fd = mount.network ?
+                Posix.open (Path.get_dirname (path), Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_DIRECTORY) :
+                Posix.open (path, Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_NONBLOCK);
             if (fd < 0) throw new IOError.FAILED ("Cannot open the original file.");
             Posix.Stat pinned;
             var current = new Disk (d, filters, mounts, limit);
-            if (Posix.fstat (fd, out pinned) != 0 || !Posix.S_ISREG (pinned.st_mode) ||
-                ((uint64) pinned.st_dev).to_string () != device || ((uint64) pinned.st_ino).to_string () != inode ||
+            if (Posix.fstat (fd, out pinned) != 0 ||
+                (mount.network && (VaultMount.mount_id (fd) != mount.mount_id ||
+                                   current.mount.mount_id != mount.mount_id)) ||
+                ((uint64) pinned.st_dev).to_string () != device ||
+                (!mount.network && (!Posix.S_ISREG (pinned.st_mode) || ((uint64) pinned.st_ino).to_string () != inode)) ||
                 current.status != "available" || current.device != device || current.inode != inode ||
                 current.raw_hash != raw_hash || current.etag != etag) {
                 Posix.close (fd);
@@ -172,6 +199,9 @@ namespace SessionSaverPlugin {
                 Posix.Stat pinned, live;
                 if (Posix.fstat (fd, out pinned) != 0)
                     throw new IOError.FAILED ("Cannot inspect the original directory.");
+                if (mount.network && (VaultMount.mount_id (fd) != mount.mount_id ||
+                        current.mount.mount_id != mount.mount_id))
+                    throw new IOError.BUSY ("Network mount changed. Check the connection and retry.");
                 if (Posix.stat (parent, out live) != 0 || pinned.st_dev != live.st_dev ||
                     pinned.st_ino != live.st_ino ||
                     !current.mount.available || current.device != device ||

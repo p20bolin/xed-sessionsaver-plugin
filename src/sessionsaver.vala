@@ -325,18 +325,19 @@ namespace SessionSaverPlugin {
                 checks.add (duplicate (t.meta));
             }
             if (checks.is_empty) return;
-            var blocked = new Gee.ArrayList<int> ();
+            var blocked = new Gee.HashMap<int,string> ();
             try {
                 yield core.run (() => {
                     var mounts = core.store.mounts ();
                     for (int i = 0; i < checks.size; i++) {
                         var d = checks[i];
-                        if (mounts.inspect (str (d, "source_uri"), {}, d).blocked) blocked.add (i);
+                        var volume = mounts.inspect (str (d, "source_uri"), {}, d);
+                        if (volume.blocked) blocked[i] = volume.unavailable_status;
                     }
                 });
                 if (alive && !closing)
-                    foreach (int i in blocked)
-                        if (tabs[i].owner == this) tabs[i].mount_lost (records[i]);
+                    foreach (int i in blocked.keys)
+                        if (tabs[i].owner == this) tabs[i].mount_lost (records[i], blocked[i]);
             } catch (Error e) { /* Save always repeats the check. */ }
         }
         internal Tracked tracked (Xed.Document doc) {
@@ -590,7 +591,7 @@ namespace SessionSaverPlugin {
                         if (!location.covered)
                             throw new IOError.PERMISSION_DENIED ("Recovery policy changed. Review the excluded locations.");
                         if (location.blocked) {
-                            d.set_string_member ("source_status", "unavailable");
+                            d.set_string_member ("source_status", location.unavailable_status);
                             d.set_boolean_member ("detached", true);
                         } else location.remember (d);
                     }

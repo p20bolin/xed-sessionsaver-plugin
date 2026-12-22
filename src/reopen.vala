@@ -4,7 +4,7 @@ namespace SessionSaverPlugin {
     // use Xed's loader directly, without copying their contents into Disk.
     internal string reference_status (string uri, string[] filters, Mounts mounts) {
         string? safe = safe_location (uri);
-        if (safe == null || explicitly_excluded (safe, filters)) return "omitted";
+        if (safe == null || explicitly_excluded (safe, filters, mounts)) return "omitted";
         if (safe.has_prefix ("file:///") && mounts.inspect (safe, {}).blocked) return "unavailable";
         return file_status (File.new_for_uri (safe));
     }
@@ -52,9 +52,9 @@ namespace SessionSaverPlugin {
             if (uri != "" && draft == null) {
                 var source = mounts.inspect (uri, filters, d);
                 if (!source.covered) state = "omitted";
-                else if (source.remote && source.available && original != null)
+                else if (source.network || (source.remote && source.available && original != null))
                     state = new Disk (d, filters, mounts, limit).status;
-                else state = source.available ? file_status (File.new_for_uri (uri)) : "unavailable";
+                else state = source.available ? file_status (File.new_for_uri (uri)) : source.unavailable_status;
                 return;
             }
             var disk = new Disk (d, filters, mounts, limit);
