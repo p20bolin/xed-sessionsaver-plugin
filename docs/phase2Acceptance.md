@@ -16,7 +16,7 @@ Each GUI invocation used Xvfb, Metacity, a private session bus and disposable ho
 | P2-R3, R4 | Unmount, substitute a source, edit offline and restart | The automatic window retained clean text and edits. An unrelated file at the old path stayed intact. The correct source returned without receiving an automatic write. |
 | P2-R4, R5 | Drop a WebDAV GET halfway through its advertised bytes, then disconnect and deny access | The editor retained the complete cached base. Later edits and an independent same-size server change produced a conflict. Neither the partial response nor failed saves replaced the base. The server also rejected a stale conditional PUT. |
 | P2-R5 | Reconnect after changes on one or both sides | Clean copies refreshed. A returned file matching the draft reopened clean. Unchanged originals accepted reattachment with edits pending. Conflicts survived deferral. Approving an SMB address change still required a separate conflict decision. |
-| P2-R6 | Prepare Merge on encrypted local text, protected disk, vault, removable drive, mounted share and WebDAV | Declining left no export in the private runtime directory. Approval produced exactly the base, draft and current editor text, checked byte for byte. The directory had mode 0700 and files 0600. Cleanup removed the unchanged copies. The storage test separately preserved edited and unrelated files. |
+| P2-R6 | Prepare Merge on encrypted local text, protected disk, vault, removable drive, mounted share and WebDAV | Declining left no export in the private runtime directory. The approved exports matched the expected editor text for the base, draft and current versions. In the mount tests, the source file’s final newline was absent from the exported `.current` file. The directory had mode 0700 and files 0600. Cleanup removed the unchanged copies. The storage test separately preserved edited and unrelated files. |
 
 The merge tests routed folder launches to a disposable desktop handler. They checked the files and decisions inside Xed. They did not run an external merge application.
 
@@ -51,6 +51,7 @@ After one warm-up per configuration, the additional **6.44 ms** and **1,655 KiB*
 
 ## Rollout limits
 
+- Phase 2 was tested on Xed 3.4.3. The [Xed 3.9.5 run](phase1Acceptance.md#what-ran) covered Phase 1 only.
 - [Encryption](recovery.md#encrypted-recovery) protects the locked recovery store. Its location, exclusions, opaque IDs, sizes and timing can remain visible. Desktop lock leaves a running editor unlocked. A complete older backup can replay earlier state. Old plaintext stores, backups, recent-file history and readable merge exports require separate care.
 - [Source identity](protectedRecoveryPlan.md#4-source-identity-offline-editing-and-reconnection) depends on trusted mappings. Cloned identifiers, reused endpoints and provider version tags can hide changes. Stalled FUSE services and native network operations can delay work. The loopback checks do not establish reliability for every provider, adapter or network fault.
 - The Cryptomator test used the filesystem libraries. It did not exercise the graphical unlock flow. Simulated USB devices and virtual disks do not cover physical removal during a write or sudden host power loss.
