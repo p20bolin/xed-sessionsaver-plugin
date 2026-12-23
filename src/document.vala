@@ -1,5 +1,7 @@
+// SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
-// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
+// Based on SessionSaver and Restore Tabs. Modified since 2026 in this fork.
 
 namespace SessionSaverPlugin {
 

@@ -1,4 +1,9 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
+# Based on SessionSaver. Modified since 2026 in this fork.
+
 # Remove a copy installed by run.sh or "meson install". Recovered drafts stay.
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -117,7 +117,7 @@ This recreates the picture in the README with made-up files. It prints where it 
 - Never test with your everyday Xed profile or recovery folder. Use the GUI tests, or a disposable user account or virtual machine.
 - Never mount, unmount or unlock a real volume from a test. Use the simulated ones.
 - Update the document that describes the behaviour in the same pull request. For anything a user sees, that is usually [docs/recovery.md](docs/recovery.md).
-- Match the surrounding Vala: four-space indents, a space before `(`, `internal` by default, an SPDX line first, and comments that say why.
+- Match the surrounding Vala: four-space indents, a space before `(`, `internal` by default, copyright and SPDX licence lines first, and comments that say why.
 - Keep local paths, mount names, host names and email addresses out of tracked files, issues and pull requests. Use examples such as `/mnt/example-work`.
 
 Pull requests are squash-merged, so the title becomes the commit subject. Say what the user gains, for example "Recover WebDAV, SFTP and SMB files offline". In the description, summarise the behaviour, then list the tests you ran, the ones you didn't, and any known limits. Say whether mounts, servers and desktops were real or simulated.
