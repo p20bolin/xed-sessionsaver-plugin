@@ -1,0 +1,57 @@
+# Once a week, look for newer versions of the images CI runs in, and open a
+# pull request if there are any. CI tests them there before they are merged.
+name: CI images
+
+on:
+  schedule:
+    - cron: '23 9 * * 1' # Mondays, in UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: ci-images
+
+jobs:
+  update:
+    name: Look for newer images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Keeps the token, because the last step pushes a branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Compare the pins with Docker Hub
+        run: build-aux/update-ci-images.sh
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: update-ci-images
+          BODY: |
+            Docker Hub has newer versions of images that CI runs in. The diff shows which.
+
+            Choose **Approve workflows to run** below to test them. GitHub asks for this because a workflow opened the pull request. Merge it if **All checks** passes. Until then, CI keeps using the old images.
+        run: |
+          if git diff --quiet; then
+            echo "The pins are current."
+            exit
+          fi
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')
+          if [ -n "$number" ]; then
+            git fetch -q origin "$BRANCH"
+            # Pushing the same change again would ask for a new approval.
+            if git diff --quiet FETCH_HEAD -- build-aux/ci-images.json; then
+              echo "Pull request $number already has these images."
+              exit
+            fi
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -q -c "$BRANCH"
+          git commit -q -a -m 'Update the images that CI runs in'
+          git push -q --force origin "$BRANCH"
+          if [ -z "$number" ]; then
+            gh pr create --base main --head "$BRANCH" --title 'Update the images that CI runs in' --body "$BODY"
+          fi
