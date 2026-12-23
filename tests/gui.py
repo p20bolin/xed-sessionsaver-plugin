@@ -148,12 +148,43 @@ def wait_for_xed(previous):
     window_counts[last[1]] += 1
 
 
+def resumable():
+    # Whether a blank launch has something to resume, as in routing.vala.
+    if any(subprocess.check_output(['gsettings', 'get', SCHEMA, key], text=True).strip() != 'true'
+           for key in ('automatic', 'resume')):
+        return False
+    try:
+        sessions = catalog()['sessions'].values()
+    except (FileNotFoundError, ValueError):
+        return False  # No store yet, or one this test cannot read.
+    return any(s['type'] == 'automatic' and s['documents'] and not s.get('set_aside') and
+               not s.get('tracking_stopped') for s in sessions)
+
+
+def wait_for_resume():
+    # A launch shows an empty window until its tabs are ready. Keys sent
+    # before then belong to that window and correctly call off the resume.
+    # If nothing appears, let the scenario's own checks report it.
+    last = since = None
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        current = windows()
+        if current != last:
+            last, since = current, time.monotonic()
+        if current != ['Unsaved Document 1'] and time.monotonic() - since >= .3:
+            return
+        time.sleep(.025)
+
+
 def start(*files, output=None):
     previous = existing_xed()
+    resuming = not files and not previous and resumable()
     stream = log if output is None else output
     proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
     running.append(proc)
     wait_for_xed(previous)
+    if resuming:
+        wait_for_resume()
     return proc
 
 
