@@ -1,0 +1,47 @@
+# Every pull request and every push to main. CONTRIBUTING.md says what this
+# covers and what still needs testing by hand.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, claude/project-thread-llvfh5]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Every commit on main keeps its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  docs:
+    name: Docs links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tests/doc-links.py
+
+  # Ubuntu does not package Xed, so the plugin is built where it is packaged.
+  # The digest is on each image's page under hub.docker.com/u/linuxmintd.
+  mint:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Mint 21.2
+            id: mint-21.2
+            image: linuxmintd/mint21.2-amd64@sha256:141f5f24e10e84c06c6f029c8df06a6d117ee77430b168126806870ead9af066
+          - name: Mint 22.3
+            id: mint-22.3
+            image: linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369
+    uses: ./.github/workflows/mint.yml
+    with:
+      image: ${{ matrix.image }}
+      id: ${{ matrix.id }}
