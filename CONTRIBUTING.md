@@ -95,7 +95,7 @@ You don't need every suite for every change. [AGENTS.md](AGENTS.md#tests) lists 
 
 ### Continuous integration
 
-GitHub Actions runs on every pull request and every push to `main`, in Linux Mint 21.2 and 22.3 containers. Each part has its own result:
+GitHub Actions runs on every pull request and every push to `main`, in Linux Mint 21.2, Linux Mint 22.3 and LMDE 7 containers. Each part has its own result:
 
 - **Build**, then the **storage tests** and all 15 **GUI suites** from the commands above, each on its own machine because they depend on timing. The benchmarks are not included.
 - **Package**, which runs `create-deb.sh` and installs the result. The `.deb` is kept with the run for two weeks.
@@ -108,7 +108,7 @@ CI cannot replace these checks, so say in the pull request which of them you did
 - closing, logging out and restarting in a real Cinnamon, MATE or Xfce session
 - real USB drives, encrypted disks and vaults, because CI only simulates mounts
 - real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
-- other systems, such as LMDE and Ubuntu
+- Ubuntu, and other releases of Mint and LMDE
 
 The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above, so change both together.
 
