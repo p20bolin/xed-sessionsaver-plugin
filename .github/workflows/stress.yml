@@ -16,8 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         delay: [100000, 300000]
-        suite: [default, layouts, resume, lifecycle, waiting, manager, revert, privacy,
-                protected, keyring, remote, mounts, vaults, removable, shares]
+        suite: [default, resume, lifecycle, manager]
+        include: [{delay: 0, suite: a}, {delay: 0, suite: b}, {delay: 0, suite: c}, {delay: 0, suite: d},
+                  {delay: 0, suite: e}, {delay: 0, suite: f}, {delay: 0, suite: g}, {delay: 0, suite: h}]
     container:
       image: linuxmintd/mint22.3-amd64
       options: --init
@@ -35,7 +36,22 @@ jobs:
           grep -n usleep src/coordinator.vala
           build-aux/ci-container.sh
       - run: runuser -l tester -c 'cd plugin && meson setup build --prefix=/usr --buildtype=debugoptimized && meson compile -C build && meson compile -C build mount-lab'
+      - name: Repeat close_button
+        if: matrix.delay == 0
+        run: |
+          n=0; bad=0; end=$((SECONDS + 480))
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1))
+            if ! runuser -l tester -c "cd plugin && /usr/bin/python3 tests/gui.py --lifecycle close_button" > run.log 2>&1; then
+              bad=$((bad + 1)); echo "RUN $n FAILED"
+              grep -A40 '^Traceback' run.log | head -30
+              cat "$(ls -td /home/tester/plugin/build/gui/*/ | head -1)xvfb.log" | grep -v '^> Warning'
+            fi
+            rm -rf /home/tester/plugin/build/gui/*
+          done
+          echo "TOTAL $n runs of close_button, failed: $bad"; [ $bad = 0 ]
       - name: Each scenario on its own
+        if: matrix.delay != 0
         env:
           SUITE: ${{ matrix.suite }}
         run: |
