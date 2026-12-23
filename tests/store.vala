@@ -251,7 +251,7 @@ int main (string[] args) {
         mounts (folder);
         vault_mounts (folder + "/vault-tests");
         remote_tests (folder + "/remote-tests");
-        throw new IOError.FAILED ("Deliberately broken to check CI");
+        stdout.printf ("Recovery tests passed\n");
         return 0;
     } catch (Error e) { stderr.printf ("%s\n", e.message); return 1; }
 }

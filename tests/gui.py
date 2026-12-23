@@ -1834,7 +1834,6 @@ def protected_disk():
     # This separate test module reads only the mount tables below. Xed,
     # password setup, storage, user actions and text files are real.
     settings('false', 'create-backup-copy', 'org.x.editor.preferences.editor')
-    assert False, 'Deliberately broken to check CI'
     point = Path('locked-volume').resolve()
     point.mkdir()
     path = point / 'private-file.txt'
