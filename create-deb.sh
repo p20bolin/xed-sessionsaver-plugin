@@ -10,4 +10,5 @@ if [ "$(id -u)" -eq 0 ]; then
     exit 1
 fi
 dpkg-buildpackage -us -uc -b "$@"
-echo "Install it with: sudo apt install $(realpath ..)/$(awk '$1 ~ /\.deb$/ {print $1; exit}' debian/files)"
+# Debian also names the debug symbol package .deb. Ubuntu names it .ddeb.
+echo "Install it with: sudo apt install $(realpath ..)/$(awk '$1 ~ /\.deb$/ && $1 !~ /-dbgsym_/ {print $1; exit}' debian/files)"
