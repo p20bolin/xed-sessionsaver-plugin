@@ -107,8 +107,10 @@ listed in both `README.md` and `debian/control`.
   `SPDX-FileCopyrightText: <year> <author>` and
   `SPDX-License-Identifier: GPL-3.0-only`, after any `#!` line. Never remove an
   existing holder, and copy the original author's line into any file that takes
-  code from an original one. The project cannot become `-or-later`. Leave Xed's
-  files alone: `debian/copyright` covers them.
+  code from an original one. The project cannot become `-or-later`. Leave the
+  notice out of generated files, build and configuration files (Meson, XML,
+  desktop entries), and very short scripts that only do something standard:
+  `debian/copyright` covers those. Leave Xed's files alone too.
 - **the version**: `meson.build` and `data/sessionsaver-plugin.desktop.in` both
   carry it.
 - **a call into Xed's private API**: check the C signature in
