@@ -93,6 +93,25 @@ You don't need every suite for every change. [AGENTS.md](AGENTS.md#tests) lists 
 
 [What the tests cover](docs/testing.md) describes individual scenarios and their screenshots in more detail.
 
+### Continuous integration
+
+GitHub Actions runs on every pull request and every push to `main`, in Linux Mint 21.2 and 22.3 containers. Each part has its own result:
+
+- **Build**, then the **storage tests** and all 15 **GUI suites** from the commands above, each on its own machine because they depend on timing. The benchmarks are not included.
+- **Package**, which runs `create-deb.sh` and installs the result. The `.deb` is kept with the run for two weeks.
+- **Docs links**, which checks that links between the Markdown files reach a real file and heading. Run it yourself with `python3 tests/doc-links.py`.
+
+When a GUI suite fails, open the run's **Summary** page and download its `gui-…` artifact. It holds `failure.png`, `events.log` and the whole test folder in `gui.tar.gz`. Tests are never retried automatically, because one that fails now and then can be a real recovery bug. Fix the cause, or raise the specific timeout.
+
+CI cannot replace these checks, so say in the pull request which of them you did by hand:
+
+- closing, logging out and restarting in a real Cinnamon, MATE or Xfce session
+- real USB drives, encrypted disks and vaults, because CI only simulates mounts
+- real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
+- other systems, such as LMDE and Ubuntu
+
+The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above, so change both together.
+
 ### Benchmarks
 
 These are optional and not part of any suite. `benchmark` compares startup with and without the plugin. The other two measure checkpoints and tab switching on two document sizes.

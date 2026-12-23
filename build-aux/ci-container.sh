@@ -17,6 +17,7 @@ if [ ! -e /.dockerenv ] || [ "$(id -u)" -ne 0 ]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-ci-retries
 apt-get update -q
 apt-get install -q -y --no-install-recommends \
     git build-essential meson ninja-build valac gettext pkg-config \

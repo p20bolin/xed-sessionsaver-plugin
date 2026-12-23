@@ -3534,7 +3534,12 @@ def manager_self():
     # for an explicit append even if its text matches an open draft.
     app = start()
     wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'resumed scratchpad')
+    resumed = windows()[0]
     manager_append(1, 0)
+    # The manager closes before the worker has read the copy. Quitting in
+    # between correctly leaves it in the layout alone.
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*') and windows()[0] != resumed,
+             'appended scratchpad')
     quit_app(app)
     file, first, second = latest()['documents']
     assert payload(file) == 'basea' and payload(first) == payload(second) == 'b'

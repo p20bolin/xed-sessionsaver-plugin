@@ -159,6 +159,9 @@ meson compile -C build mount-lab            # before the four mount suites
   and is called from `main` in `tests/store.vala`.
 - Mount tests use fixture tables (`tests/test-mounts.vala`). Never mount,
   unmount or unlock a real volume for a test.
+- CI (`.github/workflows/`) runs the build, storage tests and every GUI suite on
+  each pull request. A new suite also goes in the matrix in `mint.yml`, and a new
+  build or test package in `build-aux/ci-container.sh`. Never add retries.
 - Report what ran and what did not. Simulated mounts are not evidence about real
   hardware or servers, so say which one was used.
 
