@@ -1,3 +1,8 @@
+# SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
+# Based on SessionSaver. Modified since 2026 in this fork.
+
 conf = configuration_data()
 conf.set('prefix', get_option('prefix'))
 conf.set('libdir', get_option ('libdir'))

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
 """Run the installed Xed with isolated data, settings, D-Bus and X server."""
 from collections import Counter
 import fcntl

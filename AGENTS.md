@@ -103,6 +103,12 @@ listed in both `README.md` and `debian/control`.
   version is refused, never converted silently. Update plan §7.2.
 - **a preference**: add the key to `data/*.gschema.xml` and describe it in
   `docs/recovery.md`.
+- **a file's copyright notice**: a new file starts with
+  `SPDX-FileCopyrightText: <year> <author>` and
+  `SPDX-License-Identifier: GPL-3.0-only`, after any `#!` line. Never remove an
+  existing holder, and copy the original author's line into any file that takes
+  code from an original one. The project cannot become `-or-later`. Leave Xed's
+  files alone: `debian/copyright` covers them.
 - **the version**: `meson.build` and `data/sessionsaver-plugin.desktop.in` both
   carry it.
 - **a call into Xed's private API**: check the C signature in
@@ -110,7 +116,7 @@ listed in both `README.md` and `debian/control`.
   (`document.vala` declares its own `finish_save`).
 
 Match the surrounding Vala: four-space indents, a space before `(`, `internal`
-by default, an SPDX line first, and comments that say why.
+by default, the copyright and licence lines first, and comments that say why.
 
 ## Tests
 

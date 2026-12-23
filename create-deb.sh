@@ -1,4 +1,9 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
+# Based on SessionSaver. Modified since 2026 in this fork.
+
 # Build a .deb in the folder above this one. No sudo needed.
 # Extra arguments go to dpkg-buildpackage: use -d where xed-dev is not a
 # package, such as Ubuntu with Xed built from source.

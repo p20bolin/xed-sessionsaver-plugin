@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
 """Minimal session manager fixture on the GUI runner's private bus.
 
 Speaks the protocol of Cinnamon and MATE, or that of Xfce with the argument xfce.
