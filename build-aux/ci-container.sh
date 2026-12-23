@@ -34,7 +34,7 @@ apt-get install -q -y --no-install-recommends \
     libglib2.0-dev libgtk-3-dev libgtksourceview-4-dev libpeas-dev \
     libgee-0.8-dev libjson-glib-dev libxapp-dev \
     libmount-dev libgudev-1.0-dev libsodium-dev libsecret-1-dev \
-    debhelper dpkg-dev zstd \
+    debhelper dpkg-dev fakeroot zstd \
     xvfb xauth x11-xkb-utils metacity dbus gnome-keyring gvfs-backends \
     python3-xlib python3-pil python3-dbus python3-gi \
     "$@"
