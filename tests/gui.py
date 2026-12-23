@@ -929,10 +929,14 @@ def mount_loss():
     keys('Escape', 'Control_L+Shift_L+s')
     time.sleep(.65)
     keys('Control_L+a', 'g', 'h', 'o', 's', 't', 'Return')
-    time.sleep(.6)
+    # The location check runs on the worker. Keys sent before its notice
+    # appears are lost and would leave Save As open.
+    wait_for_dialog('', 3)
     shot('unavailable-save-as')
     assert not path.exists()
-    keys('Return', 'Escape')
+    keys('Return')
+    wait_for_dialog('', 2)
+    keys('Escape')
     quit_app(app)
     doc = latest()['documents'][0]
     assert doc['source_status'] == 'unavailable' and doc['detached']
@@ -1038,6 +1042,9 @@ def manager():
     wait_for(lambda: 'Unsaved Work' in windows(), 'repeat after cancel')
     keys('Alt_L+r')
     wait_for(lambda: latest()['closed_at'] is None, 'committed resume')
+    # The commit precedes the tabs. Typing in between would correctly keep
+    # this window and open the draft in another one.
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'resumed draft in this window')
     assert latest()['saved_at'] == stored['sessions'][first['session_id']]['saved_at']
     keys('End', 'z')
     quit_app(app)
