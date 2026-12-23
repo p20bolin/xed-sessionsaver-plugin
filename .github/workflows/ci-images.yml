@@ -6,6 +6,8 @@ on:
   schedule:
     - cron: '23 9 * * 1' # Mondays, in UTC
   workflow_dispatch:
+  push:
+    branches: ['claude/ci-images-179806887931998-trial']
 
 permissions:
   contents: write
@@ -22,13 +24,13 @@ jobs:
       # Keeps the token, because the last step pushes a branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: 'claude/ci-images-179806887931998-trial'
       - name: Compare the pins with Docker Hub
         run: build-aux/update-ci-images.sh
       - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: update-ci-images
+          BRANCH: update-ci-images-trial
           BODY: |
             Docker Hub has newer versions of images that CI runs in. The diff shows which.
 
@@ -53,5 +55,5 @@ jobs:
           git commit -q -a -m 'Update the images that CI runs in'
           git push -q --force origin "$BRANCH"
           if [ -z "$number" ]; then
-            gh pr create --base main --head "$BRANCH" --title 'Update the images that CI runs in' --body "$BODY"
+            gh pr create --base 'claude/ci-images-179806887931998-trial' --head "$BRANCH" --title 'Trial, please ignore: Update the images that CI runs in' --body "$BODY"
           fi
