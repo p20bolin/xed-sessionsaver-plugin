@@ -57,3 +57,4 @@ jobs:
           if [ -z "$number" ]; then
             gh pr create --base 'claude/ci-images-179806887931998-trial' --head "$BRANCH" --title 'Trial, please ignore: Update the images that CI runs in' --body "$BODY"
           fi
+# trial 2
