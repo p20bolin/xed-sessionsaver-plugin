@@ -1,5 +1,6 @@
-# Build and test the plugin on one system. Called by ci.yml and ubuntu.yml.
-name: Test a system
+# Build and test the plugin on one system. Called by ci.yml for Linux Mint and
+# LMDE, and by ubuntu.yml for Ubuntu.
+name: Mint
 
 on:
   workflow_call:

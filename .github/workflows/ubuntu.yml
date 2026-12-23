@@ -59,7 +59,7 @@ jobs:
   test:
     name: Ubuntu ${{ inputs.ubuntu }}
     needs: xed
-    uses: ./.github/workflows/test-system.yml
+    uses: ./.github/workflows/mint.yml
     with:
       image: ubuntu:${{ inputs.ubuntu }}
       id: ubuntu-${{ inputs.ubuntu }}

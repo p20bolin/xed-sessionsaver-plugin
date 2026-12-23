@@ -101,6 +101,8 @@ GitHub Actions runs on every pull request and every push to `main`, in Linux Min
 - **Package**, which runs `create-deb.sh` and installs the result. The `.deb` is kept with the run for two weeks.
 - **Docs links**, which checks that links between the Markdown files reach a real file and heading. Run it yourself with `python3 tests/doc-links.py`.
 
+**Ubuntu** is tested only when someone starts it, because Ubuntu does not package Xed. Open the [Ubuntu workflow](https://github.com/p20bolin/xed-sessionsaver-plugin/actions/workflows/ubuntu.yml), choose **Run workflow**, and pick the Ubuntu release and the Xed tag, branch or commit. It builds Xed's packages from source, then runs the same build, tests and packaging with them. Use `master` to try the plugin with changes that no Xed release has yet. Its result does not affect pull requests.
+
 When a GUI suite fails, open the run's **Summary** page and download its `gui-…` artifact. It holds `failure.png`, `events.log` and the whole test folder in `gui.tar.gz`. Tests are never retried automatically, because one that fails now and then can be a real recovery bug. Fix the cause, or raise the specific timeout.
 
 One known failure is not the plugin's. About once in a thousand runs of `close_button` on Mint 22.3, the private X server crashes as the last window closes. The log then shows `(EE) Caught signal 11` from `xvfb.log`, and you can run that job again by hand.
@@ -110,11 +112,9 @@ CI cannot replace these checks, so say in the pull request which of them you did
 - closing, logging out and restarting in a real Cinnamon, MATE or Xfce session
 - real USB drives, encrypted disks and vaults, because CI only simulates mounts
 - real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
-- other releases of Mint and LMDE, and Ubuntu unless you start the run below
+- Ubuntu, unless you start the run above, and other releases of Mint and LMDE
 
-**Ubuntu** is tested only when someone starts it, because Ubuntu does not package Xed. Open the [Ubuntu workflow](https://github.com/p20bolin/xed-sessionsaver-plugin/actions/workflows/ubuntu.yml), choose **Run workflow**, and pick the Ubuntu release and the Xed tag, branch or commit. It builds Xed's packages from source, then runs the same build, tests and packaging with them. Use `master` to try the plugin with changes that no Xed release has yet. Its result does not affect pull requests.
-
-The Mint and LMDE images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
+The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
 
 ### Benchmarks
 
