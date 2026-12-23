@@ -895,20 +895,24 @@ def reattach():
     time.sleep(.8)
     shot('reattach')
     assert len(windows()) == 1 and 'Source returned' in windows()[0], windows()
-    keys('Control_L+s', 'Left','Return')
-    time.sleep(.55)
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Left', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith('*' + path.name) and '[' not in title, 'reattached draft')
     quit_app(app)
     doc = latest()['documents'][0]
     assert not doc.get('detached') and doc['modified']
     assert payload(doc) == 'basez' and path.read_text() == 'base'
     path.unlink()
     app = start()
-    keys('Control_L+s','Home','Left','Left','Return')
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Home', 'Left', 'Left', 'Return')
     time.sleep(.25)
     shot('recreate')
     keys('Left','Return')
-    time.sleep(.7)
-    assert path.read_text().rstrip() == 'basez'
+    wait_for(lambda: path.exists() and path.read_text().rstrip() == 'basez', 'recreated file')
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'saved tab')
     quit_app(app)
     assert not latest()['documents'][0]['modified']
     print('reattach passed', flush=True)
@@ -1449,8 +1453,8 @@ def stopped():
         assert len(windows()) == 1 and not windows()[0].startswith('*')
         assert latest() == saved
         open_first()
-        wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'no offer after native discard')
-        assert not windows()[0].startswith('*')
+        # The title can carry the marker for a moment while the text loads.
+        wait_for(lambda: len(windows()) == 1 and windows()[0].startswith(path.name), 'no offer after native discard')
         quit_app(app)
         assert catalog()['sessions'][saved['session_id']] == saved
     print('stopped passed', flush=True)
