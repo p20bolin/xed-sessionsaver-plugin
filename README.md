@@ -184,3 +184,5 @@ Report problems in [this fork's issues](https://github.com/p20bolin/xed-sessions
 Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This fork combines and extends them. Peter Bolin has modified it since December 2026.
 
 The plugin is licensed under [GPL-3.0-only](LICENSE.md). The bundled Xed bindings keep their own notices. [debian/copyright](debian/copyright) lists the copyright holders.
+
+[Deliberately broken](docs/missing.md)
