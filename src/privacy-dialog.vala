@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
     // Like Save As, keep the calling dialog open while the FIFO does the I/O.

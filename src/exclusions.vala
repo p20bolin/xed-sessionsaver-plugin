@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
     // The UI keeps only the preview. Each scan uses freshly parsed catalogs

@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 [CCode (cheader_filename = "pwd.h")]
 namespace Account {

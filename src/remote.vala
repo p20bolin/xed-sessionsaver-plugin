@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
     // A selection covers a folder tree within one desktop connection.

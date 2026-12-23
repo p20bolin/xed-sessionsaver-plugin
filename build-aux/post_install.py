@@ -5,6 +5,6 @@ import os
 import subprocess
 
 if not os.environ.get('DESTDIR'):
-    schemadir = os.path.join(os.environ['MESON_INSTALL_PREFIX'], 'share/glib-2.0/schemas')
+    schemadir = os.path.join(os.environ['MESON_INSTALL_PREFIX'], 'share', 'glib-2.0', 'schemas')
     print('Compiling the gsettings schemas ...')
     subprocess.check_call(['glib-compile-schemas', schemadir])
