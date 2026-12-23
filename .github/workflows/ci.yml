@@ -45,3 +45,15 @@ jobs:
     with:
       image: ${{ matrix.image }}
       id: ${{ matrix.id }}
+
+  # One name to require on main, whatever the matrix above holds.
+  result:
+    name: All checks
+    if: always()
+    needs: [docs, mint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: test "$RESULTS" = "success success"
