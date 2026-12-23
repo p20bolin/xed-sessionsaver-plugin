@@ -93,6 +93,27 @@ You don't need every suite for every change. [AGENTS.md](AGENTS.md#tests) lists 
 
 [What the tests cover](docs/testing.md) describes individual scenarios and their screenshots in more detail.
 
+### Continuous integration
+
+GitHub Actions runs on every pull request and every push to `main`, in Linux Mint 21.2, Linux Mint 22.3 and LMDE 7 containers. Each part has its own result:
+
+- **Build**, then the **storage tests** and all 15 **GUI suites** from the commands above, each on its own machine because they depend on timing. The benchmarks are not included.
+- **Package**, which runs `create-deb.sh` and installs the result. The `.deb` is kept with the run for two weeks.
+- **Docs links**, which checks that links between the Markdown files reach a real file and heading. Run it yourself with `python3 tests/doc-links.py`.
+
+When a GUI suite fails, open the run's **Summary** page and download its `gui-…` artifact. It holds `failure.png`, `events.log` and the whole test folder in `gui.tar.gz`. Tests are never retried automatically, because one that fails now and then can be a real recovery bug. Fix the cause, or raise the specific timeout.
+
+One known failure is not the plugin's. About once in a thousand runs of `close_button` on Mint 22.3, the private X server crashes as the last window closes. The log then shows `(EE) Caught signal 11` from `xvfb.log`, and you can run that job again by hand.
+
+CI cannot replace these checks, so say in the pull request which of them you did by hand:
+
+- closing, logging out and restarting in a real Cinnamon, MATE or Xfce session
+- real USB drives, encrypted disks and vaults, because CI only simulates mounts
+- real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
+- Ubuntu, and other releases of Mint and LMDE
+
+The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
+
 ### Benchmarks
 
 These are optional and not part of any suite. `benchmark` compares startup with and without the plugin. The other two measure checkpoints and tab switching on two document sizes.
