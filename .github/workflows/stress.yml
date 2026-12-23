@@ -9,17 +9,24 @@ concurrency:
   cancel-in-progress: true
 jobs:
   stress:
-    name: ${{ matrix.system }} ${{ matrix.suite }}
+    name: ${{ matrix.suite }} ${{ matrix.tests }} delay ${{ matrix.delay }} ${{ matrix.copy }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        system: [mint21.2, mint22.3, lmde7]
-        suite: [default, layouts, resume, lifecycle, waiting, manager, revert, privacy,
-                protected, keyring, remote, mounts, vaults, removable, shares]
+        suite: [remote, mounts, vaults, removable, shares]
+        tests: [old, new]
+        delay: [1500000]
+        include:
+          - {suite: remote, tests: new, delay: 0, copy: 1}
+          - {suite: remote, tests: new, delay: 0, copy: 2}
+          - {suite: remote, tests: new, delay: 0, copy: 3}
+          - {suite: remote, tests: new, delay: 0, copy: 4}
+          - {suite: remote, tests: new, delay: 0, copy: 5}
+          - {suite: remote, tests: new, delay: 0, copy: 6}
     container:
-      image: linuxmintd/${{ matrix.system }}-amd64
+      image: linuxmintd/mint22.3-amd64
       options: --init
     defaults:
       run:
@@ -28,7 +35,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: build-aux/ci-container.sh
+          fetch-depth: 0
+      - env:
+          DELAY: ${{ matrix.delay }}
+          TESTS: ${{ matrix.tests }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          if [ "$TESTS" = old ]; then git show deece2a:tests/gui.py > tests/gui.py; fi
+          if [ "$DELAY" != 0 ]; then
+            sed -i '/public Catalog configure_remotes (/a Thread.usleep ('"$DELAY"');' src/storage.vala
+            sed -i '/MountGroup kind = MountGroup.PROTECTED) throws Error {/a Thread.usleep ('"$DELAY"');' src/storage.vala
+          fi
+          git diff | cat
+          build-aux/ci-container.sh
       - run: runuser -l tester -c 'cd plugin && meson setup build --prefix=/usr --buildtype=debugoptimized && meson compile -C build && meson compile -C build mount-lab'
       - name: Say how late a timed out wait was
         run: |
@@ -52,7 +71,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite == 'default' && ' ' || format('--{0}', matrix.suite) }}
         run: |
-          end=$((SECONDS + 480)); n=0; bad=0
+          end=$((SECONDS + ${{ matrix.delay && 60 || 540 }})); n=0; bad=0
           while [ $SECONDS -lt $end ]; do
             n=$((n + 1)); t=$SECONDS
             if runuser -l tester -c "cd plugin && /usr/bin/python3 tests/gui.py $SUITE" > run.log 2>&1; then
