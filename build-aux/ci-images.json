@@ -7,7 +7,7 @@
   {
     "name": "Mint 22.3",
     "id": "mint-22.3",
-    "image": "linuxmintd/mint22.3-amd64@sha256:0000000000001252962c5210467d231a141661490e8962f52fd4df7688370369"
+    "image": "linuxmintd/mint22.3-amd64@sha256:304bbf7ec2a61252962c5210467d231a141661490e8962f52fd4df7688370369"
   },
   {
     "name": "LMDE 7 trial",
