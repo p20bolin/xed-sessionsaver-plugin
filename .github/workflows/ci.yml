@@ -28,6 +28,7 @@ jobs:
       - run: python3 tests/doc-links.py
 
   # Ubuntu does not package Xed, so the plugin is built where it is packaged.
+  # ubuntu.yml tests Ubuntu when someone starts it.
   # The digest is on each image's page under hub.docker.com/u/linuxmintd.
   mint:
     name: ${{ matrix.name }}
@@ -44,7 +45,7 @@ jobs:
           - name: LMDE 7
             id: lmde-7
             image: linuxmintd/lmde7-amd64@sha256:c9a7c5c147487db008a46f3b646e6a01fac64c6596490931496486c0f66f0232
-    uses: ./.github/workflows/mint.yml
+    uses: ./.github/workflows/test-system.yml
     with:
       image: ${{ matrix.image }}
       id: ${{ matrix.id }}

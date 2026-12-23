@@ -110,9 +110,11 @@ CI cannot replace these checks, so say in the pull request which of them you did
 - closing, logging out and restarting in a real Cinnamon, MATE or Xfce session
 - real USB drives, encrypted disks and vaults, because CI only simulates mounts
 - real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
-- Ubuntu, and other releases of Mint and LMDE
+- other releases of Mint and LMDE, and Ubuntu unless you start the run below
 
-The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
+**Ubuntu** is tested only when someone starts it, because Ubuntu does not package Xed. Open the [Ubuntu workflow](https://github.com/p20bolin/xed-sessionsaver-plugin/actions/workflows/ubuntu.yml), choose **Run workflow**, and pick the Ubuntu release and the Xed tag, branch or commit. It builds Xed's packages from source, then runs the same build, tests and packaging with them. Use `master` to try the plugin with changes that no Xed release has yet. Its result does not affect pull requests.
+
+The Mint and LMDE images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
 
 ### Benchmarks
 

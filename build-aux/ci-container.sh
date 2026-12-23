@@ -2,9 +2,13 @@
 # SPDX-FileCopyrightText: 2026 Peter Bolin
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# Prepare a disposable Linux Mint container for CI. Run it as root from the
-# checkout. It installs the packages the README and CONTRIBUTING.md list, then
-# copies the checkout to a normal user's home folder, /home/tester/plugin.
+# Prepare a disposable Linux Mint, LMDE or Ubuntu container for CI. Run it as
+# root from the checkout. It installs the packages the README and
+# CONTRIBUTING.md list, then copies the checkout to a normal user's home
+# folder, /home/tester/plugin.
+#
+# Ubuntu does not package Xed. For it, put packages built from Xed's source in
+# /tmp/xed-packages first.
 #
 # Recovery is disabled for root, so the tests need that user. The copy matters
 # too: CI mounts the checkout from the host, where recovery cannot tell which
@@ -16,17 +20,24 @@ if [ ! -e /.dockerenv ] || [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+if [ -d /tmp/xed-packages ]; then
+    set -- /tmp/xed-packages/*.deb
+else
+    set -- xed xed-dev
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-ci-retries
 apt-get update -q
 apt-get install -q -y --no-install-recommends \
     git build-essential meson ninja-build valac gettext pkg-config \
     libglib2.0-dev libgtk-3-dev libgtksourceview-4-dev libpeas-dev \
-    libgee-0.8-dev libjson-glib-dev libxapp-dev xed-dev \
+    libgee-0.8-dev libjson-glib-dev libxapp-dev \
     libmount-dev libgudev-1.0-dev libsodium-dev libsecret-1-dev \
     debhelper dpkg-dev zstd \
-    xed xvfb xauth x11-xkb-utils metacity dbus gnome-keyring gvfs-backends \
-    python3-xlib python3-pil python3-dbus python3-gi
+    xvfb xauth x11-xkb-utils metacity dbus gnome-keyring gvfs-backends \
+    python3-xlib python3-pil python3-dbus python3-gi \
+    "$@"
 
 useradd --create-home tester
 # A private home folder is what lets the checks accept the folders below it.

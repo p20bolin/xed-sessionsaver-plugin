@@ -1,16 +1,19 @@
-# Build and test the plugin in one Linux Mint image. Called by ci.yml.
-name: Mint
+# Build and test the plugin on one system. Called by ci.yml and ubuntu.yml.
+name: Test a system
 
 on:
   workflow_call:
     inputs:
       image:
-        description: Docker image, pinned by digest
+        description: Docker image
         required: true
         type: string
       id:
         description: Short name for artifacts
         required: true
+        type: string
+      xed-packages:
+        description: Artifact with Xed's packages, where the system has none
         type: string
 
 permissions:
@@ -30,6 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.xed-packages
+        with:
+          name: ${{ inputs.xed-packages }}
+          path: /tmp/xed-packages
       - name: Install packages and create the test user
         run: build-aux/ci-container.sh
       - name: Build the plugin
@@ -59,6 +67,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.xed-packages
+        with:
+          name: ${{ inputs.xed-packages }}
+          path: /tmp/xed-packages
       - name: Install packages and create the test user
         run: build-aux/ci-container.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -88,6 +101,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.xed-packages
+        with:
+          name: ${{ inputs.xed-packages }}
+          path: /tmp/xed-packages
       - name: Install packages and create the test user
         run: build-aux/ci-container.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -126,6 +144,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.xed-packages
+        with:
+          name: ${{ inputs.xed-packages }}
+          path: /tmp/xed-packages
       - name: Install packages and create the test user
         run: build-aux/ci-container.sh
       - name: Build the package
