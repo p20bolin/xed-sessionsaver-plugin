@@ -44,7 +44,7 @@ jobs:
                               raise AssertionError(f'Timed out waiting for {description}, LATE by {time.monotonic() - late:.1f}s')
                           time.sleep(.025)
                       raise AssertionError(f'Timed out waiting for {description}, NEVER within 25s more')
-          """.replace("\n          ", "\n"))
+          """)
           open(p, 'w').write(s)
           PY
           python3 -m py_compile /home/tester/plugin/tests/gui.py
