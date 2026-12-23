@@ -81,7 +81,7 @@ store_tests = executable('store-tests', store_sources,
 test('recovery store and decisions', store_tests, depends: test_schemas,
     env: ['G_DEBUG=fatal-warnings', 'GIO_USE_VFS=local', 'GSETTINGS_SCHEMA_DIR=' + (meson.current_build_dir() / 'data')])
 read_faults = shared_module('read-faults', 'tests/read-faults.c', name_prefix: '')
-test('restore retired encrypted store', find_program('python3'),
+test('restore retired store', find_program('python3'),
     args: [files('tests/restore.py'), store_tests, restore_tool, read_faults],
     env: ['G_DEBUG=fatal-warnings', 'GIO_USE_VFS=local'], timeout: 60)
 

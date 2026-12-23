@@ -224,13 +224,24 @@ int main (string[] args) {
     try {
         if (args.length == 2 && args[1].has_prefix ("--retired-fixture")) {
             string root = DirUtils.make_tmp ("xed-restore-XXXXXX");
-            var source = new Store (root + "/unused", 2).start_encrypted (root + "/old", stdin.read_line ());
+            string password = stdin.read_line ();
+            bool first_encryption = args[1] == "--retired-fixture-pre-encryption";
+            bool plain = first_encryption || args[1] == "--retired-fixture-plain";
+            var source = plain ? new Store (root + "/old", 2) :
+                new Store (root + "/unused", 2).start_encrypted (root + "/old", password);
             source.commit (make_snapshot (uuid (), "", "earlier version"), 0);
             source.commit (make_snapshot (uuid (), "", "later version"), 0);
             if (args[1] == "--retired-fixture-permissions") {
                 // Two commits, so both catalogs hold the permissions.
                 foreach (var grant in new string[] {"earlier-permission", "later-permission"}) {
                     source.change ((c) => {
+                        foreach (var id in c.sessions.get_members ()) {
+                            var d = docs (c.lookup (id)).get_object_element (0);
+                            d.set_string_member ("source_uri", "file:///mnt/example-work/drafts/test");
+                            d.set_string_member ("source_mount", "/mnt/example-work");
+                            d.set_string_member ("source_relative_path", "drafts/test");
+                            d.set_string_member ("protected_id", "network:example");
+                        }
                         foreach (var key in new string[] {"protected_mounts", "share_addresses", "remote_folders"}) {
                             var grants = new Json.Object ();
                             grants.set_string_member ("/mnt/example-work", grant);
@@ -239,7 +250,8 @@ int main (string[] args) {
                     });
                 }
             }
-            source.migrate (root + "/new", new Gee.ArrayList<string> (), new Gee.ArrayList<Lease> ());
+            source.migrate (root + "/new", new Gee.ArrayList<string> (), new Gee.ArrayList<Lease> (),
+                            first_encryption ? password : null);
             stdout.printf ("%s\n", root);
             return 0;
         }
@@ -247,11 +259,26 @@ int main (string[] args) {
             // Read the copy as Xed does. Look for permissions on disk, because
             // Xed hides those in a previous catalog when it falls back.
             string password = stdin.read_line ();
-            var vault = new Vault.unlock (private_bytes (args[2] + "/key.header"), password);
-            foreach (var name in new string[] {"/catalog.json", "/catalog.previous.json"})
-                if (regular (args[2] + name) && vault.read (args[2] + name).contains ("-permission"))
-                    stdout.printf ("permissions in %s\n", name);
-            var copy = new Store (args[2] + "-other", 2).open_encrypted (args[2], password);
+            var copy = new Store (args[2], 2);
+            if (password != "") {
+                var vault = new Vault.unlock (private_bytes (args[2] + "/key.header"), password);
+                foreach (var name in new string[] {"/catalog.json", "/catalog.previous.json"}) {
+                    if (!regular (args[2] + name)) continue;
+                    string text = vault.read (args[2] + name);
+                    if (text.contains ("-permission"))
+                        stdout.printf ("permissions in %s\n", name);
+                    var catalog = Store.decode_catalog (text, 2);
+                    foreach (var id in catalog.sessions.get_members ()) {
+                        var d = docs (catalog.lookup (id)).get_object_element (0);
+                        if (str (d, "source_uri") == "file:///mnt/example-work/drafts/test" &&
+                            str (d, "source_mount") == "/mnt/example-work" &&
+                            str (d, "source_relative_path") == "drafts/test" &&
+                            str (d, "protected_id") == "network:example")
+                            stdout.printf ("source intact\n");
+                    }
+                }
+                copy = new Store (args[2] + "-other", 2).open_encrypted (args[2], password);
+            }
             var sessions = copy.read ().sessions;
             foreach (var id in sessions.get_members ()) {
                 bool damaged;

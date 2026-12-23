@@ -26,7 +26,7 @@ What is recovered depends on where the file is:
 | [SMB and NFS shares mounted as folders](docs/recovery.md#network-shares), [WebDAV, SFTP and SMB folders opened from the file manager](docs/recovery.md#remote-folders) | After you encrypt recovery and select each one |
 | Documents over 10 MiB | No, unless you [raise the limit](docs/recovery.md#document-size) |
 
-See [covered locations](docs/recovery.md#covered-locations-and-exclusions) for the exact rules. Recovery is not a backup, so keep saving your files as usual. If you moved encrypted recovery and lost the new folder, you can [restore a copy of the old one](docs/recovery.md#recover-an-earlier-encrypted-folder).
+See [covered locations](docs/recovery.md#covered-locations-and-exclusions) for the exact rules. Recovery is not a backup, so keep saving your files as usual. If you lost access to a newer folder, you can [restore an earlier snapshot](docs/recovery.md#recover-a-retired-folder), including the plaintext folder left when you first enabled encryption.
 
 ## Supported platforms
 

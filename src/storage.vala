@@ -454,7 +454,7 @@ namespace SessionSaverPlugin {
 
         // The offline restore tool must validate a snapshot without opening
         // a writer or creating any directories in the retired store.
-        internal static Catalog decode_catalog (string text, int version) throws Error {
+        internal static Catalog decode_catalog (string text, int version, bool require_checksum = false) throws Error {
             var node = Json.from_string (text);
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
                 throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
@@ -465,7 +465,8 @@ namespace SessionSaverPlugin {
                 c.root.remove_member ("checksum");
                 if (digest (encode (c.root)) != checksum)
                     throw new IOError.INVALID_DATA ("Recovery catalog checksum mismatch.");
-            }
+            } else if (require_checksum)
+                throw new IOError.INVALID_DATA ("Recovery catalog checksum missing.");
             if (num (c.root, "version") != version)
                 throw new IOError.NOT_SUPPORTED ("Recovery folder uses version %lld. This build requires version %d. Choose a separate empty folder.".printf (
                     num (c.root, "version"), version));

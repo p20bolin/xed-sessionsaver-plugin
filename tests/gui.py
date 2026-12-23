@@ -2545,6 +2545,7 @@ def remote_close():
 
 
 def encryption():
+    global store
     fresh_store('before-encryption')
     install_merge_handler()
     settings(1, 'idle-seconds', SCHEMA)
@@ -2742,6 +2743,25 @@ def encryption():
     wait_for_focused_xed(1, lambda title: title.startswith(explicit.name), 'restart with relocated store')
     quit_app(app)
     assert snapshot(new) == before and not sealed.exists()
+    # Manual rollback from a pinned encrypted folder to a separate copy
+    # of the plaintext store left behind by the first encryption.
+    original = store
+    retired = snapshot(original)
+    encrypted = snapshot(relocated)
+    assert (original / 'moved').read_text() == str(sealed)
+    store = shutil.copytree(original, Path('manual-copy').resolve())
+    (store / 'moved').rename(store / 'moved.retired')
+    assert subprocess.check_output(['gsettings', 'get', SCHEMA, 'pending-encrypted-directory'],
+                                   text=True).strip() == "''"
+    settings('false', 'keyring', SCHEMA)
+    settings(str(store), 'directory', SCHEMA)
+    settings("''", 'encrypted-directory', SCHEMA)
+    app = start()
+    wait_for_focused_xed(1, lambda t: t.startswith('*'), 'pre-encryption draft')
+    keys('Control_L+End', 'z')
+    quit_app(app)
+    assert payload(latest()['documents'][0]) == 'privatez'
+    assert snapshot(original) == retired and snapshot(relocated) == encrypted
     print('encryption passed', flush=True)
 
 

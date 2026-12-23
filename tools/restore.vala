@@ -3,13 +3,14 @@
 using SessionSaverPlugin;
 
 // Verify the original in place, without acquiring or creating any locks there.
-// Keep fingerprints of the verified ciphertext across the confirmation prompt.
+// Keep fingerprints of the verified files across the confirmation prompts.
 private class RestorePlan : Object {
     private string source;
     private string destination;
     private Posix.Stat original;
     private bool exists;
-    private Vault vault;
+    private Vault? vault;
+    public bool encrypted { get; private set; }
     private Gee.Map<string,string> files = new Gee.HashMap<string,string> ();
     private Gee.Map<string,string> objects = new Gee.HashMap<string,string> ();
     public int warnings { get; private set; }
@@ -28,8 +29,19 @@ private class RestorePlan : Object {
         var marker = private_bytes (source + "/moved");
         if (marker.compare (new Bytes ("incomplete".data)) == 0)
             throw new IOError.CLOSED ("This copy is incomplete. Use the original folder.");
-        if (!regular (source + "/key.header"))
-            throw new IOError.NOT_FOUND ("Missing key.header. Only encrypted stores can be restored.");
+        encrypted = regular (source + "/key.header");
+        if (!encrypted) {
+            // A missing header alone is never evidence of plaintext. The old
+            // folder records the absolute destination, even on first encryption.
+            string path;
+            try { path = plaintext (marker); }
+            catch (IOError.INVALID_DATA e) {
+                throw new IOError.INVALID_DATA ("Missing key.header or damaged retirement marker.");
+            }
+            if (!Path.is_absolute (path) || path == "/" || Filename.canonicalize (path) != path)
+                throw new IOError.INVALID_DATA ("Invalid plaintext retirement marker.");
+        }
+        files["moved"] = fingerprint (marker);
         if (!FileUtils.test (Path.get_dirname (destination), FileTest.IS_DIR))
             throw new IOError.NOT_FOUND ("Create the destination's parent folder first.");
         exists = Posix.lstat (destination, out original) == 0;
@@ -60,6 +72,22 @@ private class RestorePlan : Object {
         return Checksum.compute_for_bytes (ChecksumType.SHA256, data);
     }
 
+    private static string plaintext (Bytes data) throws Error {
+        size_t length = data.get_size ();
+        if (length == 0) return "";
+        unowned string text = (string) data.get_data ();
+        // GBytes need not be terminated. Reject embedded NULs as well as
+        // malformed UTF-8 before hashing, parsing or encrypting the text.
+        if (!text.validate ((ssize_t) length))
+            throw new IOError.INVALID_DATA ("Invalid plaintext record.");
+        return text.substring (0, (long) length);
+    }
+
+    private string decode (string name, Bytes data) throws Error {
+        if (!encrypted) return plaintext (data);
+        return vault.open_record (name, data);
+    }
+
     private void warn (string what, string reason) {
         stderr.printf ("Warning: %s: %s\n", what, reason);
         warnings++;
@@ -84,10 +112,10 @@ private class RestorePlan : Object {
         if (data == null) return;
         Catalog c;
         try {
-            c = Store.decode_catalog (vault.open_record (name, data), 2);
+            c = Store.decode_catalog (decode (name, data), 2, !encrypted);
         } catch (IOError.NOT_SUPPORTED e) { throw e; }
         catch (Error e) {
-            warn (name, "authentication or catalog validation failed. Skipping this catalog.");
+            warn (name, "integrity or catalog validation failed. Skipping this catalog.");
             return;
         }
         files[name] = fingerprint (data);
@@ -101,25 +129,30 @@ private class RestorePlan : Object {
         }
     }
 
-    private void check_source () throws Error {
+    private Bytes check_source () throws Error {
         private_dir (source, false);
+        var marker = private_bytes (source + "/moved");
+        if (regular (source + "/key.header") != encrypted || fingerprint (marker) != files["moved"])
+            throw new IOError.BUSY ("The old store changed. Check it and retry.");
         if (FileUtils.test (source + "/objects", FileTest.EXISTS | FileTest.IS_SYMLINK))
             private_dir (source + "/objects", false);
+        return marker;
     }
 
-    public void verify (string password) throws Error {
-        check_source ();
-        var header = private_bytes (source + "/key.header");
-        vault = new Vault.unlock (header, password);
-        var marker = private_bytes (source + "/moved");
-        try {
-            if (!Path.is_absolute (vault.open_record ("moved", marker)))
-                throw new IOError.INVALID_DATA ("Invalid destination.");
-        } catch (IOError.INVALID_DATA e) {
-            throw new IOError.INVALID_DATA ("Retirement marker authentication failed. Use a verified backup.");
+    public void verify (string? password) throws Error {
+        var marker = check_source ();
+        if (encrypted) {
+            if (password == null) throw new IOError.PERMISSION_DENIED ("Enter the original password.");
+            var header = private_bytes (source + "/key.header");
+            vault = new Vault.unlock (header, password);
+            try {
+                if (!Path.is_absolute (vault.open_record ("moved", marker)))
+                    throw new IOError.INVALID_DATA ("Invalid destination.");
+            } catch (IOError.INVALID_DATA e) {
+                throw new IOError.INVALID_DATA ("Retirement marker authentication failed. Use a verified backup.");
+            }
+            files["key.header"] = fingerprint (header);
         }
-        files["moved"] = fingerprint (marker);
-        files["key.header"] = fingerprint (header);
         catalog ("catalog.json");
         catalog ("catalog.previous.json");
         if (!files.has_key ("catalog.json") && !files.has_key ("catalog.previous.json"))
@@ -129,12 +162,12 @@ private class RestorePlan : Object {
             var data = read (name, "missing");
             if (data == null) continue;
             try {
-                if (digest (vault.open_record (name, data)) != objects[id]) {
+                if (digest (decode (name, data)) != objects[id]) {
                     warn (name, "checksum mismatch");
                     continue;
                 }
             } catch (IOError.INVALID_DATA e) {
-                warn (name, "authentication failed");
+                warn (name, encrypted ? "authentication failed" : "invalid plaintext");
                 continue;
             }
             files[name] = fingerprint (data);
@@ -142,30 +175,37 @@ private class RestorePlan : Object {
     }
 
     // Permissions withdrawn after the move must not return with the snapshot.
-    // Any other catalog is copied unchanged, like every other record.
-    private void copy (string name, Bytes data) throws Error {
+    // When enabling encryption, seal each record before its first disk write.
+    private void copy (string name, Bytes data, Vault? output) throws Error {
         string file = destination + "/" + name;
+        string? replacement = null;
         if (name.has_prefix ("catalog.")) {
-            var c = Store.decode_catalog (vault.open_record (name, data), 2);
+            var c = Store.decode_catalog (decode (name, data), 2, !encrypted);
             if (Store.drop_permissions (c)) {
-                string text = Store.serialize (c);
-                vault.write (file, text);
-                if (vault.read (file) != text)
-                    throw new IOError.FAILED ("Could not verify the restored copy.");
+                replacement = Store.serialize (c);
                 permissions_dropped = true;
-                return;
             }
         }
-        durable_bytes (file, data);
-        if (private_bytes (file).compare (data) != 0)
+        if (output != null && (!encrypted || replacement != null)) {
+            string text = replacement ?? plaintext (data);
+            output.write (file, text);
+            if (output.read (file) != text)
+                throw new IOError.FAILED ("Could not verify the encrypted copy.");
+            return;
+        }
+        var payload = replacement != null ? new Bytes (replacement.data) : data;
+        durable_bytes (file, payload);
+        if (private_bytes (file).compare (payload) != 0)
             throw new IOError.FAILED ("Could not verify the restored copy.");
     }
 
     // Copy in place, as Xed does when it moves a store. Xed refuses the folder
     // while its marker says "incomplete", even after a crash or power loss.
-    public void publish (string password) throws Error {
+    public void publish (string? password) throws Error {
         check_destination ();
         check_source ();
+        Vault? output = vault;
+        if (!encrypted && password != null) output = new Vault.create (password);
         if (!exists) {
             // An explicit mode also clears a setgid bit inherited from the parent.
             if (Posix.mkdir (destination, 0700) != 0 || Posix.chmod (destination, 0700) != 0 ||
@@ -176,21 +216,33 @@ private class RestorePlan : Object {
             private_dir (destination, false);
             durable (destination + "/moved", "incomplete");
             private_dir (destination + "/objects");
+            if (!encrypted && output != null) {
+                durable_bytes (destination + "/key.header", output.header);
+                if (output.header.compare (private_bytes (destination + "/key.header")) != 0)
+                    throw new IOError.FAILED ("Could not verify the new encryption key.");
+            }
             foreach (var name in files.keys) {
                 check_interrupted ();
+                if (name == "moved") continue;
                 var data = private_bytes (source + "/" + name);
                 if (fingerprint (data) != files[name])
                     throw new IOError.BUSY ("The old store changed. Check it and retry.");
-                if (name != "moved") copy (name, data);
+                copy (name, data, output);
             }
             check_copy ();
+            check_source ();
+            if (!regular (destination + "/catalog.json") && !regular (destination + "/catalog.previous.json"))
+                throw new IOError.INVALID_DATA ("The restored catalogs are missing.");
             if (Posix.unlink (destination + "/moved") != 0)
                 throw new IOError.FAILED ("Cannot finish the copy.");
             // Use Xed's exact open path, including fallback to the previous catalog.
-            new Store (source, 2).open_encrypted (destination, password);
+            if (output != null)
+                new Store (source, 2).open_encrypted (destination, password);
+            else
+                new Store (destination, 2).read ();
             check_interrupted ();
         } catch (Error e) {
-            if (!discard ()) stderr.printf ("Check for leftover encrypted files in %s\n", destination);
+            if (!discard (output != null)) stderr.printf ("Check for leftover recovery files in %s\n", destination);
             throw e;
         }
         // A new folder's own entry is stored in its parent.
@@ -216,20 +268,23 @@ private class RestorePlan : Object {
         }
     }
 
-    // The destination was empty, so remove only the names written above. Xed
-    // cannot open a store without its header. Remove that first and the marker last.
-    private bool discard () {
+    // Keep an incomplete marker until all recovery data is gone.
+    private bool discard (bool has_header) {
         try { check_copy (); }
         catch (Error e) { return false; }
-        Posix.unlink (destination + "/key.header");
+        if (has_header && !remove_if_present ("key.header")) return false;
         foreach (var name in files.keys)
-            if (name != "moved") Posix.unlink (destination + "/" + name);
+            if (name != "moved" && name != "key.header" && !remove_if_present (name)) return false;
         Posix.unlink (destination + "/locks/writer");
         foreach (var name in new string[] {"objects", "locks", "staging"}) Posix.rmdir (destination + "/" + name);
         Posix.unlink (destination + "/moved");
         if (!exists) return Posix.rmdir (destination) == 0;
         try { return Dir.open (destination).read_name () == null; }
         catch (Error e) { return false; }
+    }
+
+    private bool remove_if_present (string name) {
+        return Posix.unlink (destination + "/" + name) == 0 || Posix.errno == Posix.ENOENT;
     }
 }
 
@@ -253,7 +308,7 @@ private void interrupted (int signo) {
     Posix._exit (128 + signo);
 }
 
-private string prompt_password () throws Error {
+private string prompt_password (string prompt) throws Error {
     if (Posix.tcgetattr (0, out saved) != 0)
         throw new IOError.FAILED ("Run this command in an interactive terminal.");
     var hidden = saved;
@@ -264,7 +319,7 @@ private string prompt_password () throws Error {
         throw new IOError.FAILED ("Cannot hide the password.");
     string? password;
     try {
-        stderr.printf ("Password at the time of the move: ");
+        stderr.printf ("%s", prompt);
         password = stdin.read_line ();
     } finally {
         Posix.tcsetattr (0, Posix.TCSAFLUSH, saved);
@@ -275,16 +330,42 @@ private string prompt_password () throws Error {
     return (owned) password;
 }
 
+private string? choose_output () throws Error {
+    stderr.printf ("This snapshot is plaintext. Checksums detect damage but cannot prove its origin.\n" +
+        "Type ENCRYPT to protect the copy with a new password, or PLAINTEXT to leave drafts and paths readable.\n" +
+        "Output format (Enter cancels): ");
+    string? choice = stdin.read_line ();
+    if (choice == "PLAINTEXT") return null;
+    if (choice != "ENCRYPT") throw new IOError.CANCELLED ("Cancelled.");
+    string password = prompt_password ("New password: ");
+    try {
+        string repeat = prompt_password ("Repeat new password: ");
+        bool match = password == repeat;
+        wipe_password (repeat);
+        if (!match) throw new IOError.INVALID_ARGUMENT ("Passwords did not match.");
+        if (password.char_count () < 15) {
+            stderr.printf ("This password is short. Type USE to keep it, or press Enter to cancel: ");
+            if (stdin.read_line () != "USE") throw new IOError.CANCELLED ("Cancelled.");
+        }
+    } catch (Error e) {
+        wipe_password (password);
+        throw e;
+    }
+    return (owned) password;
+}
+
 int main (string[] args) {
     if (args.length != 3 || args[1] == "--help") {
         stdout.printf ("Usage: xed-recovery-restore OLD_FOLDER NEW_FOLDER\n" +
-            "Restore a retired encrypted store into a new or empty private folder. Quit Xed first.\n");
+            "Restore a retired store into a new or empty private folder. Quit Xed first.\n" +
+            "Plaintext snapshots can stay plaintext or be encrypted. Encrypted snapshots stay encrypted.\n");
         return args.length == 2 && args[1] == "--help" ? 0 : 2;
     }
     try {
         var plan = new RestorePlan (Filename.canonicalize (args[1]), Filename.canonicalize (args[2]));
         stderr.printf ("Quit all Xed processes first. This snapshot dates from the move. Later work is missing.\n");
-        string password = prompt_password ();
+        if (!Posix.isatty (0)) throw new IOError.FAILED ("Run this command in an interactive terminal.");
+        string? password = plan.encrypted ? prompt_password ("Password at the time of the move: ") : null;
         try {
             plan.verify (password);
             if (plan.warnings > 0) {
@@ -292,16 +373,22 @@ int main (string[] args) {
                     "Type RESTORE to make a partial copy, or press Enter to cancel: ");
                 if (stdin.read_line () != "RESTORE") throw new IOError.CANCELLED ("Cancelled.");
             }
+            if (!plan.encrypted) password = choose_output ();
             foreach (int signo in new int[] {Posix.Signal.INT, Posix.Signal.QUIT, Posix.Signal.TERM, Posix.Signal.HUP})
                 Posix.signal (signo, stop_copy);
             plan.publish (password);
-        } finally { wipe_password (password); }
-        stdout.printf ("%s The original and your settings are unchanged.\n" +
-            "In Xed, choose Unlock Recovery → Open Existing Encrypted Folder… and select the copy.\n",
+        } finally { if (password != null) wipe_password (password); }
+        stdout.printf ("%s The original and your settings are unchanged.\n",
             plan.warnings > 0 ? "Partial copy restored." : "Verified copy restored.");
+        if (password != null)
+            stdout.printf ("In Unlock Recovery, choose Open Existing Encrypted Folder… and select the copy.\n" +
+                "If Xed currently uses plaintext recovery, see Open the restored copy in the recovery guide.\n");
+        else
+            stdout.printf ("This copy is unencrypted. Follow Open the restored copy in the recovery guide before starting Xed.\n");
         if (plan.permissions_dropped)
             stdout.printf ("Permissions for drives, network shares and remote folders were not restored.\n" +
-                "Approve the ones you still want in Recovery Preferences. Older drafts from them may need Save As.\n");
+                "Use Manage Sessions → Copy Path to find a draft’s saved location before using Save As.\n" +
+                "Verify the drive or share independently before comparing files.\n");
         return 0;
     } catch (Error e) {
         stderr.printf ("Restore stopped: %s\n", e.message);
