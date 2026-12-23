@@ -13,6 +13,8 @@ import tempfile
 import termios
 
 fixture, restore, faults = sys.argv[1:]
+# LD_PRELOAD searches the library path for a bare name, which Meson can pass.
+faults = str(Path(faults).resolve())
 password = secrets.token_hex(20).encode()
 
 
