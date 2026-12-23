@@ -34,9 +34,9 @@ The plugin aims to work wherever Xed does, on the desktops that XApp supports. N
 
 | System | Status |
 |---|---|
-| Linux Mint, Cinnamon | **Tested** on Mint 21.2 with Xed 3.4.3, including real logouts and reboots |
+| Linux Mint, Cinnamon | **Tested** on Mint 21.2 with Xed 3.4.3, including real logouts and reboots. On Mint 22.3 with Xed 3.8.9, the automated tests pass, but a real session has not been tried. |
 | Linux Mint, MATE or Xfce | Supported, but not yet tried in a real session. Logout uses the same interface on MATE as on Cinnamon. Xfce support has been tested against a simulated session manager. |
-| LMDE | Not tried |
+| LMDE | On LMDE 7 with Xed 3.8.9, the plugin builds and passes its automated tests. A real session has not been tried. |
 | Ubuntu and its variants | Experimental. Ubuntu does not package Xed, so you have to build Xed too. On Ubuntu 26.04 with Xed 3.9.5, the plugin builds and passes its automated tests. Other releases and real desktop sessions have not been tried. |
 
 Logging out behaves differently on each desktop. See [what to expect](docs/recovery.md#desktop-shutdown). If you try one of the untested systems, please [tell us how it went](https://github.com/p20bolin/xed-sessionsaver-plugin/issues).
@@ -181,4 +181,6 @@ Report problems in [this fork's issues](https://github.com/p20bolin/xed-sessions
 
 ## Credits
 
-Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This fork combines their functionality under GPL-3.0-only.
+Nicola Tudino's [SessionSaver](https://github.com/tudo75/xed-sessionsaver-plugin) (2021) and [Restore Tabs](https://github.com/tudo75/xed-restore-tabs-plugin) (2022) supplied the original Xed integration and legacy formats. SessionSaver derives from [Gedit Session Saver](https://gitlab.gnome.org/GNOME/gedit-plugins/-/tree/master/plugins/sessionsaver). This fork combines and extends them. Peter Bolin has modified it since December 2026.
+
+The plugin is licensed under [GPL-3.0-only](LICENSE.md). The bundled Xed bindings keep their own notices. [debian/copyright](debian/copyright) lists the copyright holders.

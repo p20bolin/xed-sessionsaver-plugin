@@ -1,4 +1,9 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
+# Based on SessionSaver. Modified since 2026 in this fork.
+
 # Build as the current user, then install for all users.
 # Only the last step uses sudo: a build run as root leaves files in build/
 # that stop later builds.

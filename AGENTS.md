@@ -103,6 +103,14 @@ listed in both `README.md` and `debian/control`.
   version is refused, never converted silently. Update plan §7.2.
 - **a preference**: add the key to `data/*.gschema.xml` and describe it in
   `docs/recovery.md`.
+- **a file's copyright notice**: a new file starts with
+  `SPDX-FileCopyrightText: <year> <author>` and
+  `SPDX-License-Identifier: GPL-3.0-only`, after any `#!` line. Never remove an
+  existing holder, and copy the original author's line into any file that takes
+  code from an original one. The project cannot become `-or-later`. Leave the
+  notice out of generated files, build and configuration files (Meson, XML,
+  desktop entries), and very short scripts that only do something standard:
+  `debian/copyright` covers those. Leave Xed's files alone too.
 - **the version**: `meson.build` and `data/sessionsaver-plugin.desktop.in` both
   carry it.
 - **a call into Xed's private API**: check the C signature in
@@ -110,7 +118,7 @@ listed in both `README.md` and `debian/control`.
   (`document.vala` declares its own `finish_save`).
 
 Match the surrounding Vala: four-space indents, a space before `(`, `internal`
-by default, an SPDX line first, and comments that say why.
+by default, the copyright and licence lines first, and comments that say why.
 
 ## Tests
 
@@ -151,6 +159,9 @@ meson compile -C build mount-lab            # before the four mount suites
   and is called from `main` in `tests/store.vala`.
 - Mount tests use fixture tables (`tests/test-mounts.vala`). Never mount,
   unmount or unlock a real volume for a test.
+- CI (`.github/workflows/`) runs the build, storage tests and every GUI suite on
+  each pull request. A new suite also goes in the matrix in `mint.yml`, and a new
+  build or test package in `build-aux/ci-container.sh`. Never add retries.
 - Report what ran and what did not. Simulated mounts are not evidence about real
   hardware or servers, so say which one was used.
 

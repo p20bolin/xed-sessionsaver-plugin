@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Peter Bolin
+# SPDX-License-Identifier: GPL-3.0-only
 """Run the installed Xed with isolated data, settings, D-Bus and X server."""
 from collections import Counter
 import fcntl
@@ -52,7 +54,8 @@ def launch():
         shutil.copyfile(module, folder / 'DATA_HOME/xed/plugins/libsessionsaver.so')
     if sys.argv[1:2] == ['--remote']:
         env.update(GIO_USE_VFS='gvfs', GVFS_DISABLE_FUSE='1', no_proxy='127.0.0.1', NO_PROXY='127.0.0.1')
-    command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
+    # The log says why if the display itself crashes.
+    command = ['xvfb-run', '-a', '-e', 'xvfb.log', '-s', '-screen 0 1100x800x24 -nolisten tcp',
                'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                'inside', *sys.argv[1:]]
     with (folder / 'bus.log').open('w') as err:
@@ -146,12 +149,43 @@ def wait_for_xed(previous):
     window_counts[last[1]] += 1
 
 
+def resumable():
+    # Whether a blank launch has something to resume, as in routing.vala.
+    if any(subprocess.check_output(['gsettings', 'get', SCHEMA, key], text=True).strip() != 'true'
+           for key in ('automatic', 'resume')):
+        return False
+    try:
+        sessions = catalog()['sessions'].values()
+    except (FileNotFoundError, ValueError):
+        return False  # No store yet, or one this test cannot read.
+    return any(s['type'] == 'automatic' and s['documents'] and not s.get('set_aside') and
+               not s.get('tracking_stopped') for s in sessions)
+
+
+def wait_for_resume():
+    # A launch shows an empty window until its tabs are ready. Keys sent
+    # before then belong to that window and correctly call off the resume.
+    # If nothing appears, let the scenario's own checks report it.
+    last = since = None
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        current = windows()
+        if current != last:
+            last, since = current, time.monotonic()
+        if current != ['Unsaved Document 1'] and time.monotonic() - since >= .3:
+            return
+        time.sleep(.025)
+
+
 def start(*files, output=None):
     previous = existing_xed()
+    resuming = not files and not previous and resumable()
     stream = log if output is None else output
     proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
     running.append(proc)
     wait_for_xed(previous)
+    if resuming:
+        wait_for_resume()
     return proc
 
 
@@ -179,6 +213,17 @@ def wait_for(predicate, description, timeout=5):
         time.sleep(.025)
 
 
+def holds_open(app, path):
+    path = str(path.resolve())
+    for fd in Path(f'/proc/{app.pid}/fd').iterdir():
+        try:
+            if os.readlink(fd) == path:
+                return True
+        except FileNotFoundError:
+            pass  # Closed since the folder was listed.
+    return False
+
+
 def wait_for_focused_xed(count, title_matches, description):
     # A window can appear in _NET_CLIENT_LIST before it has focus.
     last = since = None
@@ -202,6 +247,16 @@ def wait_for_focused_xed(count, title_matches, description):
 
 def wait_for_dialog(title, count):
     wait_for_focused_xed(count, lambda name: name == title, f'focus on {title or "message dialog"}')
+
+
+def save_layout(name, count=1):
+    # Saving first reviews the tabs on the disk worker. Letters typed before
+    # the dialog opens belong to the document and correctly call for a new
+    # review.
+    keys('Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', count + 1)
+    keys(*name, 'Return')
+    wait_for(lambda: any(s['name'] == name for s in catalog()['sessions'].values()), f'saved layout {name}')
 
 
 def quit_app(app, command='Control_L+q'):
@@ -412,12 +467,11 @@ def recovery():
 
 def named():
     app = start('--new-document')
-    keys('a','Control_L+Alt_L+s','o','n','e','Return')
-    time.sleep(.25)
+    keys('a')
+    save_layout('one')
     shot('named')
-    assert len(catalog()['named_save_history']) >= 1
-    keys('b','Control_L+Alt_L+s','t','w','o','Return')
-    time.sleep(.25)
+    keys('b')
+    save_layout('two')
     keys('Control_L+Alt_L+m')
     time.sleep(.5)
     shot('manager')
@@ -559,7 +613,7 @@ def layout_empty_checkpoint():
         # is unchanged. Observe that checkpoint even though it writes nothing.
         writer = (store / 'locks/writer').resolve()
         def checking():
-            return any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir())
+            return holds_open(app, writer)
         with writer.open('r') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             keys('End', 'x')
@@ -597,8 +651,7 @@ def layout_timers():
             fcntl.flock(handle, fcntl.LOCK_EX)
             keys(name, 'Return')
             wait_for(lambda: 'Save Session As' not in windows(), 'confirmed layout')
-            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                     'named save at writer lock')
+            wait_for(lambda: holds_open(app, writer), 'named save at writer lock')
             if name == 'i':
                 keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
             time.sleep(1.2)
@@ -758,8 +811,7 @@ def explicit():
     keys('Control_L+w')
     shot('discard')
     keys('Alt_L+w')
-    time.sleep(.35)
-    assert len(latest()['documents']) == 1
+    wait_for(lambda: len(latest()['documents']) == 1, 'discarded tab left out of recovery')
     keys('Control_L+End', 'f')
     quit_app(app)
     doc = latest()['documents'][0]
@@ -787,8 +839,7 @@ def named_busy():
         keys('x', 'Control_L+Alt_L+s')
         wait_for_dialog('Save Session As', 2)
         keys('r', 'a', 'c', 'e')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'checkpoint to reach the writer lock')
+        wait_for(lambda: holds_open(app, writer), 'checkpoint to reach the writer lock')
         assert 'Save Session As' in windows()
         keys('Return')
         wait_for_focused_xed(1, lambda t: t.startswith('*'), 'name dialog closed')
@@ -811,11 +862,11 @@ def named_busy():
 def multi():
     settings(5, 'idle-seconds', SCHEMA)
     app = start('--new-document')
-    keys('x','Control_L+Alt_L+s','f','i','r','s','t','Return')
-    time.sleep(.35)
+    keys('x')
+    save_layout('first')
     new = start('--new-window')
-    keys('y','Control_L+Alt_L+s','l','a','s','t','Return')
-    wait_for(lambda: any(s['name'] == 'last' for s in catalog()['sessions'].values()), 'second named save')
+    keys('y')
+    save_layout('last', 2)
     assert len(windows()) == 2
     keys('Control_L+q')
     wait_for(lambda: len(windows()) == 1, 'second window to close')
@@ -836,26 +887,32 @@ def reattach():
     quit_app(app)
     path.rename('hidden')
     app = start()
-    keys('Control_L+s','Escape')
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Escape')
     assert not path.exists()
     Path('hidden').rename(path)
     time.sleep(.8)
     shot('reattach')
     assert len(windows()) == 1 and 'Source returned' in windows()[0], windows()
-    keys('Control_L+s', 'Left','Return')
-    time.sleep(.55)
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Left', 'Return')
+    wait_for_focused_xed(1, lambda title: title.startswith('*' + path.name) and '[' not in title, 'reattached draft')
     quit_app(app)
     doc = latest()['documents'][0]
     assert not doc.get('detached') and doc['modified']
     assert payload(doc) == 'basez' and path.read_text() == 'base'
     path.unlink()
     app = start()
-    keys('Control_L+s','Home','Left','Left','Return')
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Home', 'Left', 'Left', 'Return')
     time.sleep(.25)
     shot('recreate')
     keys('Left','Return')
-    time.sleep(.7)
-    assert path.read_text().rstrip() == 'basez'
+    wait_for(lambda: path.exists() and path.read_text().rstrip() == 'basez', 'recreated file')
+    wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'saved tab')
     quit_app(app)
     assert not latest()['documents'][0]['modified']
     print('reattach passed', flush=True)
@@ -929,10 +986,14 @@ def mount_loss():
     keys('Escape', 'Control_L+Shift_L+s')
     time.sleep(.65)
     keys('Control_L+a', 'g', 'h', 'o', 's', 't', 'Return')
-    time.sleep(.6)
+    # The location check runs on the worker. Keys sent before its notice
+    # appears are lost and would leave Save As open.
+    wait_for_dialog('', 3)
     shot('unavailable-save-as')
     assert not path.exists()
-    keys('Return', 'Escape')
+    keys('Return')
+    wait_for_dialog('', 2)
+    keys('Escape')
     quit_app(app)
     doc = latest()['documents'][0]
     assert doc['source_status'] == 'unavailable' and doc['detached']
@@ -1038,6 +1099,9 @@ def manager():
     wait_for(lambda: 'Unsaved Work' in windows(), 'repeat after cancel')
     keys('Alt_L+r')
     wait_for(lambda: latest()['closed_at'] is None, 'committed resume')
+    # The commit precedes the tabs. Typing in between would correctly keep
+    # this window and open the draft in another one.
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'resumed draft in this window')
     assert latest()['saved_at'] == stored['sessions'][first['session_id']]['saved_at']
     keys('End', 'z')
     quit_app(app)
@@ -1153,8 +1217,8 @@ def restore_timers():
         fresh_store('resume-' + timer)
         settings(300, 'max-seconds', SCHEMA)
         app = start('--new-document')
-        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-        wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+        keys('a')
+        save_layout('p')
         keys('b')
         quit_app(app)
         pending = latest()
@@ -1389,8 +1453,8 @@ def stopped():
         assert len(windows()) == 1 and not windows()[0].startswith('*')
         assert latest() == saved
         open_first()
-        wait_for(lambda: len(windows()) == 1 and path.name in windows()[0], 'no offer after native discard')
-        assert not windows()[0].startswith('*')
+        # The title can carry the marker for a moment while the text loads.
+        wait_for(lambda: len(windows()) == 1 and windows()[0].startswith(path.name), 'no offer after native discard')
         quit_app(app)
         assert catalog()['sessions'][saved['session_id']] == saved
     print('stopped passed', flush=True)
@@ -1551,8 +1615,8 @@ def close_button():
 def close_all():
     fresh_store('close-all-store')
     app = start('--new-document')
-    keys('x', 'Control_L+n', 'y', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'named copy before discard')
+    keys('x', 'Control_L+n', 'y')
+    save_layout('p')
     working = latest()
     layout = catalog()['sessions'][working['current_session_id']]
     keys('Control_L+Shift_L+w')
@@ -1670,8 +1734,8 @@ def scratchpad():
     fresh_store('scratchpad-store')
     settings(2, 'retain', SCHEMA)
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'scratchpad layout saved')
+    keys('a')
+    save_layout('p')
     quit_app(app)
     for _ in range(3):
         app = start('--new-document')
@@ -1819,6 +1883,15 @@ def check_protection_dialog(title):
     assert 0 <= origin.y - top and origin.y + geometry.height + bottom <= screen.screen().height_in_pixels
     print(title, geometry.width + left + right, geometry.height + top + bottom, flush=True)
     shot(title.lower().replace(' ', '-'))
+
+
+def change_coverage(*specs):
+    # The dialog closes before the worker publishes the new selection.
+    # Quitting in between correctly leaves the tab outside recovery.
+    current = Path(str(store) + '-encrypted', 'catalog.json')
+    before = current.read_bytes()
+    keys(*specs)
+    wait_for(lambda: current.read_bytes() != before, 'published selection')
 
 
 def protected_disk():
@@ -2009,8 +2082,10 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
     recovery_preferences()
     keys(shortcut)
     check_protection_dialog(title)
-    keys('space', 'Alt_L+a')
-    if vault:
+    if not vault:
+        change_coverage('space', 'Alt_L+a')
+    else:
+        keys('space', 'Alt_L+a')
         wait_for_dialog('', 2)
         keys('Return')  # Cancel is the default. Do not touch the vault.
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'vault enrollment canceled')
@@ -2020,7 +2095,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         wait_for_dialog('Protected Mounts', 2)
         keys('space', 'Alt_L+a')
         wait_for_dialog('', 2)
-        keys('Left', 'Return')
+        change_coverage('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
     if removable or network:
         # Save As must not create a file underneath an absent nested mount.
@@ -2220,7 +2295,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         recovery_preferences()
         keys(shortcut)
         check_protection_dialog(title)
-        keys('space', 'Alt_L+a')
+        change_coverage('space', 'Alt_L+a')
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'drive unselected')
         keys('End', 'v', 'Control_L+s')
         wait_for_dialog('', 2)
@@ -2267,7 +2342,7 @@ def enroll_remote(dav, password, parent=False):
     check_protection_dialog('Remote Folders')
     if parent:
         keys('Tab')  # Select the tree one level above the open file's folder.
-    keys('space', 'Alt_L+a')
+    change_coverage('space', 'Alt_L+a')
     wait_for_focused_xed(1, remote_clean, 'remote folder selected')
     return app
 
@@ -2519,7 +2594,7 @@ def remote_close():
         recovery_preferences()
         keys('Alt_L+f')
         check_protection_dialog('Remote Folders')
-        keys('space', 'Alt_L+a')
+        change_coverage('space', 'Alt_L+a')
         wait_for_focused_xed(1, remote_clean, 'remote folder cleared')
         keys('End', 'q', 'Control_L+s')
         wait_for_dialog('', 2)
@@ -2960,8 +3035,7 @@ def privacy_opt_out():
     with writer.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         keys('b')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'automatic capture waiting at writer lock')
+        wait_for(lambda: holds_open(app, writer), 'automatic capture waiting at writer lock')
         keys('Alt_L+t', 'End', 'Return')
     previous = store / 'catalog.previous.json'
     wait_for(lambda: not catalog()['sessions'][sid]['documents'] and
@@ -3404,8 +3478,7 @@ def revert_repeat():
         fcntl.flock(lock, fcntl.LOCK_EX)
         keys('Alt_L+r')
         wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'reloaded file')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'post-revert checkpoint at writer lock')
+        wait_for(lambda: holds_open(app, writer), 'post-revert checkpoint at writer lock')
         keys('Control_L+Alt_L+r', 'Control_L+Alt_L+r', 'End', 'y')
         wait_for_focused_xed(1, lambda t: t.startswith('*'), 'edit after repeat requests')
     wait_for_dialog('Revert Unsaved Files', 2)
@@ -3485,8 +3558,7 @@ def scratchpad_term():
         app = start()
         keys('a')
         if named:
-            keys('Control_L+Alt_L+s', 'p', 'Return')
-            wait_for(lambda: catalog()['named_save_history'], 'saved scratchpad layout')
+            save_layout('p')
         wait_for(lambda: catalog()['sessions'] and payload(latest()['documents'][0]) == 'a',
                  'first scratchpad checkpoint')
         first = latest()
@@ -3545,7 +3617,12 @@ def manager_self():
     # for an explicit append even if its text matches an open draft.
     app = start()
     wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*'), 'resumed scratchpad')
+    resumed = windows()[0]
     manager_append(1, 0)
+    # The manager closes before the worker has read the copy. Quitting in
+    # between correctly leaves it in the layout alone.
+    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*') and windows()[0] != resumed,
+             'appended scratchpad')
     quit_app(app)
     file, first, second = latest()['documents']
     assert payload(file) == 'basea' and payload(first) == payload(second) == 'b'
@@ -3747,8 +3824,7 @@ def manager_busy():
         with writer.open('r') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             keys('x')
-            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                     'invoking window writing')
+            wait_for(lambda: holds_open(app, writer), 'invoking window writing')
             if append:
                 manager_append(1, 0)
             else:
@@ -3819,8 +3895,8 @@ def readme_screenshot():
 def manager_pair():
     fresh_store('pair-store')
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+    keys('a')
+    save_layout('p')
     keys('b')
     quit_app(app)
     prior = latest()
@@ -3986,8 +4062,7 @@ def manager_refresh():
         start('--new-window')
         select_first(2)
         keys('Right')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'checkpoint in the other window')
+        wait_for(lambda: holds_open(app, writer), 'checkpoint in the other window')
     wait_for(lambda: latest()['session_id'] != original, 'checkpoint inserted ahead of selection')
     keys('Down', 'Return')
     assert 'Manage Sessions' in windows(), 'expanded file retained on checkpoint'
@@ -4396,8 +4471,8 @@ def shared():
 def live_owner():
     fresh_store('owner-store')
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'owner layout')
+    keys('a')
+    save_layout('p')
     original = latest()
     first = existing_xed()
     start('--new-window')

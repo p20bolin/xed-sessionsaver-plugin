@@ -1,5 +1,7 @@
+// SPDX-FileCopyrightText: 2021-2022 Nicola Tudino
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
-// Based on SessionSaver and Restore Tabs, copyright 2021 Nicola Tudino.
+// Based on SessionSaver and Restore Tabs. Modified since 2026 in this fork.
 
 namespace SessionSaverPlugin {
 
@@ -239,7 +241,10 @@ namespace SessionSaverPlugin {
                 finalizing?.cancel ();
             }
             core.store.retention = prefs.get_int ("retain");
-            if (key == "exclude" || key == "directory" || key == "document-mib") {
+            // Opening another encrypted folder at startup also changes the
+            // directory. A finished probe counts as a change, so probing the
+            // blank tab could cancel the resume decision that follows.
+            if ((key == "exclude" || key == "directory" || key == "document-mib") && !(startup && untouched ())) {
                 foreach (var d in window.get_documents ()) tracked (d).probe.begin ();
             }
             if (key == "automatic") {
