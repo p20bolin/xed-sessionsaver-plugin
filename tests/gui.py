@@ -1839,6 +1839,15 @@ def check_protection_dialog(title):
     shot(title.lower().replace(' ', '-'))
 
 
+def change_coverage(*specs):
+    # The dialog closes before the worker publishes the new selection.
+    # Quitting in between correctly leaves the tab outside recovery.
+    current = Path(str(store) + '-encrypted', 'catalog.json')
+    before = current.read_bytes()
+    keys(*specs)
+    wait_for(lambda: current.read_bytes() != before, 'published selection')
+
+
 def protected_disk():
     # This separate test module reads only the mount tables below. Xed,
     # password setup, storage, user actions and text files are real.
@@ -2027,8 +2036,10 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
     recovery_preferences()
     keys(shortcut)
     check_protection_dialog(title)
-    keys('space', 'Alt_L+a')
-    if vault:
+    if not vault:
+        change_coverage('space', 'Alt_L+a')
+    else:
+        keys('space', 'Alt_L+a')
         wait_for_dialog('', 2)
         keys('Return')  # Cancel is the default. Do not touch the vault.
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'vault enrollment canceled')
@@ -2038,7 +2049,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         wait_for_dialog('Protected Mounts', 2)
         keys('space', 'Alt_L+a')
         wait_for_dialog('', 2)
-        keys('Left', 'Return')
+        change_coverage('Left', 'Return')
     wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'mount opted in')
     if removable or network:
         # Save As must not create a file underneath an absent nested mount.
@@ -2238,7 +2249,7 @@ def offline_cycle(path, table, root, live, device=None, removable=False, network
         recovery_preferences()
         keys(shortcut)
         check_protection_dialog(title)
-        keys('space', 'Alt_L+a')
+        change_coverage('space', 'Alt_L+a')
         wait_for_focused_xed(1, lambda title: title.startswith(path.name), 'drive unselected')
         keys('End', 'v', 'Control_L+s')
         wait_for_dialog('', 2)
@@ -2285,7 +2296,7 @@ def enroll_remote(dav, password, parent=False):
     check_protection_dialog('Remote Folders')
     if parent:
         keys('Tab')  # Select the tree one level above the open file's folder.
-    keys('space', 'Alt_L+a')
+    change_coverage('space', 'Alt_L+a')
     wait_for_focused_xed(1, remote_clean, 'remote folder selected')
     return app
 
@@ -2537,7 +2548,7 @@ def remote_close():
         recovery_preferences()
         keys('Alt_L+f')
         check_protection_dialog('Remote Folders')
-        keys('space', 'Alt_L+a')
+        change_coverage('space', 'Alt_L+a')
         wait_for_focused_xed(1, remote_clean, 'remote folder cleared')
         keys('End', 'q', 'Control_L+s')
         wait_for_dialog('', 2)
