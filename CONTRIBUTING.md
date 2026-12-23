@@ -82,7 +82,7 @@ You don't need every suite for every change. [AGENTS.md](AGENTS.md#tests) lists 
 - **Build first.** `tests/gui.py` tests what is in `build/` and does not rebuild it.
 - **Use `/usr/bin/python3`.** The tests need the distribution's Python packages.
 - **Use a checkout on a local disk that recovery covers**, such as your home folder. A tmpfs `/tmp` is not covered. A group-writable folder above the checkout also stops the suite, unless a folder above that one is yours with mode `0700`. The check names the failing folder.
-- **Results stay in `build/gui/`.** Each run prints its folder, which holds screenshots, logs, test documents and the recovery store. After a failure, start with `failure.png` and `events.log`.
+- **Results stay in `build/gui/`.** Each run prints its folder, which holds screenshots, logs, test documents and the recovery store. After a failure, start with `failure.png` and `events.log`. `xvfb.log` says whether the private X server itself crashed.
 - **Warnings fail the run.** The one exception is a search bar assertion that Xed 3.9.5 logs once per window even without plugins. The suite accepts it only after reproducing it in a run without plugins, logged in `xed-control.log`. See [issue #9](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/9).
 
 ### What some suites do

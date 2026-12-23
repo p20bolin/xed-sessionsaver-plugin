@@ -54,7 +54,8 @@ def launch():
         shutil.copyfile(module, folder / 'DATA_HOME/xed/plugins/libsessionsaver.so')
     if sys.argv[1:2] == ['--remote']:
         env.update(GIO_USE_VFS='gvfs', GVFS_DISABLE_FUSE='1', no_proxy='127.0.0.1', NO_PROXY='127.0.0.1')
-    command = ['xvfb-run', '-a', '-s', '-screen 0 1100x800x24 -nolisten tcp',
+    # The log says why if the display itself crashes.
+    command = ['xvfb-run', '-a', '-e', 'xvfb.log', '-s', '-screen 0 1100x800x24 -nolisten tcp',
                'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                'inside', *sys.argv[1:]]
     with (folder / 'bus.log').open('w') as err:
@@ -246,6 +247,16 @@ def wait_for_focused_xed(count, title_matches, description):
 
 def wait_for_dialog(title, count):
     wait_for_focused_xed(count, lambda name: name == title, f'focus on {title or "message dialog"}')
+
+
+def save_layout(name, count=1):
+    # Saving first reviews the tabs on the disk worker. Letters typed before
+    # the dialog opens belong to the document and correctly call for a new
+    # review.
+    keys('Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', count + 1)
+    keys(*name, 'Return')
+    wait_for(lambda: any(s['name'] == name for s in catalog()['sessions'].values()), f'saved layout {name}')
 
 
 def quit_app(app, command='Control_L+q'):
@@ -456,12 +467,11 @@ def recovery():
 
 def named():
     app = start('--new-document')
-    keys('a','Control_L+Alt_L+s','o','n','e','Return')
-    time.sleep(.25)
+    keys('a')
+    save_layout('one')
     shot('named')
-    assert len(catalog()['named_save_history']) >= 1
-    keys('b','Control_L+Alt_L+s','t','w','o','Return')
-    time.sleep(.25)
+    keys('b')
+    save_layout('two')
     keys('Control_L+Alt_L+m')
     time.sleep(.5)
     shot('manager')
@@ -801,8 +811,7 @@ def explicit():
     keys('Control_L+w')
     shot('discard')
     keys('Alt_L+w')
-    time.sleep(.35)
-    assert len(latest()['documents']) == 1
+    wait_for(lambda: len(latest()['documents']) == 1, 'discarded tab left out of recovery')
     keys('Control_L+End', 'f')
     quit_app(app)
     doc = latest()['documents'][0]
@@ -853,11 +862,11 @@ def named_busy():
 def multi():
     settings(5, 'idle-seconds', SCHEMA)
     app = start('--new-document')
-    keys('x','Control_L+Alt_L+s','f','i','r','s','t','Return')
-    time.sleep(.35)
+    keys('x')
+    save_layout('first')
     new = start('--new-window')
-    keys('y','Control_L+Alt_L+s','l','a','s','t','Return')
-    wait_for(lambda: any(s['name'] == 'last' for s in catalog()['sessions'].values()), 'second named save')
+    keys('y')
+    save_layout('last', 2)
     assert len(windows()) == 2
     keys('Control_L+q')
     wait_for(lambda: len(windows()) == 1, 'second window to close')
@@ -878,7 +887,9 @@ def reattach():
     quit_app(app)
     path.rename('hidden')
     app = start()
-    keys('Control_L+s','Escape')
+    keys('Control_L+s')
+    wait_for_dialog('', 2)
+    keys('Escape')
     assert not path.exists()
     Path('hidden').rename(path)
     time.sleep(.8)
@@ -1202,8 +1213,8 @@ def restore_timers():
         fresh_store('resume-' + timer)
         settings(300, 'max-seconds', SCHEMA)
         app = start('--new-document')
-        keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-        wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+        keys('a')
+        save_layout('p')
         keys('b')
         quit_app(app)
         pending = latest()
@@ -1600,8 +1611,8 @@ def close_button():
 def close_all():
     fresh_store('close-all-store')
     app = start('--new-document')
-    keys('x', 'Control_L+n', 'y', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'named copy before discard')
+    keys('x', 'Control_L+n', 'y')
+    save_layout('p')
     working = latest()
     layout = catalog()['sessions'][working['current_session_id']]
     keys('Control_L+Shift_L+w')
@@ -1719,8 +1730,8 @@ def scratchpad():
     fresh_store('scratchpad-store')
     settings(2, 'retain', SCHEMA)
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'scratchpad layout saved')
+    keys('a')
+    save_layout('p')
     quit_app(app)
     for _ in range(3):
         app = start('--new-document')
@@ -3523,8 +3534,7 @@ def scratchpad_term():
         app = start()
         keys('a')
         if named:
-            keys('Control_L+Alt_L+s', 'p', 'Return')
-            wait_for(lambda: catalog()['named_save_history'], 'saved scratchpad layout')
+            save_layout('p')
         wait_for(lambda: catalog()['sessions'] and payload(latest()['documents'][0]) == 'a',
                  'first scratchpad checkpoint')
         first = latest()
@@ -3861,8 +3871,8 @@ def readme_screenshot():
 def manager_pair():
     fresh_store('pair-store')
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'saved layout')
+    keys('a')
+    save_layout('p')
     keys('b')
     quit_app(app)
     prior = latest()
@@ -4437,8 +4447,8 @@ def shared():
 def live_owner():
     fresh_store('owner-store')
     app = start('--new-document')
-    keys('a', 'Control_L+Alt_L+s', 'p', 'Return')
-    wait_for(lambda: catalog()['named_save_history'], 'owner layout')
+    keys('a')
+    save_layout('p')
     original = latest()
     first = existing_xed()
     start('--new-window')
