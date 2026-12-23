@@ -110,7 +110,7 @@ CI cannot replace these checks, so say in the pull request which of them you did
 - real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
 - Ubuntu, and other releases of Mint and LMDE
 
-The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above, so change both together.
+The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
 
 ### Benchmarks
 
