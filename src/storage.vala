@@ -37,7 +37,7 @@ namespace SessionSaverPlugin {
     internal string default_path () {
         return Path.build_filename (Environment.get_user_state_dir (), "xed", "session-recovery");
     }
-    internal void private_dir (string path) throws Error {
+    internal void private_dir (string path, bool create = true) throws Error {
         require_user (Posix.geteuid ());
         if (!Path.is_absolute (path) || Filename.canonicalize (path) != path || path == "/")
             throw new IOError.INVALID_ARGUMENT ("Use an absolute recovery directory.");
@@ -50,6 +50,7 @@ namespace SessionSaverPlugin {
             part = Path.build_filename (part, component);
             Posix.Stat st;
             if (Posix.lstat (part, out st) != 0) {
+                if (!create) throw new IOError.NOT_FOUND ("Cannot inspect the existing folder.");
                 if (Posix.mkdir (part, 0700) != 0 && Posix.errno != Posix.EEXIST)
                     throw new IOError.FAILED ("Cannot create recovery directory %s", part);
                 if (Posix.lstat (part, out st) != 0) throw new IOError.FAILED ("Cannot inspect directory.");
@@ -448,7 +449,13 @@ namespace SessionSaverPlugin {
             return result;
         }
         private Catalog parse (string file) throws Error {
-            var node = Json.from_string (read_record (file));
+            return decode_catalog (read_record (file), version);
+        }
+
+        // The offline restore tool must validate a snapshot without opening
+        // a writer or creating any directories in the retired store.
+        internal static Catalog decode_catalog (string text, int version) throws Error {
+            var node = Json.from_string (text);
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
                 throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
             var c = new Catalog ();
@@ -595,13 +602,13 @@ namespace SessionSaverPlugin {
             }
             return c;
         }
-        private void include_objects (Gee.Map<string,string> refs, Json.Object d) {
+        private static void include_objects (Gee.Map<string,string> refs, Json.Object d) {
             foreach (var kind in new string[] {"base","draft"}) {
                 string ref_id = str (d, kind + "_object");
                 if (ref_id != "") refs[ref_id] = str (d, kind + "_sha256");
             }
         }
-        private Gee.Map<string,string> references (Catalog c) {
+        internal static Gee.Map<string,string> references (Catalog c) {
             var refs = new Gee.HashMap<string,string> ();
             foreach (var id in c.sessions.get_members ()) {
                 var a = docs (c.lookup (id));

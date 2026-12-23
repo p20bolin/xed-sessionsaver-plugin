@@ -24,6 +24,8 @@ The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file r
 
 Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.
 
+The Meson test `restore retired encrypted store` runs the command through a private terminal with a disposable encrypted store. It checks hidden password entry, cancellation, the original files and their modification times, a complete copy, and explicit partial recovery with missing objects or a damaged current catalog. Unsafe links, incorrect passwords, invalid markers and two damaged catalogs must stop the restore.
+
 ### Known diagnostics
 
 The GUI harness ran on Xed 3.4.3 and a private build of Xed 3.9.5. A delayed launch reproduced lost keystrokes in the manager test. The harness now waits for a new active window and checks both the process ID and the X11 window ID because a restart can reuse an ID.

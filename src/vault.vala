@@ -49,7 +49,11 @@ namespace SessionSaverPlugin {
         }
 
         public string read (string file) throws Error {
-            return key.open (Path.get_basename (file), private_bytes (file));
+            return open_record (file, private_bytes (file));
+        }
+
+        public string open_record (string file, Bytes data) throws Error {
+            return key.open (Path.get_basename (file), data);
         }
     }
 }

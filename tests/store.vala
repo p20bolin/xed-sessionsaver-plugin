@@ -222,6 +222,15 @@ private void decisions (string path, Mounts table) throws Error {
 }
 int main (string[] args) {
     try {
+        if (args.length == 2 && args[1] == "--retired-fixture") {
+            string root = DirUtils.make_tmp ("xed-restore-XXXXXX");
+            var source = new Store (root + "/unused", 2).start_encrypted (root + "/old", stdin.read_line ());
+            source.commit (make_snapshot (uuid (), "", "earlier version"), 0);
+            source.commit (make_snapshot (uuid (), "", "later version"), 0);
+            source.migrate (root + "/new", new Gee.ArrayList<string> (), new Gee.ArrayList<Lease> ());
+            stdout.printf ("%s\n", root);
+            return 0;
+        }
         if (args.length == 3 && (args[1] == "--check-mount" || args[1] == "--check-gui")) {
             var uri = File.new_for_path (args[2]).get_uri ();
             if (!new Mounts ().inspect (uri, {}).available)

@@ -60,18 +60,29 @@ subdir('po')
 subdir('src')
 subdir('data')
 
-store_tests = executable('store-tests',
-    ['src/vault.vala', 'src/protection.vapi', 'tests/store.vala', 'tests/protection.vala',
+store_sources = files(
+    'src/vault.vala', 'src/protection.vapi', 'src/layout.vala', 'src/routing.vala',
+    'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala',
+    'src/remote.vala', 'src/merge-export.vala', 'src/mounts.vala', 'src/network-share.vala', 'src/vault-mount.vala')
+store_deps = mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')]
+
+restore_tool = executable('xed-recovery-restore', store_sources, 'tools/restore.vala',
+    link_with: protection, dependencies: store_deps, vala_args: ['--pkg=posix'], install: true)
+
+store_tests = executable('store-tests', store_sources,
+    ['tests/store.vala', 'tests/protection.vala',
      'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/network-share.vala', 'tests/vault-mount.vala', 'tests/remote.vala', 'tests/test-mounts.vala', 'tests/privacy.vala',
-     'tests/layout.vala', 'src/layout.vala', 'tests/routing.vala', 'src/routing.vala', 'tests/manager.vala',
-     'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala', 'src/remote.vala', 'src/merge-export.vala', 'src/mounts.vala', 'src/network-share.vala', 'src/vault-mount.vala'],
+     'tests/layout.vala', 'tests/routing.vala', 'tests/manager.vala'],
     link_with: protection,
-    dependencies: mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')],
+    dependencies: store_deps,
     vala_args: ['--pkg=posix'])
 # Keep the filesystem fixtures on the local GIO backend like the GUI lab.
 # Desktop volume services can outlive the test and hold Meson's pipes open.
 test('recovery store and decisions', store_tests, depends: test_schemas,
     env: ['G_DEBUG=fatal-warnings', 'GIO_USE_VFS=local', 'GSETTINGS_SCHEMA_DIR=' + (meson.current_build_dir() / 'data')])
+test('restore retired encrypted store', find_program('python3'),
+    args: [files('tests/restore.py'), store_tests, restore_tool],
+    env: ['G_DEBUG=fatal-warnings', 'GIO_USE_VFS=local'], timeout: 60)
 
 meson.add_install_script('build-aux/post_install.py')
 
