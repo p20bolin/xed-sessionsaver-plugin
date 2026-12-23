@@ -181,6 +181,17 @@ def wait_for(predicate, description, timeout=5):
         time.sleep(.025)
 
 
+def holds_open(app, path):
+    path = str(path.resolve())
+    for fd in Path(f'/proc/{app.pid}/fd').iterdir():
+        try:
+            if os.readlink(fd) == path:
+                return True
+        except FileNotFoundError:
+            pass  # Closed since the folder was listed.
+    return False
+
+
 def wait_for_focused_xed(count, title_matches, description):
     # A window can appear in _NET_CLIENT_LIST before it has focus.
     last = since = None
@@ -561,7 +572,7 @@ def layout_empty_checkpoint():
         # is unchanged. Observe that checkpoint even though it writes nothing.
         writer = (store / 'locks/writer').resolve()
         def checking():
-            return any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir())
+            return holds_open(app, writer)
         with writer.open('r') as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             keys('End', 'x')
@@ -599,8 +610,7 @@ def layout_timers():
             fcntl.flock(handle, fcntl.LOCK_EX)
             keys(name, 'Return')
             wait_for(lambda: 'Save Session As' not in windows(), 'confirmed layout')
-            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                     'named save at writer lock')
+            wait_for(lambda: holds_open(app, writer), 'named save at writer lock')
             if name == 'i':
                 keys('Control_L+Alt_L+s', 'Control_L+Alt_L+s')
             time.sleep(1.2)
@@ -789,8 +799,7 @@ def named_busy():
         keys('x', 'Control_L+Alt_L+s')
         wait_for_dialog('Save Session As', 2)
         keys('r', 'a', 'c', 'e')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'checkpoint to reach the writer lock')
+        wait_for(lambda: holds_open(app, writer), 'checkpoint to reach the writer lock')
         assert 'Save Session As' in windows()
         keys('Return')
         wait_for_focused_xed(1, lambda t: t.startswith('*'), 'name dialog closed')
@@ -2949,8 +2958,7 @@ def privacy_opt_out():
     with writer.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         keys('b')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'automatic capture waiting at writer lock')
+        wait_for(lambda: holds_open(app, writer), 'automatic capture waiting at writer lock')
         keys('Alt_L+t', 'End', 'Return')
     previous = store / 'catalog.previous.json'
     wait_for(lambda: not catalog()['sessions'][sid]['documents'] and
@@ -3393,8 +3401,7 @@ def revert_repeat():
         fcntl.flock(lock, fcntl.LOCK_EX)
         keys('Alt_L+r')
         wait_for_focused_xed(1, lambda t: path.name in t and not t.startswith('*'), 'reloaded file')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'post-revert checkpoint at writer lock')
+        wait_for(lambda: holds_open(app, writer), 'post-revert checkpoint at writer lock')
         keys('Control_L+Alt_L+r', 'Control_L+Alt_L+r', 'End', 'y')
         wait_for_focused_xed(1, lambda t: t.startswith('*'), 'edit after repeat requests')
     wait_for_dialog('Revert Unsaved Files', 2)
@@ -3741,8 +3748,7 @@ def manager_busy():
         with writer.open('r') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             keys('x')
-            wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                     'invoking window writing')
+            wait_for(lambda: holds_open(app, writer), 'invoking window writing')
             if append:
                 manager_append(1, 0)
             else:
@@ -3980,8 +3986,7 @@ def manager_refresh():
         start('--new-window')
         select_first(2)
         keys('Right')
-        wait_for(lambda: any(fd.resolve() == writer for fd in Path(f'/proc/{app.pid}/fd').iterdir()),
-                 'checkpoint in the other window')
+        wait_for(lambda: holds_open(app, writer), 'checkpoint in the other window')
     wait_for(lambda: latest()['session_id'] != original, 'checkpoint inserted ahead of selection')
     keys('Down', 'Return')
     assert 'Manage Sessions' in windows(), 'expanded file retained on checkpoint'

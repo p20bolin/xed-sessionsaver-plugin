@@ -1,0 +1,65 @@
+name: Stress (temporary)
+on:
+  push:
+    branches: [claude/project-thread-llvfh5]
+permissions:
+  contents: read
+concurrency:
+  group: stress
+  cancel-in-progress: true
+jobs:
+  stress:
+    name: ${{ matrix.system }} ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [mint21.2, mint22.3, lmde7]
+        suite: [default, layouts, resume, lifecycle, waiting, manager, revert, privacy,
+                protected, keyring, remote, mounts, vaults, removable, shares]
+    container:
+      image: linuxmintd/${{ matrix.system }}-amd64
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: build-aux/ci-container.sh
+      - run: runuser -l tester -c 'cd plugin && meson setup build --prefix=/usr --buildtype=debugoptimized && meson compile -C build && meson compile -C build mount-lab'
+      - name: Say how late a timed out wait was
+        run: |
+          python3 - /home/tester/plugin/tests/gui.py <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = "            raise AssertionError(f'Timed out waiting for {description}')\n"
+          assert s.count(old) == 1
+          s = s.replace(old, """            late = time.monotonic()
+                      while time.monotonic() < late + 25:
+                          if predicate():
+                              raise AssertionError(f'Timed out waiting for {description}, LATE by {time.monotonic() - late:.1f}s')
+                          time.sleep(.025)
+                      raise AssertionError(f'Timed out waiting for {description}, NEVER within 25s more')
+          """.replace("\n          ", "\n"))
+          open(p, 'w').write(s)
+          PY
+          python3 -m py_compile /home/tester/plugin/tests/gui.py
+      - name: Repeat
+        env:
+          SUITE: ${{ matrix.suite == 'default' && ' ' || format('--{0}', matrix.suite) }}
+        run: |
+          end=$((SECONDS + 480)); n=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n + 1)); t=$SECONDS
+            if runuser -l tester -c "cd plugin && /usr/bin/python3 tests/gui.py $SUITE" > run.log 2>&1; then
+              echo "RUN $n ok $((SECONDS - t))s"
+            else
+              bad=$((bad + 1)); echo "RUN $n FAILED $((SECONDS - t))s"
+              grep -A40 '^Traceback' run.log | head -60; grep -h 'CRITICAL\|Pango' $(ls -td /home/tester/plugin/build/gui/*/ | head -1)events.log || true
+            fi
+          done
+          echo "TOTAL $n runs, $bad failed"; [ $bad -eq 0 ]
