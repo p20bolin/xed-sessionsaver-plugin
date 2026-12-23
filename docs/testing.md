@@ -24,7 +24,7 @@ The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file r
 
 Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.
 
-The Meson test `restore retired encrypted store` runs the command through a private terminal with a disposable encrypted store. It checks hidden password entry, cancellation, the original files and their modification times, a complete copy, and explicit partial recovery with missing objects or a damaged current catalog. Unsafe links, incorrect passwords, invalid markers and two damaged catalogs must stop the restore.
+The Meson test `restore retired encrypted store` runs the command through a private terminal with a disposable encrypted store. It checks hidden password entry, cancellation, the original files and their modification times, a complete copy, and explicit partial recovery with missing objects or a damaged current catalog. Unsafe links, incorrect passwords, invalid markers and two damaged catalogs must stop the restore. Destinations inside read-only and setgid parents must work, and permissions for mounts and remote folders must be absent from both restored catalogs. `tests/read-faults.c` is preloaded to simulate a disk read error in an object or catalog, and Ctrl+C during the copy. It is not evidence about a real failing disk.
 
 ### Known diagnostics
 

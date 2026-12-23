@@ -346,19 +346,23 @@ In a terminal, give the old folder first and a new folder under your home direct
 xed-recovery-restore "$HOME/old-recovery" "$HOME/recovered-copy"
 ```
 
-If you built the plugin without installing it system-wide, run `./build/xed-recovery-restore` from the project folder instead. The destination must be separate and either new or empty and private. Its parent must already exist.
+If you built the plugin without installing it system-wide, run `./build/xed-recovery-restore` from the project folder instead. The destination must be separate and either new or empty and private (0700). Its parent must already exist. The command checks this before asking for the password.
 
-Enter the old password when prompted. The command checks the marker, both available catalogs and the drafts, earlier versions and original text they reference. If a catalog or object is missing or damaged, read the warnings. Press Enter to cancel. Type `RESTORE` only if you want a partial copy. Some tabs may be missing or show an older version. A wrong password, an invalid marker or no readable catalog stops the restore.
+Enter the old password when prompted. The command checks the marker, both available catalogs and the drafts, earlier versions and original text they reference. If a catalog or object is missing, damaged or unreadable, read the warnings. Press Enter to cancel. Type `RESTORE` only if you want a partial copy. Some tabs may be missing or show an older version. A wrong password, an invalid marker or no readable catalog stops the restore.
+
+If the restore fails or you press Ctrl+C, the command removes its partial copy. After a crash or power loss, the new folder may remain, marked `incomplete`. Xed refuses to open it. Run the command again with a different new folder.
+
+**Permissions are not restored.** The old folder may list drives, network shares and remote folders that you have since cleared. The command leaves all of them out of the copy and tells you if there were any. Select the ones you still want in **Recovery Preferences…**. Selecting a drive, share or remote folder again creates a new permission, so use **Save As…** to keep older drafts from it.
 
 #### Copy by hand
 
 1. Create a separate empty folder that only you can access. Copy the contents of the retired folder into it, including `key.header`, both available catalogs and the entire `objects/` directory. Preserve private permissions (0700 for directories and 0600 for files). Do not use links.
 2. Check that the copy finished without errors. Confirm you are looking at the **copy**, then delete **only its** `moved` file. This does not remove encryption or change the password. If you cannot confirm that the original move completed, stop.
-3. Keep the original untouched. Opening a catalog alone cannot tell you whether every draft was copied successfully.
+3. Keep the original untouched. Opening a catalog alone cannot tell you whether every draft was copied successfully. A copy made by hand also brings back the old permissions for drives, network shares and remote folders. Clear the ones you no longer want in **Recovery Preferences…** before opening files from them.
 
 #### Open the restored copy
 
-Neither method changes your settings. Launch Xed and follow [Open Existing Encrypted Folder…](#encrypted-recovery) in **Unlock Recovery** to select the copy and enter the old password. The ordinary recovery folder field starts another move and requires an empty folder. Check the drafts and named layouts in **Manage Sessions…**, review any saved permissions for drives and shares, and use **Save As…** to compare older work with current files before replacing anything. Keep the original until you have verified what you need.
+Neither method changes your settings. Launch Xed and follow [Open Existing Encrypted Folder…](#encrypted-recovery) in **Unlock Recovery** to select the copy and enter the old password. The ordinary recovery folder field starts another move and requires an empty folder. Check the drafts and named layouts in **Manage Sessions…** and use **Save As…** to compare older work with current files before replacing anything. Keep the original until you have verified what you need.
 
 ## Troubleshooting and rollback
 

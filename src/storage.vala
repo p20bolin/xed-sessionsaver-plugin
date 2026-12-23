@@ -504,7 +504,17 @@ namespace SessionSaverPlugin {
             }
             return c;
         }
-        private string serialize (Catalog c) {
+        // An older catalog cannot renew a revoked opt-in.
+        internal static bool drop_permissions (Catalog c) {
+            bool dropped = false;
+            foreach (var key in new string[] {"protected_mounts", "share_addresses", "remote_folders"}) {
+                if (!c.root.has_member (key)) continue;
+                if (c.root.get_object_member (key).get_size () > 0) dropped = true;
+                c.root.remove_member (key);
+            }
+            return dropped;
+        }
+        internal static string serialize (Catalog c) {
             var manifest = duplicate (c.root);
             manifest.set_string_member ("checksum", digest (encode (c.root)));
             return encode (manifest);
@@ -520,10 +530,7 @@ namespace SessionSaverPlugin {
             catch (Error e) {
                 c = parse (previous);
                 c.fallback = true;
-                // An older catalog cannot renew a revoked opt-in.
-                c.root.remove_member ("protected_mounts");
-                c.root.remove_member ("share_addresses");
-                c.root.remove_member ("remote_folders");
+                drop_permissions (c);
             }
             load_registrations (c);
             return c;
@@ -1166,7 +1173,7 @@ namespace SessionSaverPlugin {
             var empty = new Catalog (version);
             empty.root.set_int_member ("generation", 1);
             empty.root.set_boolean_member ("imported", true);
-            dest.publish_file (dest.current, dest.serialize (empty));
+            dest.publish_file (dest.current, serialize (empty));
             if (encode (dest.parse (dest.current).root) != encode (empty.root))
                 throw new IOError.INVALID_DATA ("New encrypted catalog verification failed.");
             dest.finish_encrypted ();

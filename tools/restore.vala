@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 using SessionSaverPlugin;
 
@@ -8,9 +9,11 @@ private class RestorePlan : Object {
     private string destination;
     private Posix.Stat original;
     private bool exists;
+    private Vault vault;
     private Gee.Map<string,string> files = new Gee.HashMap<string,string> ();
     private Gee.Map<string,string> objects = new Gee.HashMap<string,string> ();
     public int warnings { get; private set; }
+    public bool permissions_dropped { get; private set; }
 
     public RestorePlan (string source, string destination) throws Error {
         require_user (Posix.geteuid ());
@@ -44,7 +47,13 @@ private class RestorePlan : Object {
             private_dir (destination, false);
             if (Dir.open (destination).read_name () != null)
                 throw new IOError.EXISTS ("Choose a new or empty private destination.");
+        } else {
+            // Check every existing parent. Only the last folder may be absent.
+            try { private_dir (destination, false); }
+            catch (IOError.NOT_FOUND e) { /* publish () creates it. */ }
         }
+        if (Posix.access (present ? destination : Path.get_dirname (destination), Posix.W_OK | Posix.X_OK) != 0)
+            throw new IOError.PERMISSION_DENIED ("Cannot write to the destination. Choose a folder you can write to.");
     }
 
     private static string fingerprint (Bytes data) {
@@ -56,12 +65,23 @@ private class RestorePlan : Object {
         warnings++;
     }
 
-    private void catalog (Vault vault, string name) throws Error {
-        if (!regular (source + "/" + name)) {
-            if (name == "catalog.json") warn (name, "missing. Only the previous snapshot can be used.");
-            return;
+    // A failing disk can refuse one record and still return the others.
+    // Unsafe permissions and links stop the restore.
+    private Bytes? read (string name, string? missing) throws Error {
+        try {
+            return private_bytes (source + "/" + name);
+        } catch (IOError.PERMISSION_DENIED e) { throw e; }
+        catch (IOError.NOT_FOUND e) {
+            if (missing != null) warn (name, missing);
+        } catch (Error e) {
+            warn (name, "cannot be read");
         }
-        var data = private_bytes (source + "/" + name);
+        return null;
+    }
+
+    private void catalog (string name) throws Error {
+        var data = read (name, name == "catalog.json" ? "missing. Only the previous snapshot can be used." : null);
+        if (data == null) return;
         Catalog c;
         try {
             c = Store.decode_catalog (vault.open_record (name, data), 2);
@@ -90,7 +110,7 @@ private class RestorePlan : Object {
     public void verify (string password) throws Error {
         check_source ();
         var header = private_bytes (source + "/key.header");
-        var vault = new Vault.unlock (header, password);
+        vault = new Vault.unlock (header, password);
         var marker = private_bytes (source + "/moved");
         try {
             if (!Path.is_absolute (vault.open_record ("moved", marker)))
@@ -100,17 +120,14 @@ private class RestorePlan : Object {
         }
         files["moved"] = fingerprint (marker);
         files["key.header"] = fingerprint (header);
-        catalog (vault, "catalog.json");
-        catalog (vault, "catalog.previous.json");
+        catalog ("catalog.json");
+        catalog ("catalog.previous.json");
         if (!files.has_key ("catalog.json") && !files.has_key ("catalog.previous.json"))
             throw new IOError.INVALID_DATA ("No usable catalog. Try another backup.");
         foreach (var id in objects.keys) {
             string name = "objects/" + id;
-            if (!regular (source + "/" + name)) {
-                warn (name, "missing");
-                continue;
-            }
-            var data = private_bytes (source + "/" + name);
+            var data = read (name, "missing");
+            if (data == null) continue;
             try {
                 if (digest (vault.open_record (name, data)) != objects[id]) {
                     warn (name, "checksum mismatch");
@@ -124,63 +141,108 @@ private class RestorePlan : Object {
         }
     }
 
-    // A sibling staging directory keeps the destination unchanged on failure.
-    // rename cannot replace a nonempty directory, even if another writer races.
+    // Permissions withdrawn after the move must not return with the snapshot.
+    // Any other catalog is copied unchanged, like every other record.
+    private void copy (string name, Bytes data) throws Error {
+        string file = destination + "/" + name;
+        if (name.has_prefix ("catalog.")) {
+            var c = Store.decode_catalog (vault.open_record (name, data), 2);
+            if (Store.drop_permissions (c)) {
+                string text = Store.serialize (c);
+                vault.write (file, text);
+                if (vault.read (file) != text)
+                    throw new IOError.FAILED ("Could not verify the restored copy.");
+                permissions_dropped = true;
+                return;
+            }
+        }
+        durable_bytes (file, data);
+        if (private_bytes (file).compare (data) != 0)
+            throw new IOError.FAILED ("Could not verify the restored copy.");
+    }
+
+    // Copy in place, as Xed does when it moves a store. Xed refuses the folder
+    // while its marker says "incomplete", even after a crash or power loss.
     public void publish (string password) throws Error {
         check_destination ();
         check_source ();
-        string stage = Path.build_filename (Path.get_dirname (destination), ".xed-restore-" + uuid ());
-        Posix.Stat created;
-        if (Posix.mkdir (stage, 0700) != 0)
-            throw new IOError.FAILED ("Cannot create a private copy beside the destination.");
-        if (Posix.lstat (stage, out created) != 0)
-            throw new IOError.FAILED ("Cannot inspect the temporary folder.");
+        if (!exists) {
+            // An explicit mode also clears a setgid bit inherited from the parent.
+            if (Posix.mkdir (destination, 0700) != 0 || Posix.chmod (destination, 0700) != 0 ||
+                Posix.lstat (destination, out original) != 0)
+                throw new IOError.FAILED ("Cannot create the destination folder.");
+        }
         try {
-            private_dir (stage, false);
-            durable (stage + "/moved", "incomplete");
-            private_dir (stage + "/objects");
+            private_dir (destination, false);
+            durable (destination + "/moved", "incomplete");
+            private_dir (destination + "/objects");
             foreach (var name in files.keys) {
+                check_interrupted ();
                 var data = private_bytes (source + "/" + name);
                 if (fingerprint (data) != files[name])
                     throw new IOError.BUSY ("The old store changed. Check it and retry.");
-                if (name == "moved") continue;
-                durable_bytes (stage + "/" + name, data);
-                if (private_bytes (stage + "/" + name).compare (data) != 0)
-                    throw new IOError.FAILED ("Could not verify the restored copy.");
+                if (name != "moved") copy (name, data);
             }
-            if (Posix.unlink (stage + "/moved") != 0)
+            check_copy ();
+            if (Posix.unlink (destination + "/moved") != 0)
                 throw new IOError.FAILED ("Cannot finish the copy.");
-            // Use Xed's exact open path, including fallback to the previous
-            // catalog and its restrictions on older permissions.
-            new Store (source, 2).open_encrypted (stage, password);
-            check_destination ();
-            check_stage (stage, created);
-            if (FileUtils.rename (stage, destination) != 0)
-                throw new IOError.FAILED ("Cannot publish the copy. Check the destination.");
+            // Use Xed's exact open path, including fallback to the previous catalog.
+            new Store (source, 2).open_encrypted (destination, password);
+            check_interrupted ();
         } catch (Error e) {
-            check_stage (stage, created);
-            foreach (var name in files.keys) Posix.unlink (stage + "/" + name);
-            Posix.unlink (stage + "/locks/writer");
-            foreach (var name in new string[] {"objects", "locks", "staging"}) Posix.rmdir (stage + "/" + name);
-            if (Posix.rmdir (stage) != 0) stderr.printf ("Check for leftover encrypted files in %s\n", stage);
+            if (!discard ()) stderr.printf ("Check for leftover encrypted files in %s\n", destination);
             throw e;
         }
-        int fd = Posix.open (Path.get_dirname (destination), Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
-        bool synced = fd >= 0 && Posix.fsync (fd) == 0;
-        if (fd >= 0) Posix.close (fd);
-        if (!synced) stderr.printf ("Warning: the copy exists but could not be synced. Keep the original.\n");
+        // A new folder's own entry is stored in its parent.
+        if (!sync_dir (destination) || (!exists && !sync_dir (Path.get_dirname (destination))))
+            stderr.printf ("Warning: the copy exists but could not be synced. Keep the original.\n");
     }
 
-    private static void check_stage (string stage, Posix.Stat created) throws Error {
+    private static bool sync_dir (string path) {
+        int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
+        bool synced = fd >= 0 && Posix.fsync (fd) == 0;
+        if (fd >= 0) Posix.close (fd);
+        return synced;
+    }
+
+    private void check_copy () throws Error {
         Posix.Stat st;
-        if (Posix.lstat (stage, out st) != 0 || !Posix.S_ISDIR (st.st_mode) ||
-            st.st_dev != created.st_dev || st.st_ino != created.st_ino)
-            throw new IOError.BUSY ("The temporary folder changed. Check the destination.");
+        if (Posix.lstat (destination, out st) != 0 || !Posix.S_ISDIR (st.st_mode) ||
+            st.st_dev != original.st_dev || st.st_ino != original.st_ino)
+            throw new IOError.BUSY ("The destination changed. Check the folder and retry.");
         foreach (var name in new string[] {"objects", "locks"}) {
-            if (FileUtils.test (stage + "/" + name, FileTest.IS_SYMLINK))
-                throw new IOError.BUSY ("Unsafe link in temporary folder.");
+            if (FileUtils.test (destination + "/" + name, FileTest.IS_SYMLINK))
+                throw new IOError.BUSY ("Unsafe link in the destination.");
         }
     }
+
+    // The destination was empty, so remove only the names written above. Xed
+    // cannot open a store without its header. Remove that first and the marker last.
+    private bool discard () {
+        try { check_copy (); }
+        catch (Error e) { return false; }
+        Posix.unlink (destination + "/key.header");
+        foreach (var name in files.keys)
+            if (name != "moved") Posix.unlink (destination + "/" + name);
+        Posix.unlink (destination + "/locks/writer");
+        foreach (var name in new string[] {"objects", "locks", "staging"}) Posix.rmdir (destination + "/" + name);
+        Posix.unlink (destination + "/moved");
+        if (!exists) return Posix.rmdir (destination) == 0;
+        try { return Dir.open (destination).read_name () == null; }
+        catch (Error e) { return false; }
+    }
+}
+
+// Signal handlers may only use atomic access.
+private static int stopped = 0;
+
+// Finish the current file, then let publish () remove the partial copy.
+private void stop_copy (int signo) {
+    AtomicInt.set (ref stopped, signo);
+}
+
+private void check_interrupted () throws Error {
+    if (AtomicInt.get (ref stopped) != 0) throw new IOError.CANCELLED ("Interrupted. No copy was made.");
 }
 
 private static Posix.termios saved;
@@ -226,18 +288,24 @@ int main (string[] args) {
         try {
             plan.verify (password);
             if (plan.warnings > 0) {
-                stderr.printf ("Some drafts may be missing or older. Damaged records will be skipped.\n" +
+                stderr.printf ("Some drafts may be missing or older. Damaged or unreadable records will be skipped.\n" +
                     "Type RESTORE to make a partial copy, or press Enter to cancel: ");
                 if (stdin.read_line () != "RESTORE") throw new IOError.CANCELLED ("Cancelled.");
             }
+            foreach (int signo in new int[] {Posix.Signal.INT, Posix.Signal.QUIT, Posix.Signal.TERM, Posix.Signal.HUP})
+                Posix.signal (signo, stop_copy);
             plan.publish (password);
         } finally { wipe_password (password); }
         stdout.printf ("%s The original and your settings are unchanged.\n" +
             "In Xed, choose Unlock Recovery → Open Existing Encrypted Folder… and select the copy.\n",
             plan.warnings > 0 ? "Partial copy restored." : "Verified copy restored.");
+        if (plan.permissions_dropped)
+            stdout.printf ("Permissions for drives, network shares and remote folders were not restored.\n" +
+                "Approve the ones you still want in Recovery Preferences. Older drafts from them may need Save As.\n");
         return 0;
     } catch (Error e) {
         stderr.printf ("Restore stopped: %s\n", e.message);
-        return 1;
+        int signo = AtomicInt.get (ref stopped);
+        return signo != 0 ? 128 + signo : 1;
     }
 }
