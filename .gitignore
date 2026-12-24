@@ -40,3 +40,6 @@ tests/__pycache__/
 .DS_Store
 .vscode
 Makecache
+
+# Which issue or PR came from which private agent session
+/session-links.local.md
