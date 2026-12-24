@@ -2619,6 +2619,27 @@ def remote_close():
     print('remote_close passed', flush=True)
 
 
+def preview_encrypted(text):
+    # Put another text on the clipboard, so only the preview can match.
+    keys('Control_L+End', 'Shift_L+Left', 'Control_L+c', 'Right')
+    reader, read_clipboard = clipboard_reader()
+    assert read_clipboard() == text[-1]
+    select_first(2)
+    show_preview()
+
+    def shown():
+        keys('Tab', 'Control_L+a', 'Control_L+c', 'Shift_L+Tab')
+        return read_clipboard() == text
+
+    wait_for(shown, 'decrypted preview')
+    shot('preview-encrypted')
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'editor after preview')
+    settings('false', 'preview', SCHEMA)
+    reader.destroy()
+    assert text not in Path('events.log').read_text()
+
+
 def encryption():
     global store
     fresh_store('before-encryption')
@@ -2668,6 +2689,11 @@ def encryption():
     wait_for_dialog('Unlock Recovery', 2)
     keys('Escape')
     wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'locked editor')
+    # While the store is locked, the session manager asks for the password.
+    keys('Control_L+Alt_L+m')
+    wait_for_dialog('Unlock Recovery', 2)
+    keys('Escape')
+    wait_for_focused_xed(1, lambda title: not title.startswith('*'), 'still locked editor')
     quit_app(app)
     assert current.read_bytes() == saved
     # A missing header must leave the folder locked even if an explicit
@@ -2681,6 +2707,7 @@ def encryption():
     app = encrypted_start()
     keys(*'first', 'Return')
     encrypted_editor()
+    preview_encrypted('privatenotes')
     recovery_preferences()
     keys('Alt_L+k')
     wait_for_dialog('Password and Keyring', 2)

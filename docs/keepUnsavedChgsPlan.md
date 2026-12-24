@@ -935,7 +935,7 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 - **Worker.** Load, verify, decrypt and cut the text on the coordinator’s worker. Only the page reaches GTK. While one draft loads, remember only the latest selection.
 - **Exclusions.** Apply the same coverage check as a restore before reading the draft. An excluded file shows **Excluded from recovery** and no text. If the exclusions change while a page is open, clear it at once and check again. Check again after a catalog change too, because it can withdraw a drive, share or remote folder. Discard any read that started under the old rules.
 - **Damage.** If the newest draft or its base fails verification, show the previous distinct draft that a restore would use (§7.3.2), with its time. If neither verifies, show no text.
-- **Encryption.** The page exists only in memory. The manager is unavailable while the store is locked.
+- **Encryption.** The page exists only in memory. The manager is unavailable while the store is locked. If recovery can later lock itself while Xed runs ([#32](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/32)), locking must clear an open page.
 
 ### 7.9 Preferences and privacy
 
@@ -1211,6 +1211,7 @@ The earlier decisions on independent windows, keeping changes after successful q
 Prioritize integrated comparisons and support for local boot mounts defined only in systemd when functional or privacy needs warrant them. Verify mount identity and exclusions before extending coverage beyond the fstab policy.
 
 - Search saved sessions by session name or by the name of a file in the session.
+- Show a draft beside its editing base in the manager’s preview (§7.8.7), with the base on the left. First list the pairs of rows a user can select and what each side should show. Today the file rows of a named layout have no text to compare.
 - Consider optional groups of named sessions. For example, a “Documentation” group could contain the “Manual” and “Release notes” sessions. Grouping would have no effect on directories, mounts, recovery coverage or exclusions.
 - Open individual files from the manager’s file lists.
 - Present chronological named saves and optional historical revisions.
