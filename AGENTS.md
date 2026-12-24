@@ -73,6 +73,10 @@ listed in both `README.md` and `debian/control`.
 - **Put local paths, mount names, host names or email addresses in tracked
   files, issues or PRs.** The repository is public; use generic examples such
   as `/mnt/example-work`.
+- **Put links to Claude Code or Codex sessions, tasks or project threads in
+  commits, issues, PRs or comments.** List them in `session-links.local.md`,
+  which Git ignores. One plain credit line to the agent is fine; when squashing,
+  keep only one.
 
 ## Principles
 
