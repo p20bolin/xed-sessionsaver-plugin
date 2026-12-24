@@ -223,6 +223,8 @@ Discard removes the tab from automatic recovery. A named layout and its saved un
 
 **R26 — Local storage boundaries.** Include verified local boot disks. Respect exclusions, storage identity, size limits, the root guard and private store permissions.
 
+**R27 — Draft preview.** Let users read part of a stored draft in the session manager, and compare two, without opening or claiming a recovery set ([#48](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/48)).
+
 ## 5. Non-functional requirements
 
 **NFR1 — Lightweight operation.** Avoid background helpers, full-directory startup scans, unchanged writes and repeated copying. Apply the document size limit before capture (§7.9). Defer cursor-only updates.
@@ -337,6 +339,20 @@ Source eligibility does not establish that a filesystem can securely host the re
 ### D13 — Independent classifications and expandable rows
 
 **R15, R21, R23–R25.** Type, association and unresolved status overlap. A single classification hides valid matches. Group related rows without duplicating records. A normal child row disappears when its parent collapses, so an unsaved set needs its own expandable row next to the named session (§7.8).
+
+### D14 — Preview drafts in the manager, not in tooltips
+
+**R15, R27, NFR2, NFR4.** Sets often share a title or hold different edits of the same file. Telling them apart meant opening each one, which claims it. A tooltip and a preview pane are both feasible.
+
+| | Tooltip on a row | Pane under the list |
+|---|---|---|
+| Comparison | One draft, gone when the pointer moves | Stays open and shows two side by side |
+| Text | A few lines without scrolling | A page that scrolls and can be copied |
+| Keyboard | Hard to reach | Follows the selection |
+| Privacy | Any hover puts document text on screen | Appears only after the user turns it on |
+| Disk work | GTK expects the text at once, so the worker needs a cache and a second query | Shows **Loading…** until the worker answers |
+
+Use the pane. Keep the tooltip for the full path, which it already shows. A separate window for each draft would need its own handling beside the modal manager and leave the user to arrange the windows. See §7.8.7.
 
 ## 7. Design
 
@@ -903,6 +919,24 @@ Phase 1 requires the association data and latest-save display. The expanded hist
 
 Update the confirmation button as checks change, for example **Revert 3 Files** or **Revert 3 Files and Discard 1 Draft**. Disable it when nothing is selected. Cancel has no effect. Recheck the source and working revision before discarding. If a file can no longer be loaded, retain its working version and identify the failure. Checkpoint the resulting window without altering any named session.
 
+#### 7.8.7 Draft preview
+
+**R27 · D14.** A **Preview** button shows a read-only pane below the list. It is off by default. Remember the choice like the grouping and filters.
+
+| Selection | Pane |
+|---|---|
+| One file or scratchpad, or a session with a single tab | Its stored draft |
+| Two of these | Both, side by side in list order |
+| Anything else | A line explaining what to select |
+
+- **Which text.** Show the stored draft of an automatic set or a named scratchpad. For **This window** that is the last checkpoint, not the live buffer. Never read the source file. Rows without stored text, such as clean files and reference-only locations, say so.
+- **Which part.** Show up to 200 lines or 16 KiB. Start a scratchpad at the top. Start an edited file three lines before the first difference from its editing base, because two drafts of one file usually begin the same. State the line numbers and the total.
+- **Read only.** Read under the writer lock so that cleanup in another process cannot remove the object, and release it before showing anything. Take no lease and publish nothing. A set in use elsewhere can be previewed.
+- **Worker.** Load, verify, decrypt and cut the text on the coordinator’s worker. Only the page reaches GTK. While one draft loads, remember only the latest selection.
+- **Exclusions.** Apply the same coverage check as a restore before reading the draft. An excluded file shows **Excluded from recovery** and no text.
+- **Damage.** If the newest draft or its base fails verification, show the previous distinct draft that a restore would use (§7.3.2), with its time. If neither verifies, show no text.
+- **Encryption.** The page exists only in memory. The manager is unavailable while the store is locked.
+
 ### 7.9 Preferences and privacy
 
 **R12, R14, R26 · Finding 7 recommendations.** Provide controls for automatic recovery and resume, position restoration, idle and maximum intervals, clean-set retention, recovery folder, excluded directories, per-tab exclusion, manager grouping/filtering/sorting and storage usage and cleanup.
@@ -990,6 +1024,7 @@ Keep storage operations behind a provider boundary. Permit versioned source iden
 | Excessive memory use | Lazy loading, immutable object reuse and bounded background work |
 | Plugin lifecycle incompatibility | Early feasibility tests against installed Xed |
 | Large file or privileged invocation | Exclude oversize tabs visibly and disable recovery for root |
+| Document text visible to others while browsing sessions | Keep the preview off until the user turns it on. Never show text on hover |
 
 ## 9. Phases and tasks
 
@@ -1117,6 +1152,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M7 · Discard shortcut | Select an untitled draft with Space and press Alt+D immediately. Verify the new shortcut works without waiting for GTK to repaint. A paste delivered during the review must still prevent discard | R2, R15, R25 |
 | M7 · Exclusions | Revert a covered file alongside a tab excluded by directory or per-tab choice. Check that only the covered edit is lost. Repeat with only excluded edits and verify the explanation | R2, R12, R25 |
 | M7 · Repeat request | Hold the writer lock while confirming Revert. When the reloaded tab accepts input, press Ctrl+Alt+R twice and edit again. Release the lock. Verify one fresh checklist, cancel it and check that the new edit survives with its original document ID and the disk file is unchanged | R2, R9, R25 |
+| M8 | Added after the Phase 1 acceptance record. Preview a scratchpad, an edited file and two drafts of the same file side by side. Check the starting line, line counts and copied text. Preview a set owned by another window. Check that both catalogs and the source stay unchanged and that arrow keys, Copy Path and Enter still act on the list. Exclude the file and check that no text appears. Damage the newest draft and check that the earlier one is identified. Repeat with an encrypted store and inspect it for plaintext | R15, R27 |
 
 ### 10.5 Lifecycle, waiting windows and privacy
 

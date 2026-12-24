@@ -3864,11 +3864,12 @@ def readme_screenshot():
     folder.mkdir(mode=0o700)
     try:
         fresh_store('readme-store')
-        for name, files in (('Website', ('index.html', 'style.css')),
-                            ('Recipes', ('bread.txt', 'soup.txt'))):
+        for name, files, text, edit in (
+                ('Website', ('index.html', 'style.css'), 'Example\n', 'x'),
+                ('Recipes', ('bread.txt', 'soup.txt'), '500 g flour\n350 ml water\n10 g salt\n', '5 g yeast')):
             paths = [folder / file for file in files]
             for path in paths:
-                path.write_text('Example\n')
+                path.write_text(text)
             app = start(*map(str, paths))
             wait_for(lambda: files[-1] in windows()[0] or files[0] in windows()[0], 'example files')
             keys('Control_L+Alt_L+s')
@@ -3876,11 +3877,15 @@ def readme_screenshot():
             before = len(catalog()['named_save_history'])
             keys('Shift_L+' + name[0].lower(), *name[1:], 'Return')
             wait_for(lambda: len(catalog()['named_save_history']) == before + 1, 'example session')
-            keys('End', 'x')
+            keys('Control_L+End', 'Return', *('space' if key == ' ' else key for key in edit))
             quit_app(app)
         app = start('--new-document')
         grouped_manager()
+        # Preview the unsaved file below the layout and its two files.
         keys('Alt_L+e')
+        time.sleep(.3)  # Let GTK activate the mnemonic button.
+        show_preview()
+        keys(*['Down'] * 4)
         time.sleep(.5)
         shot('manage-sessions')
         image = Image.open('manage-sessions.png')
@@ -3888,6 +3893,7 @@ def readme_screenshot():
         print(Path('manage-sessions.png').resolve(), flush=True)
         keys('Escape')
         quit_app(app)
+        settings('false', 'preview', SCHEMA)
     finally:
         shutil.rmtree(folder)
 
@@ -3942,6 +3948,23 @@ def manager_pair():
     print('manager_pair passed', flush=True)
 
 
+def clipboard_reader():
+    # Another X client, so this reads what any application would paste.
+    root = screen.screen().root
+    reader = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+    clipboard = screen.intern_atom('CLIPBOARD')
+    utf8 = screen.intern_atom('UTF8_STRING')
+
+    def read():
+        reader.delete_property(utf8)
+        reader.convert_selection(clipboard, utf8, utf8, X.CurrentTime)
+        screen.sync()
+        wait_for(lambda: reader.get_full_property(utf8, utf8) is not None, 'clipboard text')
+        return reader.get_full_property(utf8, utf8).value.decode()
+
+    return reader, read
+
+
 def manager_paths():
     files = [Path(name).resolve() for name in ['café & notes.txt', 'second #2.txt', 'other.txt']]
     for path in files:
@@ -3956,17 +3979,10 @@ def manager_paths():
     keys('b', 'Return')
     wait_for(lambda: catalog()['named_save_history'], 'layout with scratchpad')
     select_first()
-    root = screen.screen().root
-    reader = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
-    clipboard = screen.intern_atom('CLIPBOARD')
-    utf8 = screen.intern_atom('UTF8_STRING')
+    reader, read_clipboard = clipboard_reader()
 
     def check_paths(*paths):
-        reader.delete_property(utf8)
-        reader.convert_selection(clipboard, utf8, utf8, X.CurrentTime)
-        screen.sync()
-        wait_for(lambda: reader.get_full_property(utf8, utf8) is not None, 'clipboard text')
-        text = reader.get_full_property(utf8, utf8).value.decode()
+        text = read_clipboard()
         assert text == '\n'.join(map(str, paths)), text
 
     # Collapsed session, individual file, reverse range, parent plus child.
@@ -4018,6 +4034,85 @@ def manager_paths():
     settings(1, 'order', SCHEMA)
     settings('true', 'descending', SCHEMA)
     print('manager_paths passed', flush=True)
+
+
+def show_preview():
+    # GTK activates a button from its mnemonic after a short delay.
+    keys('Alt_L+p')
+    wait_for(lambda: subprocess.check_output(['gsettings', 'get', SCHEMA, 'preview'], text=True).strip() == 'true',
+             'preview turned on')
+
+
+def manager_preview():
+    fresh_store('preview-store')
+    path = Path('notes.txt').resolve()
+    lines = [f'line {n}' for n in range(1, 401)]
+    path.write_text('\n'.join(lines) + '\n')
+    # Two windows with their own edits of one file, and a third scratchpad.
+    for change in (['Control_L+End', 'a'], ['Control_L+Home', 'b']):
+        app = start(str(path))
+        keys(*change)
+        quit_app(app)
+    app = start('--new-document')
+    keys('c', 'Control_L+n', 'd')
+    quit_app(app)
+    files = [path, store / 'catalog.json', store / 'catalog.previous.json']
+    before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]
+    reader, read_clipboard = clipboard_reader()
+
+    def check_preview(text, page=1):
+        # Copy the page until the worker has loaded it, then return to the list.
+        keys(*['Tab'] * page)
+
+        def shown():
+            keys('Control_L+a', 'Control_L+c')
+            return read_clipboard() == text
+
+        wait_for(shown, f'preview of {text[:20]!r}')
+        keys(*['Shift_L+Tab'] * page)
+
+    app = start('--new-document')
+    select_first(2, 1)
+    keys('Control_L+c', 'Home')
+    assert read_clipboard() == str(path)
+    shot('preview-off')
+    show_preview()
+    # Focus is back in the list. A session with several tabs shows none.
+    shot('preview-hint')
+    keys('Right', 'Down')
+    check_preview('c')
+    shot('preview-draft')
+    keys('Down')
+    check_preview('d')
+    # A session with one tab needs no expanding.
+    keys('Up', 'Left', 'Left', 'Down')
+    top = '\n'.join(['bline 1', *lines[1:200]])
+    bottom = '\n'.join(lines[396:]) + 'a'
+    check_preview(top)
+    keys('Down')
+    check_preview(bottom)
+    keys('Shift_L+Up')
+    check_preview(top)
+    check_preview(bottom, page=2)
+    shot('preview-compare')
+    # The list keeps its own shortcuts, and nothing here opened a session.
+    keys('Home', 'Down', 'Control_L+c')
+    assert read_clipboard() == str(path)
+    keys('Escape')
+    assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
+    # The choice is remembered. An excluded draft stays unread.
+    settings([str(path)], 'exclude', SCHEMA)
+    select_first(2, 1)
+    time.sleep(.3)
+    shot('preview-excluded')
+    keys('Tab', 'Control_L+a', 'Control_L+c')
+    assert read_clipboard() == str(path), 'no text to copy'
+    keys('Escape')
+    settings([], 'exclude', SCHEMA)
+    settings('false', 'preview', SCHEMA)
+    reader.destroy()
+    quit_app(app)
+    print('manager_preview passed', flush=True)
 
 
 def manager_refresh():
@@ -4854,7 +4949,7 @@ if __name__ == '__main__':
                          'revert_lines', 'revert_repeat', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_self', 'append_drafts',
+            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_preview', 'manager_self', 'append_drafts',
                          'append_named', 'append_save_as', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:

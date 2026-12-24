@@ -162,7 +162,7 @@ Everything is in the **Tools** menu:
 |---|---|---|
 | Save Session As… | Ctrl+Alt+S | Save this window's tabs under a name |
 | Update Named Session… | | Save the current tabs over that session |
-| Manage Sessions… | Ctrl+Alt+M | Open, rename or delete sessions and recovered windows |
+| Manage Sessions… | Ctrl+Alt+M | Open, preview, rename or delete sessions and recovered windows |
 | Revert Unsaved Files… | Ctrl+Alt+R | Drop selected edits and go back to the files on disk |
 | Recovery Preferences… | Ctrl+Alt+P | Set exclusions, timing, size limit, folder and encryption |
 | Toggle Recovery for This Tab | | Stop or resume recovery for one tab. Use it before typing sensitive text. |
