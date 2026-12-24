@@ -131,9 +131,10 @@ jobs:
       - name: Build the package
         run: runuser -l tester -c 'cd plugin && ./create-deb.sh'
       - name: Install the package
-        run: apt-get install -y /home/tester/*.deb
+        run: apt-get install -y /home/tester/xed-sessionsaver-plugin_*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ inputs.id }}
-          path: /home/tester/*.deb
+          # Leaves out the debug symbols, which are a .deb on LMDE only.
+          path: /home/tester/xed-sessionsaver-plugin_*.deb
           retention-days: 14
