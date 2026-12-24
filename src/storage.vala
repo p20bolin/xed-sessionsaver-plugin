@@ -39,7 +39,7 @@ namespace SessionSaverPlugin {
     internal string default_path () {
         return Path.build_filename (Environment.get_user_state_dir (), "xed", "session-recovery");
     }
-    internal void private_dir (string path) throws Error {
+    internal void private_dir (string path, bool create = true) throws Error {
         require_user (Posix.geteuid ());
         if (!Path.is_absolute (path) || Filename.canonicalize (path) != path || path == "/")
             throw new IOError.INVALID_ARGUMENT ("Use an absolute recovery directory.");
@@ -52,6 +52,7 @@ namespace SessionSaverPlugin {
             part = Path.build_filename (part, component);
             Posix.Stat st;
             if (Posix.lstat (part, out st) != 0) {
+                if (!create) throw new IOError.NOT_FOUND ("Cannot inspect the existing folder.");
                 if (Posix.mkdir (part, 0700) != 0 && Posix.errno != Posix.EEXIST)
                     throw new IOError.FAILED ("Cannot create recovery directory %s", part);
                 if (Posix.lstat (part, out st) != 0) throw new IOError.FAILED ("Cannot inspect directory.");
@@ -450,7 +451,13 @@ namespace SessionSaverPlugin {
             return result;
         }
         private Catalog parse (string file) throws Error {
-            var node = Json.from_string (read_record (file));
+            return decode_catalog (read_record (file), version);
+        }
+
+        // The offline restore tool must validate a snapshot without opening
+        // a writer or creating any directories in the retired store.
+        internal static Catalog decode_catalog (string text, int version, bool require_checksum = false) throws Error {
+            var node = Json.from_string (text);
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
                 throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
             var c = new Catalog ();
@@ -460,7 +467,8 @@ namespace SessionSaverPlugin {
                 c.root.remove_member ("checksum");
                 if (digest (encode (c.root)) != checksum)
                     throw new IOError.INVALID_DATA ("Recovery catalog checksum mismatch.");
-            }
+            } else if (require_checksum)
+                throw new IOError.INVALID_DATA ("Recovery catalog checksum missing.");
             if (num (c.root, "version") != version)
                 throw new IOError.NOT_SUPPORTED ("Recovery folder uses version %lld. This build requires version %d. Choose a separate empty folder.".printf (
                     num (c.root, "version"), version));
@@ -499,7 +507,17 @@ namespace SessionSaverPlugin {
             }
             return c;
         }
-        private string serialize (Catalog c) {
+        // An older catalog cannot renew a revoked opt-in.
+        internal static bool drop_permissions (Catalog c) {
+            bool dropped = false;
+            foreach (var key in new string[] {"protected_mounts", "share_addresses", "remote_folders"}) {
+                if (!c.root.has_member (key)) continue;
+                if (c.root.get_object_member (key).get_size () > 0) dropped = true;
+                c.root.remove_member (key);
+            }
+            return dropped;
+        }
+        internal static string serialize (Catalog c) {
             var manifest = duplicate (c.root);
             manifest.set_string_member ("checksum", digest (encode (c.root)));
             return encode (manifest);
@@ -515,10 +533,7 @@ namespace SessionSaverPlugin {
             catch (Error e) {
                 c = parse (previous);
                 c.fallback = true;
-                // An older catalog cannot renew a revoked opt-in.
-                c.root.remove_member ("protected_mounts");
-                c.root.remove_member ("share_addresses");
-                c.root.remove_member ("remote_folders");
+                drop_permissions (c);
             }
             load_registrations (c);
             return c;
@@ -597,13 +612,13 @@ namespace SessionSaverPlugin {
             }
             return c;
         }
-        private void include_objects (Gee.Map<string,string> refs, Json.Object d) {
+        private static void include_objects (Gee.Map<string,string> refs, Json.Object d) {
             foreach (var kind in new string[] {"base","draft"}) {
                 string ref_id = str (d, kind + "_object");
                 if (ref_id != "") refs[ref_id] = str (d, kind + "_sha256");
             }
         }
-        private Gee.Map<string,string> references (Catalog c) {
+        internal static Gee.Map<string,string> references (Catalog c) {
             var refs = new Gee.HashMap<string,string> ();
             foreach (var id in c.sessions.get_members ()) {
                 var a = docs (c.lookup (id));
@@ -1161,7 +1176,7 @@ namespace SessionSaverPlugin {
             var empty = new Catalog (version);
             empty.root.set_int_member ("generation", 1);
             empty.root.set_boolean_member ("imported", true);
-            dest.publish_file (dest.current, dest.serialize (empty));
+            dest.publish_file (dest.current, serialize (empty));
             if (encode (dest.parse (dest.current).root) != encode (empty.root))
                 throw new IOError.INVALID_DATA ("New encrypted catalog verification failed.");
             dest.finish_encrypted ();
