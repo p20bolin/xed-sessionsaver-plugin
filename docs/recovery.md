@@ -7,7 +7,7 @@ This guide explains how recovery and named sessions behave, and what to do when 
 - **Files that changed or went missing:** [missing files and conflicts](#missing-files-and-independent-edits), [reverting](#reverting-unsaved-files)
 - **What is recovered:** [covered locations](#covered-locations-and-exclusions), [encrypted disks](#protected-data-disks), [Cryptomator vaults](#cryptomator-fuse-vaults), [removable drives](#removable-drives), [network shares](#network-shares), [remote folders](#remote-folders)
 - **Privacy:** [exclusions and size limit](#privacy-and-maintenance), [encryption](#encrypted-recovery), [recovery folder](#recovery-folder)
-- **Problems:** [troubleshooting and rollback](#troubleshooting-and-rollback)
+- **Problems:** [recover a retired folder](#recover-a-retired-folder), [troubleshooting and rollback](#troubleshooting-and-rollback)
 
 A named session is also called a layout here.
 
@@ -310,7 +310,7 @@ To continue separately, choose **Start New Encrypted Folder…** in **Unlock Rec
 2. In **Unlock Recovery**, choose **Open Existing Encrypted Folder…**. Use **Browse…** or enter the absolute path of the private folder containing `key.header`. Enter that folder’s password and choose **Open**.
 3. Xed checks the password and reads a valid catalog before changing the setting. It refuses incomplete copies and folders retired by a move. Cancel or failure keeps the previous selection. A successful switch turns off automatic unlock and leaves the other folder and any remaining keyring entry alone.
 
-**Start New Encrypted Folder…** leaves the earlier folder available for switching back. Moving recovery through **Recovery Preferences…** retires the old folder to block stale writes. Its data remains on disk, but Xed cannot reopen it. If the destination volume is unavailable, reconnect it and select the destination folder.
+**Start New Encrypted Folder…** leaves the earlier folder available for switching back. Moving recovery through **Recovery Preferences…** retires the old folder to block stale writes. If the destination volume is unavailable, reconnect it and select the destination folder. If it is permanently lost, you can [recover a copy of the retired folder](#recover-a-retired-folder).
 
 Each folder keeps its own sessions. Switching does not copy or merge work. Keep both locations and passwords if you plan to switch back. A plain launch follows your usual resume setting. If you opened a file while locked, use **Recovery Preferences…** to reach **Unlock Recovery**, then **Manage Sessions…** to open saved work alongside that file.
 
@@ -331,6 +331,59 @@ Running Xed as root disables recovery and leaves ordinary saving available. Use 
 Choose an empty private folder in **Recovery Preferences…**. Moving plaintext recovery outside your home requires an extra confirmation because a different disk may lack your home’s encryption. This confirmation cannot override permission checks. The plugin verifies both catalogs and their referenced objects and obtains the new window locks before switching. A failed move leaves the original active. A successful move leaves the previous store with a `moved` marker. Keep it until the new location is verified. Avoid editing the location setting manually.
 
 The current and previous manifests are `catalog.json` and `catalog.previous.json`. Immutable objects live in `objects/`. With encryption enabled, both catalogs and the objects are binary. Include `key.header` in backups. The catalog maps object UUIDs to tabs and records SHA-256 fingerprints. Lock files contain no document text. GLib stages atomic file replacements in the destination directory. Keep the entire store together when backing it up with Xed closed.
+
+<a id="recover-an-earlier-encrypted-folder"></a>
+### Recover a retired folder
+
+If the newer folder is temporarily unavailable, reconnect it first. If you need the older work, **restore a separate copy**. It contains only what was saved at the time of the move. Later edits are missing, and older drafts may already have been saved or discarded.
+
+This also works with the **original plaintext folder left behind when you first enabled encryption**. You don't need the password of the newer encrypted folder to recover that earlier snapshot. It cannot recover edits made after you enabled encryption.
+
+Save open edits normally, record your current folder and quit **all** Xed processes. Leave both the newer folder and the retired original alone. The old folder's `moved` file prevents stale writes. If it contains the literal word `incomplete`, you have an interrupted copy. **Never remove that marker or use that copy.**
+
+#### Check and restore a copy
+
+In a terminal, substitute your own folder names, with the old folder first. Choose a separate new or empty private folder (0700) whose parent already exists.
+
+```sh
+xed-recovery-restore "$HOME/old-recovery" "$HOME/recovered-copy"
+```
+
+If you built without installing system-wide, use `./build/xed-recovery-restore` from the project folder. The command leaves Xed’s settings unchanged.
+
+- **Plaintext original** — Type `ENCRYPT` and enter a new password twice to protect the copy. Save that password. The command encrypts the records before writing them. The original still contains readable text. Type `PLAINTEXT` only if you want another readable copy of your drafts and paths. Press Enter alone to cancel.
+- **Encrypted original** — Enter the password in use at the time of the move. The copy stays encrypted with that password. A missing or damaged key does not authorize plaintext recovery.
+
+The command checks the marker, available catalogs and the drafts, earlier versions and original text they reference. Plaintext checksums detect damage but cannot establish who created the files. Use only a trusted snapshot. If some records are damaged, unreadable or missing, press Enter to cancel or type `RESTORE` to accept a partial copy. Some tabs may be missing or older. A wrong password, invalid marker, unsupported version or no usable catalog stops the restore.
+
+On failure or Ctrl+C the command tries to remove its partial copy. After a crash or power loss, the new folder may remain marked `incomplete`. Retry with a different new folder.
+
+#### Copy by hand
+
+1. Confirm the original move completed. In a retired plaintext folder, `moved` is a regular text file beside `catalog.json`. It contains the absolute path of the destination, even when the move first enabled encryption. In a retired encrypted folder the marker is encrypted too. If you are unsure, use the command above.
+2. Copy the entire old folder into a separate private location, including the catalogs, `objects/` and, for encrypted stores, `key.header`. Preserve permissions (0700 for directories and 0600 for files). Do not use links. Check the copy finished without errors.
+3. In **the copy only**, rename `moved` to `moved.retired` in the file manager. Xed checks the exact name `moved`. Renaming it does not change encryption. To encrypt a plaintext copy directly, use the command instead.
+
+A manual copy skips the integrity checks and may bring back permissions you later withdrew. Clear unwanted permissions in **Recovery Preferences…** before opening files from those locations.
+
+#### Open the restored copy
+
+**If Xed already uses encrypted recovery and the copy is encrypted**, launch Xed and follow [Open Existing Encrypted Folder…](#encrypted-recovery) in **Unlock Recovery**. Select the copy and enter its password. You do not need to unlock the current folder.
+
+**For a plaintext copy, or if Xed currently uses plaintext recovery**, the ordinary folder field starts a move and requires an empty folder. To select an existing copy, keep Xed closed and use **dconf Editor** under `/com/github/tudo75/xed-sessionsaver-plugin/`. Record the old values first. If `pending-encrypted-directory` is nonempty, stop and resolve the interrupted move before changing settings.
+
+1. Set `keyring` to `false`. This turns off automatic unlock and leaves any stored key alone.
+2. Set `directory` to the copy's full absolute path. Do not use `~` or a shell variable. Double-check that the catalogs are directly inside that folder.
+3. For a **plaintext copy**, reset `encrypted-directory` to its empty default. **Future checkpoints will be plaintext too.** For an **encrypted copy**, set `encrypted-directory` to the same absolute path as `directory`. This setting takes precedence at startup.
+4. Start Xed and check **Manage Sessions…**. To undo the switch, quit Xed and restore the settings you recorded. Switching folders does not merge their contents.
+
+#### Match a disconnected draft to its source
+
+The command drops old drive, share and remote folder permissions from both catalogs. It keeps each file's saved location and identity when available. It does not log a list of private paths. Reapproving a location creates a new permission and may leave older drafts detached.
+
+1. Before using **Save As…**, expand the recovery set in **Manage Sessions…** (Ctrl+Alt+M). Check the file and folder, or use **Copy Path** (Ctrl+C) on the file or the whole session. Remote URIs are sanitized. Scratchpads have no location.
+2. A mount path can be reused. Verify the drive or server independently. If it is offline or uncertain, keep the draft and use **Save As…** to save a separate private file.
+3. Once you have the right source, compare it with your separate copy in a diff tool. For an available source in conflict, [Prepare Merge…](#missing-files-and-independent-edits) can also export the base, recovered and current text. Keep the original recovery folder until you have checked everything you need.
 
 ## Troubleshooting and rollback
 
