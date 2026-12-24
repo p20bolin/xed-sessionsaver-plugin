@@ -114,7 +114,9 @@ CI cannot replace these checks, so say in the pull request which of them you did
 - real SMB, NFS, SFTP and WebDAV servers, because CI only uses a WebDAV server on its own machine
 - Ubuntu, unless you start the run above, and other releases of Mint and LMDE
 
-The images are pinned in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). [`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
+The images are pinned in [`build-aux/ci-images.json`](build-aux/ci-images.json). Every Monday, the [CI images workflow](.github/workflows/ci-images.yml) looks for newer versions and opens a pull request if there are any. Choose **Approve workflows to run** on it to test them. To update the pins yourself, run `build-aux/update-ci-images.sh`, which needs Docker and `jq`. A new Mint or LMDE release is a new image, so add it to that file by hand.
+
+[`build-aux/ci-container.sh`](build-aux/ci-container.sh) sets up each container. It installs the packages listed above and the packaging tools, so keep the lists the same.
 
 ### Benchmarks
 
