@@ -312,6 +312,7 @@ int main (string[] args) {
         layout_tests (folder + "/layouts", local);
         routing_tests (folder + "/routes");
         manager_tests ();
+        preview_tests (folder + "/previews", local);
         decisions (folder, local);
         mounts (folder);
         vault_mounts (folder + "/vault-tests");

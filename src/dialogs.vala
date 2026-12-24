@@ -346,11 +346,15 @@ namespace SessionSaverPlugin {
         private bool refreshing;
         private bool refresh_again;
         private bool rebuilding;
+        private PreviewPane preview;
+        private int grown;
         private Gee.ArrayList<Gtk.Button> actions = new Gee.ArrayList<Gtk.Button> ();
         private Gee.HashSet<string> owners = new Gee.HashSet<string> ();
         private Gee.HashSet<string> expanded = new Gee.HashSet<string> ();
         private Catalog data;
         private File home = File.new_for_path (Environment.get_home_dir ());
+        private const int PREVIEW_HEIGHT = 230;
+        private const int TITLE_BAR = 40;
         private enum Col { ID, TYPE, SAVED, TITLE, TABS, STATE, WEIGHT, DOC, TOGGLE, TOOLTIP, PAD, URI }
 
         private string field (Gtk.TreeIter iter, Col key) {
@@ -432,6 +436,50 @@ namespace SessionSaverPlugin {
             actions[0].sensitive = actions[1].sensitive = actions[2].sensitive = s != null && !active;
             actions[3].sensitive = actions[5].sensitive = s != null && !locked;
             actions[4].sensitive = s != null && named (s);
+        }
+        private void update_preview () {
+            PreviewTab[] tabs = {};
+            if (preview.visible) view.get_selection ().selected_foreach ((model, path, iter) => {
+                var s = data.lookup (field (iter, Col.ID));
+                if (s == null) return;
+                Gtk.TreeIter parent;
+                string id = field (iter, Col.DOC);
+                if (!rows.iter_parent (out parent, iter)) parent = iter;
+                // Below its layout a row says only "Unsaved changes".
+                string label = field (parent, Col.TITLE);
+                var layout = data.lookup (str (s, "current_session_id"));
+                if (layout != null && !label.has_prefix (title (layout))) label = title (layout) + " · " + label;
+                for (uint i = 0; i < docs (s).get_length (); i++) {
+                    var d = docs (s).get_object_element (i);
+                    // A session with a single tab previews that tab.
+                    if (id == "" ? docs (s).get_length () > 1 : str (d, "document_id") != id) continue;
+                    var tab = new PreviewTab (s, d, tab_name (d).make_valid (), label);
+                    if (tabs.length == 0 || !tab.same (tabs[tabs.length - 1])) tabs += tab;
+                }
+            });
+            preview.select (tabs, num (data.root, "generation"));
+        }
+        // Give the preview its own height where the screen has room, so the
+        // list keeps its size. The rest comes out of the list.
+        private int room (int height) {
+            var parent = dialog.get_window () ?? w.window.get_window ();
+            var screen = dialog.get_screen ();
+            var area = screen.get_monitor_workarea (screen.get_monitor_at_window (parent));
+            return int.max (0, int.min (PREVIEW_HEIGHT, area.height - TITLE_BAR - height));
+        }
+        private void show_preview (bool show) {
+            if (show == preview.visible) return;
+            int width, height;
+            dialog.get_size (out width, out height);
+            if (show) grown = room (height);
+            preview.visible = show;
+            dialog.resize (width, show ? height + grown : int.max (1, height - grown));
+            update_preview ();
+        }
+        private static string tab_name (Json.Object d) {
+            string uri = str (d, "source_uri");
+            string name = str (d, "display_name");
+            return uri == "" ? name : File.new_for_uri (uri).get_basename () ?? name;
         }
         private void toggle (Gtk.TreePath path) {
             if (view.is_row_expanded (path)) view.collapse_row (path);
@@ -567,7 +615,21 @@ namespace SessionSaverPlugin {
             }
             var scroll = new Gtk.ScrolledWindow (null, null);
             scroll.add (view);
-            body.pack_start (scroll, true, true);
+            preview = new PreviewPane (w.core);
+            preview.visible = p.get_boolean ("preview");
+            if (preview.visible) {
+                grown = room (605);
+                dialog.set_default_size (935, 605 + grown);
+            }
+            var split = new Gtk.Paned (Gtk.Orientation.VERTICAL);
+            split.pack1 (scroll, true, false);
+            split.pack2 (preview, false, false);
+            // GtkPaned visits its second child first. Keep Tab in reading order.
+            var order = new List<Gtk.Widget> ();
+            order.append (scroll);
+            order.append (preview);
+            split.set_focus_chain (order);
+            body.pack_start (split, true, true);
             var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             string[] commands = {"_Open", "Open in _New Window", "_Append", "_Rename", "_Update…", "_Delete"};
             for (int i = 0; i < commands.length; i++) {
@@ -581,10 +643,23 @@ namespace SessionSaverPlugin {
             var collapse = new Gtk.Button.with_mnemonic ("_Collapse All");
             expand.clicked.connect (() => view.expand_all ());
             collapse.clicked.connect (() => view.collapse_all ());
+            var previews = new Gtk.ToggleButton.with_mnemonic ("_Preview");
+            previews.tooltip_text = "Show the unsaved text of the selected files and drafts";
+            p.bind ("preview", previews, "active", SettingsBindFlags.DEFAULT);
+            previews.toggled.connect (() => {
+                show_preview (previews.active);
+                // The arrow keys should move through the drafts next.
+                view.grab_focus ();
+            });
             ops.pack_end (collapse, false, false);
             ops.pack_end (expand, false, false);
+            ops.pack_end (previews, false, false);
             body.pack_end (ops, false, false);
-            view.get_selection ().changed.connect (() => { if (!rebuilding) update_actions (); });
+            view.get_selection ().changed.connect (() => {
+                if (rebuilding) return;
+                update_actions ();
+                update_preview ();
+            });
         }
         private void refresh () {
             if (!open) return;
@@ -659,6 +734,7 @@ namespace SessionSaverPlugin {
             foreach (var path in selected) selection.select_path (path);
             rebuilding = false;
             update_actions ();
+            update_preview ();
         }
 
         private void add_row (Listing list, Json.Object s, bool linked) {
@@ -693,13 +769,11 @@ namespace SessionSaverPlugin {
             for (uint i = 0; i < n; i++) {
                 var d = docs (s).get_object_element (i);
                 string uri = str (d, "source_uri");
-                string name = str (d, "display_name");
+                string name = tab_name (d);
                 string folder = "";
                 string full = "";
                 if (uri != "") {
-                    var file = File.new_for_uri (uri);
-                    name = file.get_basename () ?? name;
-                    var parent_dir = file.get_parent ();
+                    var parent_dir = File.new_for_uri (uri).get_parent ();
                     if (parent_dir != null) {
                         full = parent_dir.get_parse_name ();
                         var relative = home.get_relative_path (parent_dir);

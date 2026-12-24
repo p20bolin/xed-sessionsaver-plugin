@@ -45,6 +45,7 @@ taken up, then create an issue for it to track and agree on details.
 | Reading sources, conflicts, merge export | `source.vala`, `merge-export.vala` |
 | Which locations are covered | `mounts.vala`, `vault-mount.vala`, `network-share.vala`, `remote.vala`, `exclusions.vala` |
 | Named layouts, resume, waiting windows | `layout.vala`, `named-dialog.vala`, `reopen.vala`, `routing.vala` |
+| Draft previews in the manager | `preview.vala`, `preview-pane.vala` |
 | Selective revert, other dialogs | `revert.vala`, `privacy-dialog.vala`, `protection-dialog.vala` |
 
 `missing-xed-headers/` and `vapi/` are the Xed bindings the distribution does
@@ -137,7 +138,7 @@ meson compile -C build mount-lab            # before the four mount suites
 | Named layouts | `--layouts` |
 | Resume, opening, shared files | `--resume`, `--waiting` |
 | Close, logout, shutdown | `--lifecycle` |
-| Session manager, revert | `--manager`, `--revert` |
+| Session manager, previews, revert | `--manager`, `--revert` |
 | Exclusions, size limit, moving the store | `--privacy` |
 | Encryption, keyring | `--protected`, `--keyring` |
 | Mounts and shares (`mount-lab`) | `--mounts`, `--vaults`, `--removable`, `--shares` |

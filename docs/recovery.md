@@ -101,7 +101,7 @@ Xed counts pending changes against the current layout. An unchanged scratchpad s
 
 **The offered scratchpad can be older than the saved layout.** Suppose you save a layout with the text `a` and quit. If a plain launch resumes that window and you update the layout to `ab`, the same working set now holds `ab`.
 
-Opening a file or starting Xed with `--new-document` skips automatic resume. If you open the layout from **Manage Sessions** in that new window, update it to `ab` and quit, the first window still holds `a`. A plain launch with resume enabled reopens the newest eligible window. Opening the layout again from **Manage Sessions** can instead offer `a` because it now differs from the saved layout. The dialog shows the working set’s time only. Choose **Open Saved Version** for `ab` or **Resume Unsaved Work** for `a`. You can still retrieve the older set from **Manage Sessions** after opening the saved version.
+Opening a file or starting Xed with `--new-document` skips automatic resume. If you open the layout from **Manage Sessions** in that new window, update it to `ab` and quit, the first window still holds `a`. A plain launch with resume enabled reopens the newest eligible window. Opening the layout again from **Manage Sessions** can instead offer `a` because it now differs from the saved layout. The dialog shows the working set’s time only. Choose **Open Saved Version** for `ab` or **Resume Unsaved Work** for `a`. To check first, choose **Cancel** and [preview both](#previewing-drafts). You can still retrieve the older set from **Manage Sessions** after opening the saved version.
 
 When a resume skips some tabs because of exclusions or damage, Xed saves the recoverable tabs in a new working set. In the same step it marks the original **Set aside** in **Automatic**, even for an unnamed window. This keeps skipped drafts available without announcing the original as another waiting window on the next launch. If the window belonged to a named layout, reopening the name will offer any pending edits in the new copy. If Xed cannot save that copy or no tabs can be recovered, the original remains unchanged.
 
@@ -120,6 +120,14 @@ After you confirm a layout save, you can press Ctrl+Alt+S again even while Xed w
 Xed copies one full path per file row in list order. Selecting a file and its parent together includes the file once. If two selected sessions list the same file, its path appears once for each session. Session actions such as **Open**, **Rename** and **Delete** require a single session row.
 
 Scratchpads have no path. If the selection has no locations, your clipboard stays unchanged. Remote references use sanitized URIs. Local names containing line breaks or invalid UTF-8 use escaped file URIs to keep each entry on one line.
+
+<a id="previewing-drafts"></a>
+**Preview** — Choose **Preview** (Alt+P) to read unsaved text without opening the session. Select a file or draft with the mouse or the arrow keys and its text appears below the list. Select two, for example with Ctrl+click, to compare them side by side. A session with one tab can be selected directly. Xed remembers whether the preview is on.
+
+- The preview shows up to 200 lines or 16 KiB of the last checkpoint. For an edited file it starts near the first unsaved change and gives the line numbers. Open the session to see the rest.
+- You can select and copy text from the preview, but not edit it. Previewing never opens the original file or changes the session, even one in use by another window.
+- Files without unsaved changes have no stored text to show. Files you have excluded stay hidden. If the newest draft is damaged, the preview shows the earlier draft that Xed would recover and says so.
+- Anyone who can see your screen can read the preview. Turn it off before sharing your screen.
 
 With **Group by Type** and **All**, each named layout leads a block. Every associated recovery set with pending work has its own **Unsaved changes** row, newest checkpoint first. These rows remain visible when you collapse the layout. Clean sets follow them. An unresolved file moves the block into **Unresolved / Error**. The filters match individual records, including when a set and its layout appear under the same heading. **Current Window** includes the current name even if you never saved it yourself. Click Type, Saved, Session / File or Tabs to sort, then click again to reverse. Disable grouping for a global sort.
 

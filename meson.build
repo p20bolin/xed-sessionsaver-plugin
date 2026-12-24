@@ -62,7 +62,7 @@ subdir('data')
 
 store_sources = files(
     'src/vault.vala', 'src/protection.vapi', 'src/layout.vala', 'src/routing.vala',
-    'src/session.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala',
+    'src/session.vala', 'src/preview.vala', 'src/storage.vala', 'src/exclusions.vala', 'src/source.vala',
     'src/remote.vala', 'src/merge-export.vala', 'src/mounts.vala', 'src/network-share.vala', 'src/vault-mount.vala')
 store_deps = mount_dependencies + [dependency('gio-unix-2.0'), dependency('gee-0.8'), dependency('json-glib-1.0')]
 
@@ -72,7 +72,7 @@ restore_tool = executable('xed-recovery-restore', store_sources, 'tools/restore.
 store_tests = executable('store-tests', store_sources,
     ['tests/store.vala', 'tests/protection.vala',
      'tests/drafts.vala', 'tests/publication.vala', 'tests/mounts.vala', 'tests/network-share.vala', 'tests/vault-mount.vala', 'tests/remote.vala', 'tests/test-mounts.vala', 'tests/privacy.vala',
-     'tests/layout.vala', 'tests/routing.vala', 'tests/manager.vala'],
+     'tests/layout.vala', 'tests/routing.vala', 'tests/manager.vala', 'tests/preview.vala'],
     link_with: protection,
     dependencies: store_deps,
     vala_args: ['--pkg=posix'])

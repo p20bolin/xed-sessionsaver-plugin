@@ -742,6 +742,42 @@ namespace SessionSaverPlugin {
                 throw new IOError.INVALID_DATA ("Damaged recovery data. " + string.joinv ("\n", snap.recovery_notes.to_array ()));
             return snap;
         }
+        // Show one tab as restore() would recover it. The lock only keeps
+        // cleanup away from the objects. The set stays with its owner.
+        public DraftPreview preview (string id, string document_id, string[] filters,
+                                     Mounts? table = null) throws Error {
+            var guard = writer ();
+            var c = latest ();
+            var s = c.lookup (id);
+            var d = by_document (s)[document_id];
+            if (d == null) throw new IOError.NOT_FOUND ("This tab is no longer in the session.");
+            var result = new DraftPreview ();
+            result.saved_at = num (s, "saved_at");
+            if (str (d, "draft_object") == "") {
+                result.note = flag (d, "reference_only") ? "Only the location of this file is stored." :
+                    "No unsaved text is stored for this tab.";
+                return result;
+            }
+            // An excluded draft can remain stored. Leave it unread.
+            string uri = str (d, "source_uri");
+            if (uri != "" && !(table ?? mounts ()).inspect (uri, filters, d).covered) {
+                result.note = "Excluded from recovery.";
+                return result;
+            }
+            try {
+                result.page = new Excerpt (payload (d, "base"), payload (d, "draft"));
+                return result;
+            } catch (Error e) { /* Try the draft that a restore falls back to. */ }
+            result.note = "This draft is damaged and cannot be shown.";
+            var prior = previous_pair (s, d, c.fallback);
+            if (prior == null) return result;
+            try {
+                result.page = new Excerpt (payload (prior, "base"), payload (prior, "draft"));
+                result.saved_at = num (prior, "saved_at");
+                result.note = "The newest draft is damaged. This is the earlier draft that opening it would recover.";
+            } catch (Error e) { /* Neither version verifies. */ }
+            return result;
+        }
         private void trim (Catalog c, string active) throws Error {
             var clean = new Gee.ArrayList<Json.Object> ();
             int remaining = retention;
