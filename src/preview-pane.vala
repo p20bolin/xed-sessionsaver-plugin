@@ -55,22 +55,30 @@ namespace SessionSaverPlugin {
             heading.set_markup ("<b>%s</b>   %s".printf (Markup.escape_text (tab.name), Markup.escape_text (source)));
             heading.tooltip_text = tab.name + "\n" + source;
         }
+        public void clear () {
+            tab = null;
+            pending = false;
+            view.buffer.text = "";
+        }
         public void expect (PreviewTab next) {
+            // The page can hold the only reference to a tab it reloads.
             tab = next;
             pending = true;
+            view.buffer.text = "";
             head (0);
             caption.label = "Loading…";
-            view.buffer.text = "";
         }
         public void present (DraftPreview? result, string problem) {
             pending = false;
+            var page = result == null ? null : result.page;
+            string text = page == null ? "" : page.text;
+            // Keep the scroll position when a second check changes nothing.
+            if (view.buffer.text != text) view.buffer.text = text;
             caption.label = problem;
             if (result == null) return;
             head (result.saved_at);
             caption.label = result.note;
-            var page = result.page;
             if (page == null) return;
-            view.buffer.text = page.text;
             string lines = page.total == 1 ? "1 line" : "%d lines".printf (page.total);
             if (page.text == "" && page.total == 1) lines = "This draft is empty.";
             else if (page.first > 1 || page.last < page.total)
@@ -88,6 +96,9 @@ namespace SessionSaverPlugin {
         private Gtk.Label hint = new Gtk.Label ("Select a file or draft to see its unsaved text, or two to compare them.");
         private bool loading;
         private bool alive = true;
+        private int64 generation;
+        // Advances when a draft already shown or being read needs a new check.
+        private int round;
 
         public PreviewPane (Coordinator core) {
             Object (orientation: Gtk.Orientation.HORIZONTAL, spacing: 10, homogeneous: true);
@@ -100,18 +111,29 @@ namespace SessionSaverPlugin {
             pack_start (hint, true, true);
             show_all ();
             no_show_all = true;
-            select ({});
+            select ({}, 0);
+            core.settings.changed["exclude"].connect (rules_changed);
             destroy.connect (() => alive = false);
         }
-        public void select (PreviewTab[] tabs) {
+        // Another Xed process can exclude a file while its text is on screen.
+        private void rules_changed () {
+            if (!alive) return;
+            round++;
+            foreach (var page in pages) if (page.tab != null) page.expect (page.tab);
+            if (!loading) load.begin ();
+        }
+        public void select (PreviewTab[] tabs, int64 generation) {
+            // A catalog can also withdraw a drive, share or remote folder.
+            bool changed = this.generation != generation;
+            this.generation = generation;
+            if (changed) round++;
             int shown = tabs.length > pages.length ? 0 : tabs.length;
             hint.visible = shown == 0;
             for (int i = 0; i < pages.length; i++) {
                 pages[i].visible = i < shown;
-                if (i >= shown) {
-                    pages[i].tab = null;
-                    pages[i].pending = false;
-                } else if (!tabs[i].same (pages[i].tab)) pages[i].expect (tabs[i]);
+                if (i >= shown) pages[i].clear ();
+                else if (!tabs[i].same (pages[i].tab)) pages[i].expect (tabs[i]);
+                else if (changed) pages[i].pending = true;
             }
             if (!loading) load.begin ();
         }
@@ -124,6 +146,7 @@ namespace SessionSaverPlugin {
             PreviewPage? page = null;
             while (alive && (page = next ()) != null) {
                 var tab = page.tab;
+                int started = round;
                 var store = core.store;
                 var excluded = core.exclusions ();
                 DraftPreview? result = null;
@@ -131,7 +154,7 @@ namespace SessionSaverPlugin {
                 try {
                     yield core.run (() => { result = store.preview (tab.session_id, tab.document_id, excluded); });
                 } catch (Error e) { problem = e.message; }
-                if (alive && page.tab == tab) page.present (result, problem);
+                if (alive && page.tab == tab && started == round) page.present (result, problem);
             }
             loading = false;
         }

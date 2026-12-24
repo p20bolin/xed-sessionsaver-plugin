@@ -438,9 +438,8 @@ namespace SessionSaverPlugin {
             actions[4].sensitive = s != null && named (s);
         }
         private void update_preview () {
-            if (!preview.visible) return;
             PreviewTab[] tabs = {};
-            view.get_selection ().selected_foreach ((model, path, iter) => {
+            if (preview.visible) view.get_selection ().selected_foreach ((model, path, iter) => {
                 var s = data.lookup (field (iter, Col.ID));
                 if (s == null) return;
                 Gtk.TreeIter parent;
@@ -458,7 +457,7 @@ namespace SessionSaverPlugin {
                     if (tabs.length == 0 || !tab.same (tabs[tabs.length - 1])) tabs += tab;
                 }
             });
-            preview.select (tabs);
+            preview.select (tabs, num (data.root, "generation"));
         }
         // Give the preview its own height where the screen has room, so the
         // list keeps its size. The rest comes out of the list.

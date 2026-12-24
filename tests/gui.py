@@ -4098,15 +4098,26 @@ def manager_preview():
     # The list keeps its own shortcuts, and nothing here opened a session.
     keys('Home', 'Down', 'Control_L+c')
     assert read_clipboard() == str(path)
+    check_preview(top)
+
+    def hidden():
+        # With no text to copy, the path from the list stays on the clipboard.
+        keys('Control_L+c', 'Tab', 'Control_L+a', 'Control_L+c', 'Shift_L+Tab')
+        return read_clipboard() == str(path)
+
+    # Another process can exclude the file while its text is on screen.
+    settings([str(path)], 'exclude', SCHEMA)
+    wait_for(hidden, 'excluded text to disappear')
+    shot('preview-excluded')
+    settings([], 'exclude', SCHEMA)
+    check_preview(top)
     keys('Escape')
     assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
     # The choice is remembered. An excluded draft stays unread.
     settings([str(path)], 'exclude', SCHEMA)
     select_first(2, 1)
     time.sleep(.3)
-    shot('preview-excluded')
-    keys('Tab', 'Control_L+a', 'Control_L+c')
-    assert read_clipboard() == str(path), 'no text to copy'
+    assert hidden()
     keys('Escape')
     settings([], 'exclude', SCHEMA)
     settings('false', 'preview', SCHEMA)
