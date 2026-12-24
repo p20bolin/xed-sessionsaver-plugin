@@ -1,0 +1,66 @@
+# Build Xed from source on Ubuntu, then build and test the plugin with it.
+# Started by hand: Actions > Ubuntu > Run workflow. Not a required check.
+name: Ubuntu
+
+on:
+  workflow_dispatch:
+    inputs:
+      ubuntu:
+        description: Ubuntu release
+        type: choice
+        options: ['26.04', '24.04']
+        default: '26.04'
+      xed:
+        description: Xed tag, branch or commit, such as 3.9.5
+        required: true
+        type: string
+        default: master
+
+run-name: Ubuntu ${{ inputs.ubuntu }}, Xed ${{ inputs.xed }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-${{ github.ref }}-${{ inputs.ubuntu }}-${{ inputs.xed }}
+  cancel-in-progress: true
+
+jobs:
+  # The image follows Ubuntu's own updates. Nothing here gates a pull request,
+  # so a change in the image can fail this run without blocking anyone.
+  xed:
+    name: Build Xed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: ubuntu:${{ inputs.ubuntu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: linuxmint/xed
+          ref: ${{ inputs.xed }}
+          path: xed
+          persist-credentials: false
+      - name: Install Xed's build packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-ci-retries
+          apt-get update -q
+          apt-get install -q -y --no-install-recommends dpkg-dev
+          apt-get build-dep -q -y --no-install-recommends ./xed
+      - name: Build Xed's packages
+        run: cd xed && dpkg-buildpackage -us -uc -b
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xed-packages
+          path: '*.deb'
+          retention-days: 1
+
+  test:
+    name: Ubuntu ${{ inputs.ubuntu }}
+    needs: xed
+    uses: ./.github/workflows/mint.yml
+    with:
+      image: ubuntu:${{ inputs.ubuntu }}
+      id: ubuntu-${{ inputs.ubuntu }}
+      xed-packages: xed-packages
