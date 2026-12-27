@@ -75,7 +75,7 @@ namespace SessionSaverPlugin {
             request = id;
             if (id != "") {
                 target = c.lookup (id);
-                if (target == null) throw new IOError.NOT_FOUND ("Session is missing.");
+                if (target == null) throw new IOError.NOT_FOUND (_ ("Session is missing."));
                 if (!named (target)) {
                     if (store.in_use (target)) owners.add (target);
                     return;
@@ -113,7 +113,7 @@ namespace SessionSaverPlugin {
         public void verify (Route previous) throws Error {
             if (!owners.is_empty || !previous.owners.is_empty || target == null ||
                 !same (target, previous.target) || !same (pending, previous.pending))
-                throw new IOError.BUSY ("Session or ownership changed. Open it again to review the current work.");
+                throw new IOError.BUSY (_ ("Session or ownership changed. Open it again to review the current work."));
         }
     }
 }

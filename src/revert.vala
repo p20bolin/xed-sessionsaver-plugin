@@ -14,7 +14,7 @@ namespace SessionSaverPlugin {
         private string inode;
         private string device;
         public string label;
-        public string action = "Source unverified";
+        public string action = _ ("Source unverified");
         public bool scratch;
         public bool enabled;
         public bool selected;
@@ -29,13 +29,13 @@ namespace SessionSaverPlugin {
             string uri = str (info, "source_uri");
             label = uri == "" ? t.doc.get_short_name_for_display () : File.new_for_uri (uri).get_parse_name ();
             // Two appended versions may have the same pathname.
-            label = "Tab %d · ".printf (number) + (flag (info, "appended_copy") ? "Appended copy · " : "") + label;
+            label = _ ("Tab %d · %s").printf (number, flag (info, "appended_copy") ? _ ("Appended copy · %s").printf (label) : label);
             scratch = uri == "" && str (info, "origin") == "untitled" && t.doc.get_location () == null;
             if (t.opted_out || t.excluded) {
-                action = "Excluded from recovery";
+                action = _ ("Excluded from recovery");
             } else if (scratch) {
                 enabled = true;
-                action = "Discard draft";
+                action = _ ("Discard draft");
             } else {
                 verified = uri != "" && info.has_member ("uncertain") &&
                     !flag (info, "uncertain") && t.original != null && str (info, "source_sha256") != "";
@@ -46,7 +46,7 @@ namespace SessionSaverPlugin {
             if (!verified) return;
             var disk = new Disk (info, filters, mounts, limit);
             if (!disk.allowed || disk.status != "available") {
-                action = disk.allowed ? "Source " + disk.status : "Excluded from recovery";
+                action = disk.allowed ? source_label (disk.status) : _ ("Excluded from recovery");
                 return;
             }
             hash = disk.raw_hash;
@@ -54,7 +54,7 @@ namespace SessionSaverPlugin {
             device = disk.device;
             enabled = selected = true;
             action = hash != str (info, "source_sha256") || str (info, "source_status") == "conflict"
-                ? "Conflict · Use disk version" : "Reload from disk";
+                ? _ ("Conflict · Use disk version") : _ ("Reload from disk");
         }
 
         public string verify (string[] filters, Mounts mounts, string? loaded = null) throws Error {
@@ -65,9 +65,9 @@ namespace SessionSaverPlugin {
             source.remove_member ("bom_in_buffer");
             var disk = new Disk (source, filters, mounts, limit);
             if (!disk.allowed || disk.status != "available" || disk.text == null)
-                throw new IOError.FAILED ("Source " + disk.status);
+                throw new IOError.FAILED (source_label (disk.status));
             if (disk.raw_hash != hash || disk.inode != inode || disk.device != device)
-                throw new IOError.BUSY ("Source changed during review");
+                throw new IOError.BUSY (_ ("Source changed during review"));
             if (loaded != null && disk.bom) disk.establish (source, loaded);
             return disk.text;
         }
@@ -92,10 +92,10 @@ namespace SessionSaverPlugin {
             if (row.scratch) drafts++;
             else files++;
         }
-        string label = files == 1 ? "Revert 1 File" : "Revert %d Files".printf (files);
+        string label = dngettext (SCHEMA, "Revert %d File", "Revert %d Files", files).printf (files);
         if (drafts > 0) {
-            label = (files == 0 ? "" : label + " and ") +
-                (drafts == 1 ? "Discard 1 Draft" : "Discard %d Drafts".printf (drafts));
+            string discard = dngettext (SCHEMA, "Discard %d Draft", "Discard %d Drafts", drafts).printf (drafts);
+            label = files == 0 ? discard : _ ("%s and %s").printf (label, discard);
         }
         button.label = "_" + label;
         button.sensitive = files + drafts > 0;
@@ -108,20 +108,19 @@ namespace SessionSaverPlugin {
             reasons.add (row.action);
         }
         if (!reasons.is_empty) {
-            notice (parent, "None of the unsaved changes can be reverted here.\n\n" +
-                    string.joinv ("\n", reasons.to_array ()));
+            notice (parent, _ ("None of the unsaved changes can be reverted here.\n\n%s").printf (string.joinv ("\n", reasons.to_array ())));
             return false;
         }
-        var dialog = new Gtk.Dialog.with_buttons ("Revert Unsaved Files", parent,
-            Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, "_Cancel", Gtk.ResponseType.CANCEL);
-        var confirm = (Gtk.Button) dialog.add_button ("_Revert", Gtk.ResponseType.ACCEPT);
+        var dialog = new Gtk.Dialog.with_buttons (_ ("Revert Unsaved Files"), parent,
+            Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, _ ("_Cancel"), Gtk.ResponseType.CANCEL);
+        var confirm = (Gtk.Button) dialog.add_button (_ ("_Revert"), Gtk.ResponseType.ACCEPT);
         confirm.get_style_context ().add_class ("destructive-action");
         dialog.set_default_response (Gtk.ResponseType.CANCEL);
         var box = (Gtk.Box) dialog.get_content_area ();
         box.spacing = 12;
         box.border_width = 12;
-        var warning = new Gtk.Label ("You will lose the selected unsaved changes, including anything typed since resume.\n" +
-                                     "Reverted files stay open. Discarded drafts close.");
+        var warning = new Gtk.Label (_ ("You will lose the selected unsaved changes, including anything typed since resume.\n") +
+                                     _ ("Reverted files stay open. Discarded drafts close."));
         warning.xalign = 0;
         box.pack_start (warning, false, false);
 
@@ -135,13 +134,13 @@ namespace SessionSaverPlugin {
         var view = new Gtk.TreeView.with_model (model);
         view.enable_search = false;
         var check = new Gtk.CellRendererToggle ();
-        view.insert_column_with_attributes (-1, "Revert", check, "active", 0, "activatable", 1, "sensitive", 1);
+        view.insert_column_with_attributes (-1, C_ ("selection column", "Revert"), check, "active", 0, "activatable", 1, "sensitive", 1);
         var path = new Gtk.CellRendererText ();
         path.ellipsize = Pango.EllipsizeMode.MIDDLE;
         path.xpad = 6;
-        view.insert_column_with_attributes (-1, "Working document", path, "text", 2, "sensitive", 1);
+        view.insert_column_with_attributes (-1, _ ("Working document"), path, "text", 2, "sensitive", 1);
         view.get_column (1).expand = true;
-        view.insert_column_with_attributes (-1, "Action", new Gtk.CellRendererText (), "text", 3);
+        view.insert_column_with_attributes (-1, _ ("Action"), new Gtk.CellRendererText (), "text", 3);
         view.tooltip_column = 4;
         check.toggled.connect ((s) => {
             Gtk.TreeIter iter;

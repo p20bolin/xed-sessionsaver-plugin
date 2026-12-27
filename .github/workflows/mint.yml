@@ -45,6 +45,8 @@ jobs:
         run: |
           runuser -l tester -c 'cd plugin && meson setup build --prefix=/usr --buildtype=debugoptimized'
           runuser -l tester -c 'cd plugin && meson compile -C build'
+      - name: Check translations and plugin metadata
+        run: runuser -l tester -c 'cd plugin && /usr/bin/python3 tests/translations.py'
       - name: Build the simulated mounts for the GUI tests
         run: runuser -l tester -c 'cd plugin && meson compile -C build mount-lab'
       # Later jobs test exactly this build. tar keeps modes and timestamps,
@@ -97,7 +99,7 @@ jobs:
       matrix:
         # The suites depend on timing, so each one gets a runner to itself.
         suite: [default, layouts, resume, lifecycle, waiting, manager, revert, privacy,
-                protected, keyring, remote, mounts, vaults, removable, shares]
+                protected, keyring, localization, remote, mounts, vaults, removable, shares]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,6 +158,10 @@ jobs:
         run: runuser -l tester -c 'cd plugin && ./create-deb.sh'
       - name: Install the package
         run: apt-get install -y /home/tester/xed-sessionsaver-plugin_*.deb
+      - name: Check the installed Italian catalog and descriptor
+        run: |
+          descriptor=$(dpkg -L xed-sessionsaver-plugin | grep "/sessionsaver.plugin$")
+          /usr/bin/python3 tests/translations.py --package "$descriptor"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ inputs.id }}

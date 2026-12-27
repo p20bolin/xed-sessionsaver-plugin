@@ -66,7 +66,7 @@ namespace SessionSaverPlugin {
             pending = true;
             view.buffer.text = "";
             head (0);
-            caption.label = "Loading…";
+            caption.label = _ ("Loading…");
         }
         public void present (DraftPreview? result, string problem) {
             pending = false;
@@ -79,11 +79,11 @@ namespace SessionSaverPlugin {
             head (result.saved_at);
             caption.label = result.note;
             if (page == null) return;
-            string lines = page.total == 1 ? "1 line" : "%d lines".printf (page.total);
-            if (page.text == "" && page.total == 1) lines = "This draft is empty.";
+            string lines = dngettext (SCHEMA, "%d line", "%d lines", page.total).printf (page.total);
+            if (page.text == "" && page.total == 1) lines = _ ("This draft is empty.");
             else if (page.first > 1 || page.last < page.total)
-                lines = "Lines %d to %d of %d".printf (page.first, page.last, page.total);
-            if (page.skipped) lines += ", near the first unsaved change";
+                lines = _ ("Lines %d to %d of %d").printf (page.first, page.last, page.total);
+            if (page.skipped) lines = _ ("%s, near the first unsaved change").printf (lines);
             caption.label = result.note == "" ? lines : result.note + " " + lines;
         }
     }
@@ -93,7 +93,7 @@ namespace SessionSaverPlugin {
     internal class PreviewPane : Gtk.Box {
         private Coordinator core;
         private PreviewPage[] pages = {new PreviewPage (), new PreviewPage ()};
-        private Gtk.Label hint = new Gtk.Label ("Select a file or draft to see its unsaved text, or two to compare them.");
+        private Gtk.Label hint = new Gtk.Label (_ ("Select a file or draft to see its unsaved text, or two to compare them."));
         private bool loading;
         private bool alive = true;
         private int64 generation;

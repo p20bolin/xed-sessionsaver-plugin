@@ -4,10 +4,10 @@
 // Based on SessionSaver and Restore Tabs. Modified since 2026 in this fork.
 
 namespace SessionSaverPlugin {
-    internal const string ROOT_WARNING = "Recovery is disabled while Xed runs as root. This protects your user-owned recovery files. Save documents normally.";
+    internal unowned string root_warning () { return _ ("Recovery is disabled while Xed runs as root. This protects your user-owned recovery files. Save documents normally."); }
 
     internal void require_user (Posix.uid_t uid) throws Error {
-        if (uid == 0) throw new IOError.PERMISSION_DENIED (ROOT_WARNING);
+        if (uid == 0) throw new IOError.PERMISSION_DENIED (root_warning ());
     }
 
     internal bool private_file (Posix.Stat st) {
@@ -27,11 +27,11 @@ namespace SessionSaverPlugin {
             file = path;
             fd = Posix.open (path, Posix.O_RDWR | Posix.O_CREAT | Posix.O_NOFOLLOW | Posix.O_CLOEXEC, 0600);
             Posix.Stat st;
-            if (fd < 0) throw new IOError.FAILED ("Cannot open recovery lock.");
+            if (fd < 0) throw new IOError.FAILED (_ ("Cannot open recovery lock."));
             if (Posix.fstat (fd, out st) != 0 || !private_file (st))
-                throw new IOError.FAILED ("Cannot securely lock recovery storage.");
+                throw new IOError.FAILED (_ ("Cannot securely lock recovery storage."));
             if (flock (fd, wait ? 2 : 6) != 0)
-                throw new IOError.BUSY ("Recovery set is in use by another window.");
+                throw new IOError.BUSY (_ ("Recovery set is in use by another window."));
         }
         ~Lease () { if (fd >= 0) Posix.close (fd); }
     }
@@ -42,9 +42,9 @@ namespace SessionSaverPlugin {
     internal void private_dir (string path, bool create = true) throws Error {
         require_user (Posix.geteuid ());
         if (!Path.is_absolute (path) || Filename.canonicalize (path) != path || path == "/")
-            throw new IOError.INVALID_ARGUMENT ("Use an absolute recovery directory.");
+            throw new IOError.INVALID_ARGUMENT (_ ("Use an absolute recovery directory."));
         Posix.Stat root;
-        if (Posix.stat ("/", out root) != 0) throw new IOError.FAILED ("Cannot inspect root.");
+        if (Posix.stat ("/", out root) != 0) throw new IOError.FAILED (_ ("Cannot inspect root."));
         string part = "/";
         bool private_tree = false;
         foreach (var component in path.split ("/")) {
@@ -52,15 +52,15 @@ namespace SessionSaverPlugin {
             part = Path.build_filename (part, component);
             Posix.Stat st;
             if (Posix.lstat (part, out st) != 0) {
-                if (!create) throw new IOError.NOT_FOUND ("Cannot inspect the existing folder.");
+                if (!create) throw new IOError.NOT_FOUND (_ ("Cannot inspect the existing folder."));
                 if (Posix.mkdir (part, 0700) != 0 && Posix.errno != Posix.EEXIST)
-                    throw new IOError.FAILED ("Cannot create recovery directory %s", part);
-                if (Posix.lstat (part, out st) != 0) throw new IOError.FAILED ("Cannot inspect directory.");
+                    throw new IOError.FAILED (_ ("Cannot create recovery directory %s"), part);
+                if (Posix.lstat (part, out st) != 0) throw new IOError.FAILED (_ ("Cannot inspect directory."));
             }
             if (!Posix.S_ISDIR (st.st_mode) || (st.st_uid != Posix.geteuid () && st.st_uid != root.st_uid) ||
                 (!private_tree && (st.st_mode & 0022) != 0 && (st.st_mode & 01000) == 0) ||
                 (part == path && (st.st_uid != Posix.geteuid () || (st.st_mode & 07777) != 0700)))
-                throw new IOError.PERMISSION_DENIED ("Use a private directory (0700) with no symlinks. Check %s", part);
+                throw new IOError.PERMISSION_DENIED (_ ("Use a private directory (0700) with no symlinks. Check %s"), part);
             if (st.st_uid == Posix.geteuid () && (st.st_mode & 0077) == 0) private_tree = true;
         }
     }
@@ -69,24 +69,24 @@ namespace SessionSaverPlugin {
         Posix.Stat st;
         if (Posix.lstat (path, out st) != 0) {
             if (Posix.errno == Posix.ENOENT) return false;
-            throw new IOError.FAILED ("Cannot inspect recovery file.");
+            throw new IOError.FAILED (_ ("Cannot inspect recovery file."));
         }
         if (!private_file (st))
-            throw new IOError.PERMISSION_DENIED ("Unsafe recovery file. Check permissions and links.");
+            throw new IOError.PERMISSION_DENIED (_ ("Unsafe recovery file. Check permissions and links."));
         return true;
     }
     internal void durable (string path, string text) throws Error {
         regular (path);
         FileUtils.set_contents_full (path, text, -1,
             FileSetContentsFlags.CONSISTENT | FileSetContentsFlags.DURABLE, 0600);
-        if (!regular (path)) throw new IOError.FAILED ("Could not verify recovery file permissions.");
+        if (!regular (path)) throw new IOError.FAILED (_ ("Could not verify recovery file permissions."));
     }
     private string read_private (string path) throws Error {
-        if (!regular (path)) throw new IOError.NOT_FOUND ("Recovery data is missing.");
+        if (!regular (path)) throw new IOError.NOT_FOUND (_ ("Recovery data is missing."));
         string text;
         size_t len;
         FileUtils.get_contents (path, out text, out len);
-        if (len != text.length || !text.validate ()) throw new IOError.INVALID_DATA ("Damaged recovery data.");
+        if (len != text.length || !text.validate ()) throw new IOError.INVALID_DATA (_ ("Damaged recovery data."));
         return text;
     }
     internal delegate void Change (Catalog c) throws Error;
@@ -137,7 +137,7 @@ namespace SessionSaverPlugin {
                 duplicate (c.root.get_object_member ("remote_folders")) : new Json.Object ();
         }
         public Catalog configure_remotes (Json.Object expected, Json.Object selected) throws Error {
-            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            if (!encrypted) throw new IOError.PERMISSION_DENIED (_ ("Unlock encrypted recovery first."));
             // Resolve only newly selected connections, outside the writer lock.
             var grants = new Json.Object ();
             foreach (var parent in selected.get_members ()) {
@@ -149,7 +149,7 @@ namespace SessionSaverPlugin {
                     grants.set_string_member (parent, id);
                 else if (!expected.has_member (parent) && id == Remote.connection (parent))
                     grants.set_string_member (parent, Remote.grant (id));
-                else throw new IOError.BUSY ("Remote connection changed. Reopen Remote Folders.");
+                else throw new IOError.BUSY (_ ("Remote connection changed. Reopen Remote Folders."));
             }
             // Retain old nested IDs only while the encompassing tree is
             // selected. Clearing that tree revokes the whole group at once.
@@ -162,18 +162,18 @@ namespace SessionSaverPlugin {
             }
             return change ((c) => {
                 if (c.fallback || !remotes.equal (expected))
-                    throw new IOError.BUSY ("Remote permissions changed. Reopen Remote Folders.");
+                    throw new IOError.BUSY (_ ("Remote permissions changed. Reopen Remote Folders."));
                 c.root.set_object_member ("remote_folders", grants);
             });
         }
         public Catalog configure_mounts (Json.Object expected, Json.Object selected,
                                          Mounts? table = null, bool allow_markers = false,
                                          MountGroup kind = MountGroup.PROTECTED) throws Error {
-            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            if (!encrypted) throw new IOError.PERMISSION_DENIED (_ ("Unlock encrypted recovery first."));
             return change ((c) => {
                 var current = mounts ();
                 if (c.fallback || !current.registrations (kind).equal (expected))
-                    throw new IOError.BUSY ("Protected mounts changed. Reopen the list.");
+                    throw new IOError.BUSY (_ ("Protected mounts changed. Reopen the list."));
                 var sources = table ?? current;
                 var live = sources.candidates (kind);
                 // Editing one group must preserve the others, including
@@ -183,12 +183,12 @@ namespace SessionSaverPlugin {
                     var id = str (selected, root);
                     if (id == "" || approved.has_member (root) ||
                         (id != str (expected, root) && id != str (live, root)))
-                        throw new IOError.BUSY ("A volume changed. Reopen the list and check its identity.");
+                        throw new IOError.BUSY (_ ("A volume changed. Reopen the list and check its identity."));
                     if (kind != MountGroup.PROTECTED && !expected.has_member (root)) {
                         approved.set_string_member (root, MountGrant.prefix (kind) + uuid () + ":" + id);
                     } else if (kind == MountGroup.PROTECTED && id.has_prefix (VaultMount.OFFER)) {
                         if (!allow_markers || expected.has_member (root))
-                            throw new IOError.PERMISSION_DENIED ("Confirm vault registration first.");
+                            throw new IOError.PERMISSION_DENIED (_ ("Confirm vault registration first."));
                         approved.set_string_member (root, sources.enroll_vault (root, id));
                     } else approved.set_string_member (root, id);
                 }
@@ -201,13 +201,13 @@ namespace SessionSaverPlugin {
         }
 
         public Catalog reconnect_share (AddressChange offer, Mounts? table = null) throws Error {
-            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock encrypted recovery first.");
+            if (!encrypted) throw new IOError.PERMISSION_DENIED (_ ("Unlock encrypted recovery first."));
             return change ((c) => {
                 var live = table ?? mounts ();
                 live.registered = registrations;
                 live.addresses = addresses;
                 if (c.fallback || !offer.matches (live.address_change (offer.root)))
-                    throw new IOError.BUSY ("The network share changed again. Check the connection and retry.");
+                    throw new IOError.BUSY (_ ("The network share changed again. Check the connection and retry."));
                 var updated = duplicate (addresses);
                 string original = str (updated, offer.grant).split ("|")[0];
                 updated.set_string_member (offer.grant, original + "|" + offer.current);
@@ -217,7 +217,7 @@ namespace SessionSaverPlugin {
 
         private string read_record (string file) throws Error {
             if (encrypted) return vault.read (file);
-            if (require_encryption) throw new IOError.PERMISSION_DENIED ("Recovery is locked.");
+            if (require_encryption) throw new IOError.PERMISSION_DENIED (_ ("Recovery is locked."));
             return read_private (file);
         }
 
@@ -231,7 +231,7 @@ namespace SessionSaverPlugin {
         // when the header or both catalogs have disappeared.
         public void unlock (string? password) throws Error {
             require_encryption = true;
-            if (!regular (header)) throw new IOError.NOT_FOUND ("Recovery key.header is missing. Check the location or restore a complete backup.");
+            if (!regular (header)) throw new IOError.NOT_FOUND (_ ("Recovery key.header is missing. Check the location or restore a complete backup."));
             private_dir (path);
             var candidate = new Vault.unlock (private_bytes (header), password);
             vault = candidate;
@@ -241,7 +241,7 @@ namespace SessionSaverPlugin {
                 // Header authentication succeeded. Re-entering the same
                 // password cannot repair a missing or invalid catalog.
                 if (e is IOError.INVALID_DATA || e is IOError.NOT_FOUND)
-                    throw new IOError.INVALID_DATA ("Recovery key accepted, but no valid catalog is available. Check the recovery folder or restore a complete backup.");
+                    throw new IOError.INVALID_DATA (_ ("Recovery key accepted, but no valid catalog is available. Check the recovery folder or restore a complete backup."));
                 throw e;
             }
         }
@@ -250,7 +250,7 @@ namespace SessionSaverPlugin {
             Bytes wrapped;
             {
                 var guard = writer ();
-                if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
+                if (!encrypted) throw new IOError.PERMISSION_DENIED (_ ("Unlock recovery first."));
                 wrapped = vault.header;
             }
             // Secret Service can prompt the desktop user. Never block a
@@ -261,13 +261,13 @@ namespace SessionSaverPlugin {
 
         public void change_password (string old_password, string password) throws Error {
             var guard = writer ();
-            if (!encrypted) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
+            if (!encrypted) throw new IOError.PERMISSION_DENIED (_ ("Unlock recovery first."));
             var verified = new Vault.unlock (vault.header, old_password);
             var replacement = verified.rewrap (password);
             var next = new Vault.unlock (replacement, password);
             durable_bytes (header, replacement);
             if (replacement.compare (private_bytes (header)) != 0)
-                throw new IOError.INVALID_DATA ("Could not verify the new recovery header. Keep your backup and check the recovery folder.");
+                throw new IOError.INVALID_DATA (_ ("Could not verify the new recovery header. Keep your backup and check the recovery folder."));
             vault = next;
         }
         public Store (string dir = "", int version = 1) {
@@ -282,10 +282,10 @@ namespace SessionSaverPlugin {
             var marker = path + "/moved";
             if (regular (marker)) {
                 if (private_bytes (marker).compare (new Bytes ("incomplete".data)) == 0)
-                    throw new IOError.CLOSED ("This encrypted copy is incomplete. Retry from the original store into a different empty folder.");
+                    throw new IOError.CLOSED (_ ("This encrypted copy is incomplete. Retry from the original store into a different empty folder."));
                 if (selecting)
-                    throw new IOError.CLOSED ("This folder was retired when recovery moved. Choose the folder at the new location.");
-                throw new IOError.CLOSED ("Recovery location changed. Restart Xed.");
+                    throw new IOError.CLOSED (_ ("This folder was retired when recovery moved. Choose the folder at the new location."));
+                throw new IOError.CLOSED (_ ("Recovery location changed. Restart Xed."));
             }
         }
 
@@ -301,19 +301,19 @@ namespace SessionSaverPlugin {
             check_marker ();
             if (creating) {
                 if (regular (header) || regular (current) || regular (previous))
-                    throw new IOError.EXISTS ("Destination is in use.");
+                    throw new IOError.EXISTS (_ ("Destination is in use."));
             } else if (encrypted) {
                 if (vault.header.compare (private_bytes (header)) != 0)
-                    throw new IOError.CLOSED ("Recovery key changed. Restart Xed and unlock again.");
+                    throw new IOError.CLOSED (_ ("Recovery key changed. Restart Xed and unlock again."));
             } else if (require_encryption || regular (header)) {
-                throw new IOError.PERMISSION_DENIED ("Recovery is locked. Open Recovery Preferences to unlock it.");
+                throw new IOError.PERMISSION_DENIED (_ ("Recovery is locked. Open Recovery Preferences to unlock it."));
             }
             return guard;
         }
         protected virtual Posix.uid_t effective_uid () { return Posix.geteuid (); }
         public Lease claim (string wid) throws Error {
             require_user (effective_uid ());
-            if (!Uuid.string_is_valid (wid)) throw new IOError.INVALID_DATA ("Invalid window ID.");
+            if (!Uuid.string_is_valid (wid)) throw new IOError.INVALID_DATA (_ ("Invalid window ID."));
             private_dir (path + "/locks");
             return new Lease (path + "/locks/" + wid);
         }
@@ -414,7 +414,7 @@ namespace SessionSaverPlugin {
                     if (named (copy) || docs (copy).get_length () == 0 ||
                         layout != str (preview.selected (saved), "current_session_id") ||
                         (layout == "" && docs (copy).get_length () >= docs (s).get_length ()))
-                        throw new IOError.BUSY ("The session changed. Open it again.");
+                        throw new IOError.BUSY (_ ("The session changed. Open it again."));
                     source_guard = claim (str (s, "window_id"));
                     acquired = claim (str (copy, "window_id"));
                     if (layout != "") copy.set_string_member ("current_session_id", layout);
@@ -459,41 +459,41 @@ namespace SessionSaverPlugin {
         internal static Catalog decode_catalog (string text, int version, bool require_checksum = false) throws Error {
             var node = Json.from_string (text);
             if (node == null || node.get_node_type () != Json.NodeType.OBJECT)
-                throw new IOError.INVALID_DATA ("Invalid recovery catalog.");
+                throw new IOError.INVALID_DATA (_ ("Invalid recovery catalog."));
             var c = new Catalog ();
             c.root = node.get_object ();
             if (c.root.has_member ("checksum")) {
                 var checksum = str (c.root, "checksum");
                 c.root.remove_member ("checksum");
                 if (digest (encode (c.root)) != checksum)
-                    throw new IOError.INVALID_DATA ("Recovery catalog checksum mismatch.");
+                    throw new IOError.INVALID_DATA (_ ("Recovery catalog checksum mismatch."));
             } else if (require_checksum)
-                throw new IOError.INVALID_DATA ("Recovery catalog checksum missing.");
+                throw new IOError.INVALID_DATA (_ ("Recovery catalog checksum missing."));
             if (num (c.root, "version") != version)
-                throw new IOError.NOT_SUPPORTED ("Recovery folder uses version %lld. This build requires version %d. Choose a separate empty folder.".printf (
-                    num (c.root, "version"), version));
+                throw new IOError.NOT_SUPPORTED (_ ("Recovery folder uses version %s. This build requires version %d. Choose a separate empty folder.").printf (
+                    num (c.root, "version").to_string (), version));
             if (!c.root.has_member ("sessions") || !c.root.has_member ("named_save_history") ||
-                !c.root.has_member ("generation")) throw new IOError.INVALID_DATA ("Incomplete catalog.");
+                !c.root.has_member ("generation")) throw new IOError.INVALID_DATA (_ ("Incomplete catalog."));
             c.sessions = c.root.get_object_member ("sessions");
             c.events = c.root.get_array_member ("named_save_history");
-            if (c.sessions == null || c.events == null) throw new IOError.INVALID_DATA ("Invalid records.");
+            if (c.sessions == null || c.events == null) throw new IOError.INVALID_DATA (_ ("Invalid records."));
             foreach (var id in c.sessions.get_members ()) {
                 var s = c.lookup (id);
                 if (!Uuid.string_is_valid (id) || s == null || str (s, "session_id") != id ||
                     !s.has_member ("documents") || docs (s) == null)
-                    throw new IOError.INVALID_DATA ("Invalid session.");
+                    throw new IOError.INVALID_DATA (_ ("Invalid session."));
                 if (version == 2 && named (s)) validate_layout (s);
                 for (uint i = 0; i < docs (s).get_length (); i++) {
                     var d = docs (s).get_object_element (i);
                     if (d == null || !Uuid.string_is_valid (str (d, "document_id")) ||
                         (flag (d, "modified") && str (d, "draft_object") == ""))
-                        throw new IOError.INVALID_DATA ("Invalid recovery document.");
+                        throw new IOError.INVALID_DATA (_ ("Invalid recovery document."));
                     if (d.has_member ("previous_draft")) {
                         var node_before = d.get_member ("previous_draft");
                         if (node_before.get_node_type () != Json.NodeType.OBJECT ||
                             !same_series (d, node_before.get_object ()) ||
                             node_before.get_object ().has_member ("previous_draft"))
-                            throw new IOError.INVALID_DATA ("Invalid draft history.");
+                            throw new IOError.INVALID_DATA (_ ("Invalid draft history."));
                     }
                 }
             }
@@ -502,7 +502,7 @@ namespace SessionSaverPlugin {
                 var e = c.events.get_object_element (i);
                 if (e == null || !Uuid.string_is_valid (str (e, "window_id")) ||
                     c.lookup (str (e, "session_id")) == null || num (e, "sequence") <= seq)
-                    throw new IOError.INVALID_DATA ("Invalid named save history.");
+                    throw new IOError.INVALID_DATA (_ ("Invalid named save history."));
                 seq = num (e, "sequence");
             }
             return c;
@@ -524,7 +524,7 @@ namespace SessionSaverPlugin {
         }
         private Catalog latest () throws Error {
             if (!regular (current) && !regular (previous)) {
-                if (encrypted) throw new IOError.INVALID_DATA ("Encrypted recovery catalogs are missing.");
+                if (encrypted) throw new IOError.INVALID_DATA (_ ("Encrypted recovery catalogs are missing."));
                 return new Catalog (version);
             }
             Catalog c;
@@ -598,7 +598,7 @@ namespace SessionSaverPlugin {
             if (rotate) publish_file (previous, read_record (current));
             if (verify != null) verify ();
             if (exclusions != null && (!exclusions.equal (policy.get_value ("exclude")) || size_limit != limit))
-                throw new IOError.BUSY ("Recovery preferences changed. Retry the operation.");
+                throw new IOError.BUSY (_ ("Recovery preferences changed. Retry the operation."));
             publish_file (current, manifest);
             load_registrations (c);
             if (expired != null && !expired.is_empty) {
@@ -632,9 +632,9 @@ namespace SessionSaverPlugin {
             return refs;
         }
         private string fetch (string id, string hash) throws Error {
-            if (!Uuid.string_is_valid (id)) throw new IOError.INVALID_DATA ("Invalid recovery object ID.");
+            if (!Uuid.string_is_valid (id)) throw new IOError.INVALID_DATA (_ ("Invalid recovery object ID."));
             var text = read_record (objects + "/" + id);
-            if (digest (text) != hash) throw new IOError.INVALID_DATA ("Recovery checksum mismatch.");
+            if (digest (text) != hash) throw new IOError.INVALID_DATA (_ ("Recovery checksum mismatch."));
             return text;
         }
         public string? payload (Json.Object d, string kind) throws Error {
@@ -709,11 +709,11 @@ namespace SessionSaverPlugin {
             var guard = writer ();
             var c = latest ();
             var s = c.lookup (id);
-            if (s == null) throw new IOError.NOT_FOUND ("Session is missing.");
+            if (s == null) throw new IOError.NOT_FOUND (_ ("Session is missing."));
             var record = duplicate (s);
             record.set_array_member ("documents", new Json.Array ());
             var snap = new Snapshot (record);
-            if (c.fallback) snap.recovery_notes.add ("Using the previous catalog.");
+            if (c.fallback) snap.recovery_notes.add (_ ("Using the previous catalog."));
             for (uint i = 0; i < docs (s).get_length (); i++) {
                 var d = docs (s).get_object_element (i);
                 try {
@@ -725,21 +725,21 @@ namespace SessionSaverPlugin {
                 if (prior != null) {
                     try {
                         load_pair (snap, prior);
-                        string version = "generation " + num (prior, "saved_generation").to_string ();
+                        string version = _ ("generation %s").printf (num (prior, "saved_generation").to_string ());
                         int64 saved_at = num (prior, "saved_at");
                         if (saved_at > 0) {
                             var local = new DateTime.from_unix_local (saved_at / 1000000);
-                            if (local != null) version = local.format ("%Y-%m-%d %H:%M:%S %Z") + ", " + version;
+                            if (local != null) version = local.format (_ ("%Y-%m-%d %H:%M:%S %Z")) + ", " + version;
                         }
-                        snap.recovery_notes.add ("%s — recovered the previous draft (%s).".printf (label, version));
+                        snap.recovery_notes.add (_ ("%s — recovered the previous draft (%s).").printf (label, version));
                         continue;
                     } catch (Error e) { /* Leave both versions in the original session. */ }
                 }
-                snap.recovery_notes.add (label + " — no verified draft available. Skipped this tab.");
+                snap.recovery_notes.add (_ ("%s — no verified draft available. Skipped this tab.").printf (label));
             }
             damaged = !snap.recovery_notes.is_empty;
             if (damaged && docs (record).get_length () == 0)
-                throw new IOError.INVALID_DATA ("Damaged recovery data. " + string.joinv ("\n", snap.recovery_notes.to_array ()));
+                throw new IOError.INVALID_DATA (_ ("Damaged recovery data. %s").printf (string.joinv ("\n", snap.recovery_notes.to_array ())));
             return snap;
         }
         // Show one tab as restore() would recover it. The lock only keeps
@@ -750,31 +750,31 @@ namespace SessionSaverPlugin {
             var c = latest ();
             var s = c.lookup (id);
             var d = by_document (s)[document_id];
-            if (d == null) throw new IOError.NOT_FOUND ("This tab is no longer in the session.");
+            if (d == null) throw new IOError.NOT_FOUND (_ ("This tab is no longer in the session."));
             var result = new DraftPreview ();
             result.saved_at = num (s, "saved_at");
             if (str (d, "draft_object") == "") {
-                result.note = flag (d, "reference_only") ? "Only the location of this file is stored." :
-                    "No unsaved text is stored for this tab.";
+                result.note = flag (d, "reference_only") ? _ ("Only the location of this file is stored.") :
+                    _ ("No unsaved text is stored for this tab.");
                 return result;
             }
             // An excluded draft can remain stored. Leave it unread.
             string uri = str (d, "source_uri");
             if (uri != "" && !(table ?? mounts ()).inspect (uri, filters, d).covered) {
-                result.note = "Excluded from recovery.";
+                result.note = _ ("Excluded from recovery.");
                 return result;
             }
             try {
                 result.page = new Excerpt (payload (d, "base"), payload (d, "draft"));
                 return result;
             } catch (Error e) { /* Try the draft that a restore falls back to. */ }
-            result.note = "This draft is damaged and cannot be shown.";
+            result.note = _ ("This draft is damaged and cannot be shown.");
             var prior = previous_pair (s, d, c.fallback);
             if (prior == null) return result;
             try {
                 result.page = new Excerpt (payload (prior, "base"), payload (prior, "draft"));
                 result.saved_at = num (prior, "saved_at");
-                result.note = "The newest draft is damaged. This is the earlier draft that opening it would recover.";
+                result.note = _ ("The newest draft is damaged. This is the earlier draft that opening it would recover.");
             } catch (Error e) { /* Neither version verifies. */ }
             return result;
         }
@@ -830,7 +830,7 @@ namespace SessionSaverPlugin {
         public Catalog checkpoint (Snapshot snap, int64 expected, Checkpoint mode,
                                    Cancellable? guard = null) throws Error {
             if (mode == Checkpoint.PAIRED || (version == 2 && named (snap.record)))
-                throw new IOError.INVALID_ARGUMENT ("Use the named layout transaction.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Use the named layout transaction."));
             return publish ((c) => {
                 guard?.set_error_if_cancelled ();
                 return apply_snapshot (c, snap, expected, mode);
@@ -842,7 +842,7 @@ namespace SessionSaverPlugin {
                 guard.set_error_if_cancelled ();
                 var s = c.lookup (id);
                 if (s == null || named (s) || num (s, "generation") != expected)
-                    throw new IOError.BUSY ("The working set changed before closing.");
+                    throw new IOError.BUSY (_ ("The working set changed before closing."));
                 if (docs (s).get_length () == 0) c.drop (id);
                 else {
                     s.set_int_member ("closed_at", now ());
@@ -875,14 +875,14 @@ namespace SessionSaverPlugin {
             if (version != 2 || !named (layout.record) || docs (layout.record).get_length () == 0 ||
                 !held.owns (path + "/locks/" + wid) || (working != null &&
                 (named (working.record) || str (working.record, "window_id") != wid)))
-                throw new IOError.INVALID_ARGUMENT ("Invalid layout or window lease.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Invalid layout or window lease."));
             validate_layout (layout.record);
             for (uint i = 0; i < docs (layout.record).get_length (); i++) {
                 var d = docs (layout.record).get_object_element (i);
                 string key = str (d, "document_id");
                 if (layout.payloads.has_key (key + "base") ||
                     (str (d, "source_uri") != "" && layout.payloads.has_key (key + "draft")))
-                    throw new IOError.INVALID_ARGUMENT ("Named layouts cannot store file contents.");
+                    throw new IOError.INVALID_ARGUMENT (_ ("Named layouts cannot store file contents."));
             }
             return publish ((c) => {
                 verify ();
@@ -901,7 +901,7 @@ namespace SessionSaverPlugin {
             var s = snap.record;
             var before = c.lookup (str (s, "session_id"));
             if ((before == null ? 0 : num (before, "generation")) != expected)
-                throw new IOError.BUSY ("Session changed. Refresh and confirm again.");
+                throw new IOError.BUSY (_ ("Session changed. Refresh and confirm again."));
             // A queued capture may have been taken before a privacy change.
             // Recheck under the catalog lock, including new sessions which
             // have no prior generation against which to detect a stale write.
@@ -923,14 +923,14 @@ namespace SessionSaverPlugin {
                 if (uri != "" && !uri.has_prefix ("file:///")) {
                     if ((!named (s) || !flag (d, "reference_only")) &&
                         (!encrypted || !Remote.authorized (d, remotes)))
-                        throw new IOError.PERMISSION_DENIED ("Remote folder permission changed. Check Recovery Preferences.");
+                        throw new IOError.PERMISSION_DENIED (_ ("Remote folder permission changed. Check Recovery Preferences."));
                 } else if (binding != "" && (!encrypted || binding != str (registrations, str (d, "source_mount"))))
-                    throw new IOError.PERMISSION_DENIED ("Protected mount permission changed. Check Recovery Preferences.");
+                    throw new IOError.PERMISSION_DENIED (_ ("Protected mount permission changed. Check Recovery Preferences."));
                 foreach (var kind in new string[] {"base","draft"}) {
                     string? text = snap.payloads[str (d, "document_id") + kind];
                     if (text == null) continue;
                     if (policy != null && text.length > limit)
-                        throw new IOError.BUSY ("Document size limit changed. Retry the checkpoint.");
+                        throw new IOError.BUSY (_ ("Document size limit changed. Retry the checkpoint."));
                     string hash = digest (text);
                     string? obj = index[hash];
                     if (obj != null) {
@@ -994,9 +994,9 @@ namespace SessionSaverPlugin {
                 var id = str (entry, "session_id");
                 var s = c.lookup (id);
                 if (s == null || num (s, "generation") != num (entry, "generation"))
-                    throw new IOError.BUSY ("Session changed. Refresh the list.");
+                    throw new IOError.BUSY (_ ("Session changed. Refresh the list."));
                 if (preserve_for != null) {
-                    if (version == 2) throw new IOError.NOT_SUPPORTED ("Open the set and save its layout.");
+                    if (version == 2) throw new IOError.NOT_SUPPORTED (_ ("Open the set and save its layout."));
                     var copy = duplicate (s);
                     var tabs = new Json.Array ();
                     for (uint i = 0; i < docs (s).get_length (); i++) {
@@ -1030,7 +1030,7 @@ namespace SessionSaverPlugin {
             if (uri == "") return;
             var safe = safe_location (uri);
             if (safe == null || explicitly_excluded (safe, rules, table, d) || known_exclusion (d, rules, table))
-                throw new IOError.BUSY ("File exclusions changed. Retry the checkpoint.");
+                throw new IOError.BUSY (_ ("File exclusions changed. Retry the checkpoint."));
         }
 
         public ExclusionReview review_exclusions (string[] dirs, Gee.List<Lease> owned,
@@ -1038,7 +1038,7 @@ namespace SessionSaverPlugin {
             var guard = writer ();
             var c = latest ();
             if (c.fallback)
-                throw new IOError.INVALID_DATA ("Repair the damaged catalog before removing records.");
+                throw new IOError.INVALID_DATA (_ ("Repair the damaged catalog before removing records."));
             Catalog? prior = regular (previous) ? parse (previous) : null;
             var review = new ExclusionReview (dirs);
             var guards = new Gee.ArrayList<Lease> ();
@@ -1046,11 +1046,11 @@ namespace SessionSaverPlugin {
             bool old_changed = prior != null && review.scan (this, prior, "previous", owned, guards);
             if (confirmed == null) return review;
             if (!review.same_scope (confirmed))
-                throw new IOError.BUSY ("The matching records or their owners changed. Review them again.");
+                throw new IOError.BUSY (_ ("The matching records or their owners changed. Review them again."));
             if (policy != null) {
                 var active = policy.get_strv ("exclude");
                 foreach (var rule in dirs)
-                    if (!(rule in active)) throw new IOError.BUSY ("Exclusions changed. Review them again.");
+                    if (!(rule in active)) throw new IOError.BUSY (_ ("Exclusions changed. Review them again."));
             }
             publish_cleanup (c, prior, changed, old_changed);
             usage_locked (c, true);
@@ -1065,12 +1065,12 @@ namespace SessionSaverPlugin {
                 var backup = prior ?? c;
                 publish_file (previous, serialize (backup));
                 if (encode (parse (previous).root) != encode (backup.root))
-                    throw new IOError.INVALID_DATA ("Could not verify the previous recovery catalog.");
+                    throw new IOError.INVALID_DATA (_ ("Could not verify the previous recovery catalog."));
             }
             if (changed) {
                 publish_file (current, serialize (c));
                 if (encode (parse (current).root) != encode (c.root))
-                    throw new IOError.INVALID_DATA ("Could not verify the current recovery catalog.");
+                    throw new IOError.INVALID_DATA (_ ("Could not verify the current recovery catalog."));
             }
         }
 
@@ -1079,7 +1079,7 @@ namespace SessionSaverPlugin {
             var s = c.lookup (id);
             if (s == null) return false;
             if (named (s) || str (s, "window_id") != wid)
-                throw new IOError.BUSY ("This recovery set belongs to another window.");
+                throw new IOError.BUSY (_ ("This recovery set belongs to another window."));
             var keep = new Json.Array ();
             for (uint i = 0; i < docs (s).get_length (); i++) {
                 var d = docs (s).get_object_element (i);
@@ -1105,11 +1105,11 @@ namespace SessionSaverPlugin {
             var guard = writer ();
             var c = latest ();
             if (version != 2 || c.fallback)
-                throw new IOError.INVALID_DATA ("Repair the recovery catalog before removing records.");
+                throw new IOError.INVALID_DATA (_ ("Repair the recovery catalog before removing records."));
             var owner = held ?? claim (wid);
             var s = c.lookup (id);
             if (!owner.owns (path + "/locks/" + wid) || (s == null ? 0 : num (s, "generation")) != expected)
-                throw new IOError.BUSY ("The recovery set changed. Retry after checking Manage Sessions.");
+                throw new IOError.BUSY (_ ("The recovery set changed. Retry after checking Manage Sessions."));
             Catalog? prior = regular (previous) ? parse (previous) : null;
             var removed = new Gee.HashMap<string,string> ();
             bool changed = remove_tab (c, id, wid, doc_id, held != null, removed);
@@ -1123,7 +1123,7 @@ namespace SessionSaverPlugin {
                         if (keep.has_key (key) || !Uuid.string_is_valid (key)) continue;
                         string file = objects + "/" + key;
                         if (regular (file) && FileUtils.unlink (file) != 0)
-                            throw new IOError.FAILED ("Could not remove unused recovery objects.");
+                            throw new IOError.FAILED (_ ("Could not remove unused recovery objects."));
                     }
                 }
                 return c;
@@ -1141,7 +1141,7 @@ namespace SessionSaverPlugin {
         }
         private int64 usage_locked (Catalog c, bool clean) throws Error {
             if (clean && c.fallback)
-                throw new IOError.INVALID_DATA ("Repair the damaged catalog before cleaning unused objects.");
+                throw new IOError.INVALID_DATA (_ ("Repair the damaged catalog before cleaning unused objects."));
             var refs = references (c);
             if (regular (previous)) refs.set_all (references (parse (previous)));
             var dir = Dir.open (objects);
@@ -1152,7 +1152,7 @@ namespace SessionSaverPlugin {
                 if (!Uuid.string_is_valid (id) || !regular (file)) continue;
                 if (clean && !refs.has_key (id)) {
                     if (FileUtils.unlink (file) != 0)
-                        throw new IOError.FAILED ("Cleanup incomplete. Retry removing unused objects.");
+                        throw new IOError.FAILED (_ ("Cleanup incomplete. Retry removing unused objects."));
                     continue;
                 }
                 Posix.Stat st;
@@ -1169,26 +1169,26 @@ namespace SessionSaverPlugin {
             vault = key;
             durable_bytes (header, key.header);
             if (key.header.compare (private_bytes (header)) != 0)
-                throw new IOError.INVALID_DATA ("Recovery key verification failed.");
+                throw new IOError.INVALID_DATA (_ ("Recovery key verification failed."));
         }
 
         private void finish_encrypted () throws Error {
             if (FileUtils.unlink (path + "/moved") != 0)
-                throw new IOError.FAILED ("Could not finalize the new encrypted store.");
+                throw new IOError.FAILED (_ ("Could not finalize the new encrypted store."));
             int fd = Posix.open (path, Posix.O_RDONLY | Posix.O_DIRECTORY | Posix.O_NOFOLLOW);
             bool synced = fd >= 0 && Posix.fsync (fd) == 0;
             if (fd >= 0) Posix.close (fd);
-            if (!synced) throw new IOError.FAILED ("Cannot sync encrypted directory.");
+            if (!synced) throw new IOError.FAILED (_ ("Cannot sync encrypted directory."));
         }
 
         // Only the candidate is inspected. The configured folder can be on
         // an absent volume. Never bootstrap a missing or plaintext candidate.
         public Store open_encrypted (string destination, string password) throws Error {
             if (!Path.is_absolute (destination) || below (destination, path) || below (path, destination))
-                throw new IOError.INVALID_ARGUMENT ("Choose a separate encrypted recovery folder.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Choose a separate encrypted recovery folder."));
             Posix.Stat st;
             if (Posix.lstat (destination, out st) != 0)
-                throw new IOError.NOT_FOUND ("Recovery folder not found. Check that the volume is mounted.");
+                throw new IOError.NOT_FOUND (_ ("Recovery folder not found. Check that the volume is mounted."));
             private_dir (destination);
             var dest = new Store (destination, version);
             dest.check_marker (true);
@@ -1202,10 +1202,10 @@ namespace SessionSaverPlugin {
         // when the old volume is absent. Do not import legacy paths either.
         public Store start_encrypted (string destination, string password) throws Error {
             if (below (destination, path) || below (path, destination))
-                throw new IOError.INVALID_ARGUMENT ("Choose a separate empty recovery folder.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Choose a separate empty recovery folder."));
             private_dir (destination);
             if (Dir.open (destination).read_name () != null)
-                throw new IOError.EXISTS ("Choose an empty recovery directory.");
+                throw new IOError.EXISTS (_ ("Choose an empty recovery directory."));
             var dest = new Store (destination, version);
             var guard = dest.writer (false, true);
             dest.begin_encrypted (new Vault.create (password));
@@ -1214,7 +1214,7 @@ namespace SessionSaverPlugin {
             empty.root.set_boolean_member ("imported", true);
             dest.publish_file (dest.current, serialize (empty));
             if (encode (dest.parse (dest.current).root) != encode (empty.root))
-                throw new IOError.INVALID_DATA ("New encrypted catalog verification failed.");
+                throw new IOError.INVALID_DATA (_ ("New encrypted catalog verification failed."));
             dest.finish_encrypted ();
             dest.policy = policy;
             dest.retention = retention;
@@ -1225,16 +1225,16 @@ namespace SessionSaverPlugin {
                               string? password = null, Verify? before_mark = null) throws Error {
             var dest = new Store (destination, version);
             if (password != null && (dest.path == path || encrypted))
-                throw new IOError.INVALID_ARGUMENT ("Encrypt into a separate empty recovery directory.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Encrypt into a separate empty recovery directory."));
             if (dest.path == path) return this;
             var guard = writer ();
             var source = latest ();
-            if (source.fallback) throw new IOError.INVALID_DATA ("Repair damaged catalog before moving.");
+            if (source.fallback) throw new IOError.INVALID_DATA (_ ("Repair damaged catalog before moving."));
             if (dest.path.has_prefix (path + "/") || path.has_prefix (dest.path + "/"))
-                throw new IOError.INVALID_ARGUMENT ("Choose a separate empty folder.");
+                throw new IOError.INVALID_ARGUMENT (_ ("Choose a separate empty folder."));
             private_dir (dest.path);
             if (Dir.open (dest.path).read_name () != null)
-                throw new IOError.EXISTS ("Choose an empty recovery directory.");
+                throw new IOError.EXISTS (_ ("Choose an empty recovery directory."));
             var locks = Dir.open (path + "/locks");
             string? wid;
             while ((wid = locks.read_name ()) != null) {
@@ -1256,11 +1256,11 @@ namespace SessionSaverPlugin {
             if (prior != null) {
                 output.publish_file (dest.previous, serialize (prior));
                 if (encode (dest.parse (dest.previous).root) != encode (prior.root))
-                    throw new IOError.INVALID_DATA ("Previous catalog verification failed.");
+                    throw new IOError.INVALID_DATA (_ ("Previous catalog verification failed."));
             }
             output.publish_file (dest.current, serialize (source));
             if (encode (dest.parse (dest.current).root) != encode (source.root))
-                throw new IOError.INVALID_DATA ("Destination verification failed.");
+                throw new IOError.INVALID_DATA (_ ("Destination verification failed."));
             dest.load_registrations (source);
             dest.retention = retention;
             dest.policy = policy;

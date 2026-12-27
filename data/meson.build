@@ -5,6 +5,8 @@ i18n.merge_file(
     output: 'sessionsaver.plugin',
     po_dir: join_paths(meson.source_root(), 'po'),
     type: 'desktop',
+    # gettext 0.21 replaces the default desktop keywords when adding Description.
+    args: ['--keyword=Name', '--keyword=Description', '--keyword=Comment'],
     install: true,
     install_dir: pluginslibdir,
 )

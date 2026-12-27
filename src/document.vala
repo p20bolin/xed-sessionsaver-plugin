@@ -168,8 +168,8 @@ namespace SessionSaverPlugin {
             if (size_bar != null) return;
             size_bar = new Gtk.InfoBar ();
             size_bar.message_type = Gtk.MessageType.WARNING;
-            var label = new Gtk.Label ("Over size limit — edits not recovered");
-            label.tooltip_text = "Save normally or use Save As. Recovery keeps the last eligible checkpoint.";
+            var label = new Gtk.Label (_ ("Over size limit — edits not recovered"));
+            label.tooltip_text = _ ("Save normally or use Save As. Recovery keeps the last eligible checkpoint.");
             size_bar.get_content_area ().add (label);
             tab.pack_start (size_bar, false, false);
             tab.reorder_child (size_bar, 0);
@@ -245,7 +245,7 @@ namespace SessionSaverPlugin {
                 }
                 if (disk.allowed && (disk.mount.blocked || ((disk.mount.remote || disk.mount.network) &&
                     disk.status != "available" && !large_source)) && !detached) mount_lost (initial, disk.mount.unavailable_status);
-                else if (excluded || opted_out) show_bar ("Excluded from recovery", false);
+                else if (excluded || opted_out) show_bar (_ ("Excluded from recovery"), false);
                 else if (detached && protected_source) indicate (str (meta, "source_status"));
                 else if (!detached) {
                     remove_bar ();
@@ -404,19 +404,19 @@ namespace SessionSaverPlugin {
                 if (layout != null) layout.orientation = Gtk.Orientation.VERTICAL;
                 label.xalign = 0;
                 string status = str (meta, "source_status");
-                bar.add_button (appended ? "_Review…" : status == "conflict" ? "_Resolve…" :
-                    (status == AddressChange.STATUS ? "_Reconnect…" : status == "available" ? "_Reattach…" : "_Retry"), 1);
-                if (!appended) bar.add_button ("Locate Original…", 2);
-                bar.add_button ("Save As…", 3).sensitive = !placeholder;
-                bar.add_button ("Details", 4);
+                bar.add_button (appended ? _ ("_Review…") : status == "conflict" ? _ ("_Resolve…") :
+                    (status == AddressChange.STATUS ? _ ("_Reconnect…") : status == "available" ? _ ("_Reattach…") : _ ("_Retry")), 1);
+                if (!appended) bar.add_button (_ ("Locate Original…"), 2);
+                bar.add_button (_ ("Save As…"), 3).sensitive = !placeholder;
+                bar.add_button (_ ("Details"), 4);
                 bar.response.connect ((id) => {
                     if (owner == null) return;
                     owner.window.set_active_tab (tab);
                     if (id == 1) retry.begin (appended, true);
                     if (id == 2) locate ();
                     if (id == 3 && !placeholder) owner.action ("FileSaveAs").activate ();
-                    if (id == 4) notice (owner.window, message + "\nOriginal location retained.\n" +
-                        (original == null ? "No base snapshot." : "The editing base is preserved."));
+                    if (id == 4) notice (owner.window, message + _ ("\nOriginal location retained.\n") +
+                        (original == null ? _ ("No base snapshot.") : _ ("The editing base is preserved.")));
                 });
             }
             tab.pack_start (bar, false, false);
@@ -426,13 +426,9 @@ namespace SessionSaverPlugin {
         internal void indicate (string status) {
             if (status == "unavailable" || status == "unreadable")
                 owner.core.forget_remote (str (meta, "protected_id"));
-            string label = "Source " + status;
-            if (status == AddressChange.STATUS) label = "Server address changed";
-            if (status == "conflict") label = "Conflict";
-            if (status == "available") label = "Source returned";
-            if (status == "unknown") label = "Check source";
+            string label = source_label (status);
             if (appended)
-                label = "Appended copy" + (status == "available" ? "" : " · " + label);
+                label = _ ("Appended copy") + (status == "available" ? "" : " · " + label);
             inhibit_autosave ();
             // Even Xed paths outside FileSave (such as the native Ctrl+W
             // confirmation) must not retain a writable conflicting location.
@@ -447,7 +443,7 @@ namespace SessionSaverPlugin {
             owner.changed ();
         }
         private void locate () {
-            var chooser = new Gtk.FileChooserNative ("Locate Original", owner.window, Gtk.FileChooserAction.OPEN, "Locate", "Cancel");
+            var chooser = new Gtk.FileChooserNative (_ ("Locate Original"), owner.window, Gtk.FileChooserAction.OPEN, _ ("Locate"), _ ("Cancel"));
             if (chooser.run () == Gtk.ResponseType.ACCEPT) retry.begin (false, true, chooser.get_uri ());
             chooser.destroy ();
         }
@@ -503,7 +499,7 @@ namespace SessionSaverPlugin {
                     var source = duplicate (meta);
                     var uri = str (source, "source_uri");
                     if (MountGrant.managed (str (source, "protected_id"))) {
-                        notice (owner.window, "Recovery for this mount is inactive for this tab. Use Save As to keep a separate copy.");
+                        notice (owner.window, _ ("Recovery for this mount is inactive for this tab. Use Save As to keep a separate copy."));
                         return;
                     }
                     if (protected_source && !uri.has_prefix ("file:///")) {
@@ -511,8 +507,8 @@ namespace SessionSaverPlugin {
                         bool cleared = !root.has_member ("remote_folders") ||
                             !Remote.authorized (source, root.get_object_member ("remote_folders"));
                         notice (owner.window, cleared ?
-                            "The original Remote Folders selection is no longer active. Use Save As to keep your edits separately before closing this tab. Reopen the original file to save normally." :
-                            "Remote recovery is unavailable for this tab. Use Save As to keep a separate copy.");
+                            _ ("The original Remote Folders selection is no longer active. Use Save As to keep your edits separately before closing this tab. Reopen the original file to save normally.") :
+                            _ ("Remote recovery is unavailable for this tab. Use Save As to keep a separate copy."));
                         return;
                     }
                     if (uri.has_prefix ("file:///")) {
@@ -526,7 +522,7 @@ namespace SessionSaverPlugin {
                         } catch (Error e) { /* Keep the tab open. */ }
                         if (owner == null || doc == null || str (meta, "source_uri") != uri) return;
                         if (blocked) {
-                            notice (owner.window, "Source unavailable or changed. Check the original or use Save As.");
+                            notice (owner.window, _ ("Source unavailable or changed. Check the original or use Save As."));
                             return;
                         }
                     }
@@ -555,7 +551,7 @@ namespace SessionSaverPlugin {
                 yield owner.core.run (() => {
                     var mounts = store.mounts ();
                     if (previous_location != null && mounts.save_as_blocked (locate_uri, previous_location))
-                        throw new IOError.FAILED ("Cannot use that location. Check the original mount or choose another file.");
+                        throw new IOError.FAILED (_ ("Cannot use that location. Check the original mount or choose another file."));
                     disk = new Disk (d, filters, mounts, limit);
                 });
                 if (owner == null || doc == null || initial != meta || before != revision) return;
@@ -564,12 +560,10 @@ namespace SessionSaverPlugin {
                     // Revoke the native destination before opening a nested
                     // dialog. Cancel must leave this working copy detached.
                     indicate (AddressChange.STATUS);
-                    string message = "The server address changed for " + NetworkShare.describe (offer.grant) +
-                        "\nMounted at " + offer.root + "\n\nPrevious address  " + offer.previous +
-                        "\nNew address  " + offer.current +
-                        "\n\nReconnect this share for all windows? Only continue if you trust the new address. " +
-                        "Xed will check the file again before reattaching your draft.";
-                    if (ask (owner.window, message, {"Reconnect", "Cancel"}) != 0) return;
+                    // Translators: share, mount point, previous address, new address.
+                    string message = _ ("The server address changed for %s\nMounted at %s\n\nPrevious address  %s\nNew address  %s\n\nReconnect this share for all windows? Only continue if you trust the new address. Xed will check the file again before reattaching your draft.").printf (
+                        NetworkShare.describe (offer.grant), offer.root, offer.previous, offer.current);
+                    if (ask (owner.window, message, {_ ("Reconnect"), _ ("Cancel")}) != 0) return;
                     if (owner == null || doc == null || initial != meta || before != revision ||
                         store != owner.core.store || owner.core.moving) return;
                     var core = owner.core;
@@ -624,18 +618,18 @@ namespace SessionSaverPlugin {
                 if (disk.status != "available") {
                     if (!save && !prompt) return;
                     if (save && disk.can_recreate && draft != null) {
-                        int answer = ask (parent, "The original is missing.\n" + path,
-                            {"Recreate Original…", "Save As…", "Cancel"});
-                        if (answer == 0 && confirm (parent, "Create a new file at " + path + "?" +
-                            (appended ? "\nThe appended copy will close after saving." : ""))) {
+                        int answer = ask (parent, _ ("The original is missing.\n%s").printf (path),
+                            {_ ("Recreate Original…"), _ ("Save As…"), _ ("Cancel")});
+                        if (answer == 0 && confirm (parent, _ ("Create a new file at %s?").printf (path) +
+                            (appended ? _ ("\nThe appended copy will close after saving.") : ""))) {
                             if (owner == null || before != revision || meta != initial) return;
                             yield write_checked (d, disk, draft, true);
                         } else if (answer == 1) {
                             if (wait && doc.get_location () == null) yield save_native (true);
                             else owner.action ("FileSaveAs").activate ();
                         }
-                    } else if (draft != null && ask (parent, "Source " + disk.status + "\n" + path,
-                        {"Save As…", "Cancel"}) == 0) {
+                    } else if (draft != null && ask (parent, source_label (disk.status) + "\n" + path,
+                        {_ ("Save As…"), _ ("Cancel")}) == 0) {
                         if (wait && doc.get_location () == null) yield save_native (true);
                         else owner.action ("FileSaveAs").activate ();
                     }
@@ -643,34 +637,33 @@ namespace SessionSaverPlugin {
                 }
                 if (appended && draft != null) {
                     string warning = state == "conflict" ?
-                        "The original changed independently. Replacing it will lose those changes." :
-                        "Replacing the original can affect another open tab.";
-                    int answer = ask (parent, "Appended copy\n" + path + "\n" + warning,
-                        {"Save As…", "Replace Original…", "Prepare Merge…", "Cancel"});
+                        _ ("The original changed independently. Replacing it will lose those changes.") :
+                        _ ("Replacing the original can affect another open tab.");
+                    int answer = ask (parent, _ ("Appended copy\n%s").printf (path) + "\n" + warning,
+                        {_ ("Save As…"), _ ("Replace Original…"), _ ("Prepare Merge…"), _ ("Cancel")});
                     if (owner == null || before != revision || meta != initial) return;
                     if (answer == 0) {
                         owner.window.set_active_tab (tab);
                         if (wait) yield save_native (true);
                         else owner.action ("FileSaveAs").activate ();
                     } else if (answer == 1 && confirm (parent,
-                        "Replace the original and close the appended copy after saving?\n" + path)) {
+                        _ ("Replace the original and close the appended copy after saving?\n%s").printf (path))) {
                         if (owner == null || before != revision || meta != initial) return;
                         yield write_checked (d, disk, draft, false);
                     } else if (answer == 2) yield prepare_merge (d, disk, draft);
                 } else if (state == "conflict" && draft != null) {
-                    int answer = ask (parent, path + " has changed since editing began.\n" +
-                        "Replacing it may lose independent changes." + (original == null ? "\nThe editing base is unavailable." : ""),
-                        {"Use Disk Version", "Recover My Changes", "Prepare Merge…", "Decide Later"});
-                    if (answer == 0 && confirm (parent, "Discard this working draft and load the disk version?"))
+                    int answer = ask (parent, _ ("%s has changed since editing began.\nReplacing it may lose independent changes.").printf (path) + (original == null ? _ ("\nThe editing base is unavailable.") : ""),
+                        {_ ("Use Disk Version"), _ ("Recover My Changes"), _ ("Prepare Merge…"), _ ("Decide Later")});
+                    if (answer == 0 && confirm (parent, _ ("Discard this working draft and load the disk version?")))
                         owner.reattach (this, d, null, disk.text);
                     else if (answer == 1) {
                         owner.window.set_active_tab (tab);
-                        if (save && confirm (parent, "Replace the independently changed file with your draft?\n" + path))
+                        if (save && confirm (parent, _ ("Replace the independently changed file with your draft?\n%s").printf (path)))
                             yield write_checked (d, disk, draft, false);
                     } else if (answer == 2) yield prepare_merge (d, disk, draft);
                 } else if ((locate_uri == null && state != "modified") ||
-                    confirm (parent, (disk.identity_changed ? "File identity has changed.\n" : "") +
-                    "Reattach " + path + (state == "modified" ? " with unsaved changes?" : " as a clean file?")))
+                    confirm (parent, (disk.identity_changed ? _ ("File identity has changed.\n") : "") +
+                    (state == "modified" ? _ ("Reattach %s with unsaved changes?") : _ ("Reattach %s as a clean file?")).printf (path)))
                     owner.reattach (this, d, state == "modified" ? draft : null, disk.text);
             } catch (Error e) { if (owner != null && (prompt || save)) notice (owner.window, e.message); }
             finally { passive_check = false; checking = false; }
@@ -686,21 +679,20 @@ namespace SessionSaverPlugin {
             });
             if (owner == null || core.store != store || core.moving) return;
             if (files.decrypted && !confirm (owner.window,
-                "Export readable copies here?\n" + files.folder +
-                "\n\nThis location may be unencrypted. Anyone with access to your account can read the files.")) return;
+                _ ("Export readable copies here?\n%s\n\nThis location may be unencrypted. Anyone with access to your account can read the files.").printf (files.folder))) return;
             if (owner == null || core.store != store || core.moving) return;
             yield core.run (() => {
-                if (store != core.store) throw new IOError.BUSY ("Recovery storage changed. Try again.");
+                if (store != core.store) throw new IOError.BUSY (_ ("Recovery storage changed. Try again."));
                 files.save (d, loaded, draft, disk.text);
             });
-            string message = "When you finish merging, you can remove the unchanged copies.";
+            string message = _ ("When you finish merging, you can remove the unchanged copies.");
             try { AppInfo.launch_default_for_uri (File.new_for_path (files.folder).get_uri (), null); }
             catch (Error e) {
                 if (!files.decrypted) throw e;
-                message = "Could not open the file manager. " + e.message;
+                message = _ ("Could not open the file manager. %s").printf (e.message);
             }
             if (files.decrypted && owner != null && ask (owner.window,
-                message + "\n" + files.folder, {"Remove Unchanged Copies", "Keep Files"}) == 0)
+                message + "\n" + files.folder, {_ ("Remove Unchanged Copies"), _ ("Keep Files")}) == 0)
                 yield core.run (() => files.cleanup ());
         }
         private async void retry_reference (string? location, bool prompt) {
@@ -717,7 +709,7 @@ namespace SessionSaverPlugin {
                     var d = duplicate (meta);
                     d.set_string_member ("source_uri", uri);
                     owner.reattach (this, d, null, null);
-                } else if (prompt) notice (owner.window, "Cannot open the reference. Check the location and exclusions.");
+                } else if (prompt) notice (owner.window, _ ("Cannot open the reference. Check the location and exclusions."));
             } catch (Error e) { if (owner != null && prompt) notice (owner.window, e.message); }
             finally { checking = false; }
         }
@@ -742,11 +734,10 @@ namespace SessionSaverPlugin {
             if (seen.mount.remote) {
                 consent = core.remote_consent (seen.mount.remote_consent_id);
                 string scope = Remote.recursive (seen.mount.remote_consent_id) ?
-                    "Allow saves in this folder and all subfolders?" : "Allow saves directly in this folder?";
+                    _ ("Allow saves in this folder and all subfolders?") : _ ("Allow saves directly in this folder?");
                 if (!consent.confirmed && !confirm (owner.window,
-                    "Check the connected account and location before saving.\n" +
-                    str (d, "source_uri") + "\n\n" + scope + "\n" +
-                    seen.mount.remote_tree + "\nThis lasts until you reconnect or restart Xed.")) return;
+                    _ ("Check the connected account and location before saving.\n%s").printf (str (d, "source_uri")) + "\n\n" + scope + "\n" +
+                    seen.mount.remote_tree + _ ("\nThis lasts until you reconnect or restart Xed."))) return;
                 if (owner == null || doc == null || before != revision || meta != initial ||
                     core.store != store || owner.core != core) return;
             }
@@ -769,7 +760,7 @@ namespace SessionSaverPlugin {
                     verified = new Disk (d, filters, store.mounts (), store.limit);
                     if (consent.guard.is_cancelled () ||
                         verified.raw_hash != Checksum.compute_for_data (ChecksumType.SHA256, bytes))
-                        throw new IOError.FAILED ("Could not confirm the saved remote contents. Check the file and retry.");
+                        throw new IOError.FAILED (_ ("Could not confirm the saved remote contents. Check the file and retry."));
                 }
             };
             try {
@@ -777,8 +768,7 @@ namespace SessionSaverPlugin {
             } catch (IOError.CANT_CREATE_BACKUP e) {
                 if (!seen.mount.remote || !backup) throw e;
                 if (owner == null || before != revision || initial != meta || core.store != store ||
-                    !confirm (owner.window, "The remote service cannot create a backup. Save once without a backup?\n" +
-                              str (d, "source_uri"))) return;
+                    !confirm (owner.window, _ ("The remote service cannot create a backup. Save once without a backup?\n%s").printf (str (d, "source_uri")))) return;
                 if (owner == null || before != revision || initial != meta || core.store != store) return;
                 backup = false;
                 yield core.run (() => write ());

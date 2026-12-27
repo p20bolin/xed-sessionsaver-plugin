@@ -86,13 +86,38 @@ namespace SessionSaverPlugin {
     internal int64 last_use (Json.Object s) {
         return int64.max (num (s, "saved_at"), num (s, "closed_at"));
     }
+    internal string unsaved_count (uint n) {
+        // Translators: number of tabs containing unsaved changes.
+        return dngettext (SCHEMA, "%u unsaved", "%u unsaved", n).printf (n);
+    }
+
+    internal string unresolved_count (int n) {
+        return dngettext (SCHEMA, "%d unresolved", "%d unresolved", n).printf (n);
+    }
+
+    // Only presentation uses translated labels. The catalog and save guards
+    // always operate on the original source_status codes.
+    internal unowned string source_label (string status) {
+        switch (status) {
+            case "unavailable": return _ ("Source unavailable");
+            case "unreadable": return _ ("Source unreadable");
+            case "missing": return _ ("Source missing");
+            case "over size limit": return _ ("Source over size limit");
+            case "conflict": return _ ("Conflict");
+            case AddressChange.STATUS: return _ ("Server address changed");
+            case "available": return _ ("Source returned");
+            case "excluded": return _ ("Excluded from recovery");
+            default: return _ ("Check source");
+        }
+    }
+
     internal string tab_count (uint n) {
-        return n == 1 ? "1 tab" : "%u tabs".printf (n);
+        return dngettext (SCHEMA, "%u tab", "%u tabs", n).printf (n);
     }
     internal string title (Json.Object s) {
         if (str (s, "name") != "") return str (s, "name");
         var a = docs (s);
-        if (a.get_length () == 0) return "Empty window";
+        if (a.get_length () == 0) return _ ("Empty window");
         string label = str (a.get_object_element (0), "display_name");
         if (a.get_length () > 1) label += ", " + str (a.get_object_element (1), "display_name");
         if (a.get_length () > 2) label += " + %u".printf (a.get_length () - 2);
@@ -190,12 +215,12 @@ namespace SessionSaverPlugin {
             string id = str (s, "session_id");
             var before = lookup (id);
             if ((before == null ? 0 : num (before, "generation")) != expected)
-                throw new IOError.BUSY ("Session changed in another window. Refresh and confirm again or save under another name.");
+                throw new IOError.BUSY (_ ("Session changed in another window. Refresh and confirm again or save under another name."));
             if (named (s)) {
                 if (num (root, "version") == 2) validate_layout (s);
                 foreach (var other in sessions.get_members ())
                     if (other != id && named (lookup (other)) && str (lookup (other), "name") == str (s, "name"))
-                        throw new IOError.EXISTS ("That name is in use. Choose another name or update the existing session.");
+                        throw new IOError.EXISTS (_ ("That name is in use. Choose another name or update the existing session."));
             } else if (num (root, "version") == 2) {
                 var current = lookup (str (s, "current_session_id"));
                 if (current == null || !named (current)) s.set_null_member ("current_session_id");

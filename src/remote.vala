@@ -173,22 +173,22 @@ namespace SessionSaverPlugin {
                 var info = file.query_info ("standard::type,standard::size,etag::value",
                                             FileQueryInfoFlags.NOFOLLOW_SYMLINKS, cancel);
                 if (info.get_file_type () != FileType.REGULAR)
-                    throw new IOError.NOT_REGULAR_FILE ("Expected a regular file.");
-                if (info.get_size () > limit) throw new IOError.MESSAGE_TOO_LARGE ("Over size limit.");
+                    throw new IOError.NOT_REGULAR_FILE (_ ("Expected a regular file."));
+                if (info.get_size () > limit) throw new IOError.MESSAGE_TOO_LARGE (_ ("Over size limit."));
                 var stream = file.read (cancel);
                 var bytes = new ByteArray ();
                 var chunk = new uint8[65536];
                 while (true) {
                     ssize_t n = stream.read (chunk, cancel);
                     if (n == 0) break;
-                    if (n > limit - (int) bytes.len) throw new IOError.MESSAGE_TOO_LARGE ("Over size limit.");
+                    if (n > limit - (int) bytes.len) throw new IOError.MESSAGE_TOO_LARGE (_ ("Over size limit."));
                     bytes.append (chunk[0:(int) n]);
                 }
                 stream.close (cancel);
                 if (info.has_attribute ("standard::size") && bytes.len != info.get_size ())
-                    throw new IOError.PARTIAL_INPUT ("Remote file size changed during the read.");
+                    throw new IOError.PARTIAL_INPUT (_ ("Remote file size changed during the read."));
                 tag = file.query_info ("etag::value", FileQueryInfoFlags.NONE, cancel).get_etag ();
-                if (tag != info.get_etag ()) throw new IOError.BUSY ("Remote file changed during the read.");
+                if (tag != info.get_etag ()) throw new IOError.BUSY (_ ("Remote file changed during the read."));
                 bytes.append ({0});
                 var data = bytes.steal ();
                 data.length--;
@@ -197,15 +197,15 @@ namespace SessionSaverPlugin {
         }
         public static void replace (File file, uint8[] bytes, string? tag, bool backup) throws Error {
             if (tag == null || tag.strip () == "" || tag.strip () == "*" || tag.has_prefix ("W/"))
-                throw new IOError.NOT_SUPPORTED ("No reliable remote version tag. Use Save As to keep a separate copy.");
+                throw new IOError.NOT_SUPPORTED (_ ("No reliable remote version tag. Use Save As to keep a separate copy."));
             var cancel = new Cancellable ();
             var timer = deadline (cancel);
             try {
                 file.replace_contents (bytes, tag, backup, FileCreateFlags.NONE, null, cancel);
             } catch (IOError.CANT_CREATE_BACKUP e) {
-                throw new IOError.CANT_CREATE_BACKUP ("The remote service cannot create a backup.");
+                throw new IOError.CANT_CREATE_BACKUP (_ ("The remote service cannot create a backup."));
             } catch (Error e) {
-                throw new IOError.FAILED ("Could not verify the remote save. Check the connection and retry before replacing the file.");
+                throw new IOError.FAILED (_ ("Could not verify the remote save. Check the connection and retry before replacing the file."));
             } finally { timer.destroy (); }
         }
     }

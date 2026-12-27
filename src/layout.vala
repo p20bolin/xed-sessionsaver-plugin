@@ -132,7 +132,7 @@ namespace SessionSaverPlugin {
             current.classify (mounts, filters);
             if (kind != current.kind || location != current.location ||
                 str (info, "source_status") != str (current.info, "source_status"))
-                throw new IOError.BUSY ("Recovery coverage changed. Review the file list and try again.");
+                throw new IOError.BUSY (_ ("Recovery coverage changed. Review the file list and try again."));
         }
 
         // Use an allowlist. In particular, a missing source with a detached
@@ -163,12 +163,12 @@ namespace SessionSaverPlugin {
             string uri = str (d, "source_uri");
             if (uri == "" && str (d, "origin") == "untitled") continue;
             if (uri == "" || uri != safe_location (uri) || flag (d, "modified"))
-                throw new IOError.INVALID_DATA ("Invalid named file reference.");
+                throw new IOError.INVALID_DATA (_ ("Invalid named file reference."));
             foreach (var key in d.get_members ()) {
                 if (key == "source_uri" || key == "reference_only" || key == "document_id") continue;
                 if (flag (d, "reference_only") || key.has_suffix ("_sha256") ||
                     key.has_suffix ("_object") || key == "previous_draft")
-                    throw new IOError.INVALID_DATA ("Unexpected data in named file reference.");
+                    throw new IOError.INVALID_DATA (_ ("Unexpected data in named file reference."));
             }
         }
     }

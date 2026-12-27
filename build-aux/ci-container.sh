@@ -36,8 +36,10 @@ apt-get install -q -y --no-install-recommends \
     libmount-dev libgudev-1.0-dev libsodium-dev libsecret-1-dev \
     debhelper dpkg-dev fakeroot zstd \
     xvfb xauth x11-xkb-utils metacity dbus gnome-keyring gvfs-backends \
-    python3-xlib python3-pil python3-dbus python3-gi \
+    python3-xlib python3-pil python3-dbus python3-gi python3-polib locales \
     "$@"
+
+localedef -i it_IT -f UTF-8 it_IT.UTF-8
 
 useradd --create-home tester
 # A private home folder is what lets the checks accept the folders below it.

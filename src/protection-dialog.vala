@@ -24,7 +24,7 @@ namespace SessionSaverPlugin {
             var changed_addresses = new Gee.HashSet<string> ();
             yield core.run (() => {
                 if (store.read ().fallback)
-                    throw new IOError.INVALID_DATA ("Repair the damaged catalog before registering volumes.");
+                    throw new IOError.INVALID_DATA (_ ("Repair the damaged catalog before registering volumes."));
                 var table = store.mounts ();
                 if (remote) {
                     current = table.remotes;
@@ -47,18 +47,18 @@ namespace SessionSaverPlugin {
                 }
             });
             if (!w.alive || store != core.store || core.moving) return;
-            var dialog = new Gtk.Dialog.with_buttons (remote ? "Remote Folders" :
-                network ? "Network Shares" : removable ? "Removable Drives" : "Protected Mounts", w.window,
+            var dialog = new Gtk.Dialog.with_buttons (remote ? _ ("Remote Folders") :
+                network ? _ ("Network Shares") : removable ? _ ("Removable Drives") : _ ("Protected Mounts"), w.window,
                 Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-                "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
+                _ ("Cancel"), Gtk.ResponseType.CANCEL, _ ("_Apply"), Gtk.ResponseType.APPLY);
             var box = dialog.get_content_area ();
             box.margin = 16;
             box.spacing = 12;
             var info = new Gtk.Label (remote ?
-                "Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain." :
-                network ? "Select trusted SMB or NFS shares mounted at local paths. Verify the server and mount point. Xed keeps encrypted copies of eligible files you open, including clean files and edits, on this computer after disconnecting. Exclusions and size limits apply. Save edits before unchecking a share. Earlier records remain until removed." :
-                removable ? "Select trusted USB and removable drives. Xed keeps encrypted copies of every eligible file you open, including clean files and edits, in this computer’s recovery folder. Ejecting or unchecking a drive leaves copies there until the records are removed. Exclusions and size limits apply. Save edits before unchecking a drive." :
-                "Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain.");
+                _ ("Select a trusted folder or share. Encrypted recovery caches files opened in that folder and all subfolders, including clean files. Exclusions and size limits apply. Confirm once per tree on the first save and again after reconnecting. Clearing a tree stops caching in all its subfolders. Earlier copies may remain.") :
+                network ? _ ("Select trusted SMB or NFS shares mounted at local paths. Verify the server and mount point. Xed keeps encrypted copies of eligible files you open, including clean files and edits, on this computer after disconnecting. Exclusions and size limits apply. Save edits before unchecking a share. Earlier records remain until removed.") :
+                removable ? _ ("Select trusted USB and removable drives. Xed keeps encrypted copies of every eligible file you open, including clean files and edits, in this computer’s recovery folder. Ejecting or unchecking a drive leaves copies there until the records are removed. Exclusions and size limits apply. Save edits before unchecking a drive.") :
+                _ ("Select separate encrypted disks or unlocked FUSE vaults for offline editing. Volumes sharing the system container already have ordinary recovery. Clean files and edits are cached in this encrypted store. Exclusions and size limits apply. Clearing a selection stops caching. Earlier copies can remain."));
             info.wrap = true;
             info.max_width_chars = 58;
             box.add (info);
@@ -93,20 +93,20 @@ namespace SessionSaverPlugin {
                 string description = point;
                 if (removable) description += " · " + MountGrant.describe (id);
                 if (network) description += " · " + NetworkShare.describe (id);
-                var label = new Gtk.Label ((vault ? "Vault · " : "") + description +
-                    (changed_addresses.contains (point) ? " (server address changed)" :
-                     missing ? " (unavailable or changed)" : ""));
+                var label = new Gtk.Label ((vault ? _ ("Vault · ") : "") + description +
+                    (changed_addresses.contains (point) ? _ (" (server address changed)") :
+                     missing ? _ (" (unavailable or changed)") : ""));
                 label.xalign = 0;
                 label.wrap = true;
                 label.wrap_mode = Pango.WrapMode.WORD_CHAR;
                 label.max_width_chars = 52;
                 button.add (label);
                 button.active = enabled;
-                button.tooltip_text = (removable || network) ? description : remote ? point : vault ? point + "\nUses .xed-recovery-id inside this vault" : point + "\n" + id;
+                button.tooltip_text = (removable || network) ? description : remote ? point : vault ? point + _ ("\nUses .xed-recovery-id inside this vault") : point + "\n" + id;
                 list.add (button);
                 toggles[point] = button;
                 if (remote && enabled && !Remote.recursive (id)) {
-                    var expand = new Gtk.CheckButton.with_label ("Include subfolders for this earlier selection");
+                    var expand = new Gtk.CheckButton.with_label (_ ("Include subfolders for this earlier selection"));
                     expand.margin_start = 24;
                     button.bind_property ("active", expand, "sensitive", BindingFlags.SYNC_CREATE);
                     expansions[point] = expand;
@@ -114,10 +114,10 @@ namespace SessionSaverPlugin {
                 }
             }
             if (roots.is_empty) list.add (new Gtk.Label (remote ?
-                "Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password." :
-                network ? "Mount an SMB or NFS share first. For desktop URIs use Remote Folders." :
-                removable ? "Connect a USB or removable drive with a filesystem ID." :
-                "No eligible disks or unlocked vaults detected."));
+                _ ("Open a WebDAV, SFTP or SMB file. The address may include a user name, but no password.") :
+                network ? _ ("Mount an SMB or NFS share first. For desktop URIs use Remote Folders.") :
+                removable ? _ ("Connect a USB or removable drive with a filesystem ID.") :
+                _ ("No eligible disks or unlocked vaults detected.")));
             dialog.show_all ();
             int response = dialog.run ();
             var selected = new Json.Object ();
@@ -136,10 +136,8 @@ namespace SessionSaverPlugin {
             foreach (var point in selected.get_members ())
                 if (str (selected, point).has_prefix (VaultMount.OFFER)) vaults.add (point);
             if (!vaults.is_empty && !confirm (w.window,
-                "Register these unlocked vaults?\n\n" + string.joinv ("\n", vaults.to_array ()) +
-                "\n\nCheck that each path is the intended vault. Xed will read or create .xed-recovery-id " +
-                "inside each vault to recognize it after unlocking. This random identifier can sync with " +
-                "the vault and stays there if you stop caching.")) return;
+                _ ("Register these unlocked vaults?\n\n%s\n\nCheck that each path is the intended vault. Xed will read or create .xed-recovery-id inside each vault to recognize it after unlocking. This random identifier can sync with the vault and stays there if you stop caching.").printf (
+                    string.joinv ("\n", vaults.to_array ())))) return;
             if (!w.alive || core.store != store || core.moving) return;
             Catalog updated = null;
             yield core.run (() => {
@@ -181,10 +179,10 @@ namespace SessionSaverPlugin {
         bool unlocking = core.locked;
         bool creating = !unlocking && !core.store.encrypted;
         bool remembered = core.settings.get_boolean ("keyring");
-        string title = unlocking ? "Unlock Recovery" : creating ? "Encrypt Recovery" : "Password and Keyring";
+        string title = unlocking ? _ ("Unlock Recovery") : creating ? _ ("Encrypt Recovery") : _ ("Password and Keyring");
         var dialog = new Gtk.Dialog.with_buttons (title, w.window,
             Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-            "Cancel", Gtk.ResponseType.CANCEL, unlocking ? "_Unlock" : creating ? "_Encrypt" : "_Apply", Gtk.ResponseType.OK);
+            _ ("Cancel"), Gtk.ResponseType.CANCEL, unlocking ? _ ("_Unlock") : creating ? _ ("_Encrypt") : _ ("_Apply"), Gtk.ResponseType.OK);
         bool starting = false;
         bool opening = false;
         dialog.resizable = false;
@@ -193,9 +191,9 @@ namespace SessionSaverPlugin {
         box.margin = 16;
         box.spacing = 8;
         var info = new Gtk.Label (unlocking ?
-            "Enter the recovery password. Cancel leaves recovery paused and normal saving available." :
-            creating ? "Choose a separate empty private folder and a strong password. Losing the password can make recovery impossible. Your old folder remains a readable plaintext backup. Deleting it cannot guarantee secure erasure." :
-            "Enter your current password to change it or enable automatic unlock. An unlocked desktop keyring lets applications in your session unlock recovery without this password. Turn off automatic unlock before changing the password.");
+            _ ("Enter the recovery password. Cancel leaves recovery paused and normal saving available.") :
+            creating ? _ ("Choose a separate empty private folder and a strong password. Losing the password can make recovery impossible. Your old folder remains a readable plaintext backup. Deleting it cannot guarantee secure erasure.") :
+            _ ("Enter your current password to change it or enable automatic unlock. An unlocked desktop keyring lets applications in your session unlock recovery without this password. Turn off automatic unlock before changing the password."));
         info.wrap = true;
         info.xalign = 0;
         info.max_width_chars = 56;
@@ -209,10 +207,10 @@ namespace SessionSaverPlugin {
         box.add (location);
         var fields = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
         var heading = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
-        var label = new Gtk.Label.with_mnemonic ("New encrypted _folder");
+        var label = new Gtk.Label.with_mnemonic (_ ("New encrypted _folder"));
         label.xalign = 0;
         heading.pack_start (label, true, true);
-        var browse = new Gtk.Button.with_mnemonic ("_Browse…");
+        var browse = new Gtk.Button.with_mnemonic (_ ("_Browse…"));
         heading.add (browse);
         fields.add (heading);
         var folder = new Gtk.Entry ();
@@ -221,26 +219,26 @@ namespace SessionSaverPlugin {
         box.add (fields);
         if (creating) folder.text = core.store.path + "-encrypted";
         browse.clicked.connect (() => {
-            var chooser = new Gtk.FileChooserNative (opening ? "Open Encrypted Recovery Folder" : "Select an Empty Private Folder",
-                dialog, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel");
+            var chooser = new Gtk.FileChooserNative (opening ? _ ("Open Encrypted Recovery Folder") : _ ("Select an Empty Private Folder"),
+                dialog, Gtk.FileChooserAction.SELECT_FOLDER, _ ("Choose"), _ ("Cancel"));
             chooser.local_only = true;
             if (chooser.run () == Gtk.ResponseType.ACCEPT) folder.text = chooser.get_filename ();
             chooser.destroy ();
         });
-        var current = password_field (box, unlocking ? "Folder password" : "Current password");
-        var next = password_field (box, "New password");
-        var check = password_field (box, "Repeat new password");
-        var keyring = new Gtk.CheckButton.with_mnemonic ("_Unlock automatically with the desktop keyring");
+        var current = password_field (box, unlocking ? _ ("Folder password") : _ ("Current password"));
+        var next = password_field (box, _ ("New password"));
+        var check = password_field (box, _ ("Repeat new password"));
+        var keyring = new Gtk.CheckButton.with_mnemonic (_ ("_Unlock automatically with the desktop keyring"));
         keyring.active = remembered;
         box.add (keyring);
-        var status = new Gtk.Label (unlocking && remembered ? "Keyring unlock failed. Try your password." : "");
+        var status = new Gtk.Label (unlocking && remembered ? _ ("Keyring unlock failed. Try your password.") : "");
         status.max_width_chars = 56;
         status.wrap = true;
         status.wrap_mode = Pango.WrapMode.WORD_CHAR;
         box.add (status);
         var choices = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-        var open = new Gtk.Button.with_mnemonic ("_Open Existing Encrypted Folder…");
-        var start = new Gtk.Button.with_mnemonic ("Start _New Encrypted Folder…");
+        var open = new Gtk.Button.with_mnemonic (_ ("_Open Existing Encrypted Folder…"));
+        var start = new Gtk.Button.with_mnemonic (_ ("Start _New Encrypted Folder…"));
         open.clicked.connect (() => dialog.response (102));
         start.clicked.connect (() => dialog.response (101));
         choices.add (open);
@@ -264,15 +262,15 @@ namespace SessionSaverPlugin {
                 choices.visible = false;
                 current.text = "";
                 current.visible = opening;
-                dialog.title = opening ? "Open Encrypted Recovery" : "Start New Encrypted Recovery";
-                ((Gtk.Button) dialog.get_widget_for_response (Gtk.ResponseType.OK)).label = opening ? "_Open" : "_Create";
+                dialog.title = opening ? _ ("Open Encrypted Recovery") : _ ("Start New Encrypted Recovery");
+                ((Gtk.Button) dialog.get_widget_for_response (Gtk.ResponseType.OK)).label = opening ? _ ("_Open") : _ ("_Create");
                 info.label = (opening ?
-                    "Choose an existing encrypted folder and enter its password. Sessions stay separate." :
-                    "Choose a separate empty folder and a strong new password. This starts with no saved sessions.") +
-                    " Automatic unlock will turn off. The locked folder below and its keyring entry stay untouched.";
+                    _ ("Choose an existing encrypted folder and enter its password. Sessions stay separate.") :
+                    _ ("Choose a separate empty folder and a strong new password. This starts with no saved sessions.")) +
+                    _ (" Automatic unlock will turn off. The locked folder below and its keyring entry stay untouched.");
                 status.label = "";
-                label.label = opening ? "Existing encrypted _folder" : "New encrypted _folder";
-                folder.placeholder_text = "Absolute path to recovery folder";
+                label.label = opening ? _ ("Existing encrypted _folder") : _ ("New encrypted _folder");
+                folder.placeholder_text = _ ("Absolute path to recovery folder");
                 fields.visible = true;
                 next.visible = check.visible = starting;
                 folder.grab_focus ();
@@ -284,16 +282,16 @@ namespace SessionSaverPlugin {
             if ((!creating && !(toggle && !enable) && current.text == "") ||
                 (!unlocking && (next.text != check.text || (!toggle && next.text == "") ||
                                 (toggle && next.text != "")))) {
-                status.label = "Check the password fields. Change the keyring setting separately.";
+                status.label = _ ("Check the password fields. Change the keyring setting separately.");
                 continue;
             }
             if ((creating || opening) && !Path.is_absolute (folder.text.strip ())) {
-                status.label = "Enter an absolute path to a recovery folder.";
+                status.label = _ ("Enter an absolute path to a recovery folder.");
                 continue;
             }
             if (!unlocking && !toggle && next.text.char_count () < 15 &&
-                ask (dialog, "This password is short and may be easy to guess. Consider a unique passphrase of at least 15 characters.",
-                     {"Use _Anyway", "Choose Another Password"}) != 0) {
+                ask (dialog, _ ("This password is short and may be easy to guess. Consider a unique passphrase of at least 15 characters."),
+                     {_ ("Use _Anyway"), _ ("Choose Another Password")}) != 0) {
                 next.grab_focus ();
                 next.select_region (0, -1);
                 continue;
@@ -303,7 +301,7 @@ namespace SessionSaverPlugin {
             string destination = folder.text.strip ();
             current.text = next.text = check.text = "";
             dialog.sensitive = false;
-            status.label = "Checking recovery data…";
+            status.label = _ ("Checking recovery data…");
             try {
                 if (starting || opening) {
                     yield core.choose_encrypted (destination, opening ? password : replacement, opening, launch);
@@ -313,12 +311,12 @@ namespace SessionSaverPlugin {
                     yield core.move (destination, app, replacement);
                 } else if (toggle) {
                     if (!core.settings.is_writable ("keyring"))
-                        throw new IOError.FAILED ("The keyring preference is read-only.");
+                        throw new IOError.FAILED (_ ("The keyring preference is read-only."));
                     if (!enable) core.settings.set_boolean ("keyring", false);
                     try { yield core.run (() => core.store.keyring (enable, password)); }
                     catch (Error e) {
                         if (enable) throw e;
-                        if (w.alive) notice (dialog, "Automatic unlock is off. Check the desktop keyring for an Xed recovery entry and remove it manually if needed. " + e.message);
+                        if (w.alive) notice (dialog, _ ("Automatic unlock is off. Check the desktop keyring for an Xed recovery entry and remove it manually if needed. %s").printf (e.message));
                     }
                     if (enable) core.settings.set_boolean ("keyring", true);
                     Settings.sync ();
@@ -345,7 +343,7 @@ namespace SessionSaverPlugin {
                 if (owner != null) owner.unlocked (launch && !starting, starting || opening);
             }
         } else if (w.alive && creating && core.store.encrypted) {
-            notice (w.window, "Encrypted recovery verified. The previous folder still contains plaintext. Verify recovery after restarting before retiring that backup.");
+            notice (w.window, _ ("Encrypted recovery verified. The previous folder still contains plaintext. Verify recovery after restarting before retiring that backup."));
         }
         app.release ();
     }

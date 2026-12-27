@@ -7,7 +7,7 @@ namespace SessionSaverPlugin {
                                              ExclusionReview? approved = null) throws Error {
         var core = w.core;
         if (!w.alive || !core.ready || core.moving || core.incompatible)
-            throw new IOError.PENDING ("Recovery is busy or paused. Retry when ready.");
+            throw new IOError.PENDING (_ ("Recovery is busy or paused. Retry when ready."));
         var leases = new Gee.ArrayList<Lease> ();
         var windows = new Gee.ArrayList<SessionSaverWindow> ();
         foreach (var window in ((Xed.App) w.window.application).get_main_windows ()) {
@@ -45,7 +45,7 @@ namespace SessionSaverPlugin {
             core.publish (refreshed);
         }
         if (failure != null) throw (owned) failure;
-        if (!w.alive) throw new IOError.CANCELLED ("Window closed.");
+        if (!w.alive) throw new IOError.CANCELLED (_ ("Window closed."));
         return result;
     }
 
@@ -56,15 +56,15 @@ namespace SessionSaverPlugin {
     }
 
     private bool approve_drafts (Gtk.Dialog parent, ExclusionReview review) {
-        var dialog = new Gtk.Dialog.with_buttons ("Discard Stored Drafts?", parent,
+        var dialog = new Gtk.Dialog.with_buttons (_ ("Discard Stored Drafts?"), parent,
             Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-            "_Cancel", Gtk.ResponseType.CANCEL, "_Discard Stored Drafts", Gtk.ResponseType.ACCEPT);
+            _ ("_Cancel"), Gtk.ResponseType.CANCEL, _ ("_Discard Stored Drafts"), Gtk.ResponseType.ACCEPT);
         dialog.set_default_response (Gtk.ResponseType.CANCEL);
         var box = (Gtk.Box) dialog.get_content_area ();
         box.border_width = 12;
         box.spacing = 10;
-        box.pack_start (new Gtk.Label ("Stored versions will be lost. Open edits stay in Xed.\n" +
-                                      "Other processes keep their in-use sets until you retry."), false, false);
+        box.pack_start (new Gtk.Label (_ ("Stored versions will be lost. Open edits stay in Xed.\n") +
+                                      _ ("Other processes keep their in-use sets until you retry.")), false, false);
         var list = new Gtk.TextView ();
         list.editable = false;
         list.cursor_visible = false;
@@ -94,7 +94,7 @@ namespace SessionSaverPlugin {
         string[] added = {};
         foreach (var rule in rules) if (retry || !(rule in initial)) added += rule;
         if (added.length == 0) {
-            if (retry) notice (parent, "Apply the excluded directories first.");
+            if (retry) notice (parent, _ ("Apply the excluded directories first."));
             else if (!same_rules (initial, rules)) return p.set_strv ("exclude", rules);
             return true;
         }
@@ -104,43 +104,42 @@ namespace SessionSaverPlugin {
                 var review = inspect_records (w, parent, added);
                 bool remove = false;
                 if (!review.sessions.is_empty) {
-                    string message = (review.files.size == 1 ? "1 file" : "%d files".printf (review.files.size)) +
-                        (review.sessions.size == 1 ? " in 1 session" : " in %d sessions".printf (review.sessions.size)) +
-                        (review.draft_count == 1 ? ", including 1 stored draft version.\n\n" :
-                            ", including %d stored draft versions.\n\n".printf (review.draft_count)) +
-                        "Keep Them leaves stored paths, filenames and drafts readable. " +
-                        "Removal affects both catalogs in this folder. The exclusion itself reveals the directory name.\n\n" +
-                        "Backups, previous stores, merge exports and recent files may remain. Removal cannot guarantee secure erasure.";
+                    // Translators: numbers of files, sessions and stored draft versions.
+                    string message = _ ("%s in %s, including %s.\n\n").printf (
+                        dngettext (SCHEMA, "%d file", "%d files", review.files.size).printf (review.files.size),
+                        dngettext (SCHEMA, "%d session", "%d sessions", review.sessions.size).printf (review.sessions.size),
+                        dngettext (SCHEMA, "%d stored draft version", "%d stored draft versions", review.draft_count).printf (review.draft_count)) +
+                        _ ("Keep Them leaves stored paths, filenames and drafts readable. ") +
+                        _ ("Removal affects both catalogs in this folder. The exclusion itself reveals the directory name.\n\n") +
+                        _ ("Backups, previous stores, merge exports and recent files may remain. Removal cannot guarantee secure erasure.");
                     if (!review.blocked.is_empty)
-                        message += "\n\nIn use by another process. Close these windows and retry.\n" +
-                            string.joinv ("\n", review.blocked.to_array ());
-                    int answer = ask (parent, message, {"Keep _Them", "_Remove Stored Records", "_Cancel"});
+                        message += _ ("\n\nIn use by another process. Close these windows and retry.\n%s").printf (string.joinv ("\n", review.blocked.to_array ()));
+                    int answer = ask (parent, message, {_ ("Keep _Them"), _ ("_Remove Stored Records"), _ ("_Cancel")});
                     if (answer != 0 && answer != 1) return false;
                     remove = answer == 1;
                     if (remove && review.draft_count > 0 && !approve_drafts (parent, review)) return false;
                 } else if (retry) {
-                    remove = confirm (parent, "No matching records remain. Clean unused objects left by interrupted writes?");
+                    remove = confirm (parent, _ ("No matching records remain. Clean unused objects left by interrupted writes?"));
                     if (!remove) return false;
                 }
                 if (!w.alive || !same_rules (p.get_strv ("exclude"), applied ? rules : initial))
-                    throw new IOError.FAILED ("Exclusions changed. Reopen Recovery Preferences.");
+                    throw new IOError.FAILED (_ ("Exclusions changed. Reopen Recovery Preferences."));
                 if (!applied && !p.set_strv ("exclude", rules))
-                    throw new IOError.FAILED ("Cannot save exclusions.");
+                    throw new IOError.FAILED (_ ("Cannot save exclusions."));
                 applied = true;
                 Settings.sync ();
                 if (!remove) return true;
                 var result = inspect_records (w, parent, added, review);
                 if (!result.blocked.is_empty)
-                    notice (parent, "Cleanup incomplete. Retry Remove Excluded Records after these windows close.\n" +
-                        string.joinv ("\n", result.blocked.to_array ()));
-                else if (retry) notice (parent, "Cleanup complete for the active recovery folder.");
+                    notice (parent, _ ("Cleanup incomplete. Retry Remove Excluded Records after these windows close.\n%s").printf (string.joinv ("\n", result.blocked.to_array ())));
+                else if (retry) notice (parent, _ ("Cleanup complete for the active recovery folder."));
                 return true;
             } catch (IOError.BUSY e) {
-                if (ask (parent, e.message, {"_Review Again", "_Cancel"}) != 0) return false;
+                if (ask (parent, e.message, {_ ("_Review Again"), _ ("_Cancel")}) != 0) return false;
             } catch (Error e) {
                 if (w.alive) notice (parent, (applied ?
-                    "Exclusions are active. Cleanup incomplete. Retry Remove Excluded Records.\n" :
-                    "Exclusions unchanged.\n") + e.message);
+                    _ ("Exclusions are active. Cleanup incomplete. Retry Remove Excluded Records.\n%s") :
+                    _ ("Exclusions unchanged.\n%s")).printf (e.message));
                 return false;
             }
         }

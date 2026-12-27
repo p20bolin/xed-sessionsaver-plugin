@@ -22,11 +22,11 @@ namespace SessionSaverPlugin {
                 if (t.dirty && !t.sourced && t.kind == Coverage.COVERED) drafts++;
                 if (t.kind == Coverage.REFERENCE) references = true;
                 if (t.kind == Coverage.COVERED) continue;
-                string message = t.kind == Coverage.REFERENCE ? "Reference only" : "Omitted from the layout";
-                if (t.sourced && !t.opted_out && t.location == null) message += " (unsafe location)";
-                if (t.large) message += " (over size limit)";
+                string message = t.kind == Coverage.REFERENCE ? _ ("Reference only") : _ ("Omitted from the layout");
+                if (t.sourced && !t.opted_out && t.location == null) message += _ (" (unsafe location)");
+                if (t.large) message += _ (" (over size limit)");
                 message += " — " + t.label;
-                if (t.dirty) message += ". You’ll lose these edits if you close without saving.";
+                if (t.dirty) message = _ ("%s. You’ll lose these edits if you close without saving.").printf (message);
                 warnings.add (message);
             }
         }
@@ -58,27 +58,28 @@ namespace SessionSaverPlugin {
             return label;
         }
         public LayoutChoice prompt (Gtk.Window parent, bool update, ref string name, bool name_taken, bool encrypted) {
-            string title = update ? "Update Named Session" : "Save Session As";
-            if (name_taken) title = "Choose Another Session Name";
+            string title = update ? _ ("Update Named Session") : _ ("Save Session As");
+            if (name_taken) title = _ ("Choose Another Session Name");
             var d = new Gtk.Dialog.with_buttons (title,
                 parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-                "Cancel", (int) LayoutChoice.CANCEL,
-                "Save _Files and Session", (int) LayoutChoice.FILES,
-                "Save Session Onl_y", (int) LayoutChoice.ONLY);
+                _ ("Cancel"), (int) LayoutChoice.CANCEL,
+                _ ("Save _Files and Session"), (int) LayoutChoice.FILES,
+                _ ("Save Session Onl_y"), (int) LayoutChoice.ONLY);
             var box = d.get_content_area ();
             box.margin = 16;
             box.spacing = 10;
             var entry = new Gtk.Entry ();
             entry.text = name;
-            if (update) box.add (line ("Replace the saved layout “" + name + "”?"));
+            // Translators: replacing a named layout does not replace the files on disk.
+            if (update) box.add (line (_ ("Replace the saved layout “%s”?").printf (name)));
             else box.add (entry);
             if (name_taken)
-                box.add (line ("“" + name + "” is already in use. Choose another name or use Update in Manage Sessions."));
-            string counts = (files == 1 ? "1 modified file" : "%d modified files".printf (files)) +
-                "   ·   " + (drafts == 1 ? "1 untitled draft" : "%d untitled drafts".printf (drafts));
+                box.add (line (_ ("“%s” is already in use. Choose another name or use Update in Manage Sessions.").printf (name)));
+            string counts = dngettext (SCHEMA, "%d modified file", "%d modified files", files).printf (files) +
+                "   ·   " + dngettext (SCHEMA, "%d untitled draft", "%d untitled drafts", drafts).printf (drafts);
             box.add (line (counts + "\n" +
-                "The layout keeps file locations and eligible untitled drafts." +
-                (automatic ? " Covered file edits go into automatic recovery." : " Automatic recovery is off.")));
+                _ ("The layout keeps file locations and eligible untitled drafts.") +
+                (automatic ? _ (" Covered file edits go into automatic recovery.") : _ (" Automatic recovery is off."))));
             if (!warnings.is_empty) {
                 var scroll = new Gtk.ScrolledWindow (null, null);
                 scroll.set_policy (Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
@@ -87,8 +88,8 @@ namespace SessionSaverPlugin {
                 box.add (scroll);
             }
             if (references) {
-                box.add (line (encrypted ? PROTECTED_NOTICE : PRIVACY_NOTICE));
-                var link = new Gtk.LinkButton.with_label ("about:blank", "E_xcluded directories");
+                box.add (line (encrypted ? protected_notice () : privacy_notice ()));
+                var link = new Gtk.LinkButton.with_label ("about:blank", _ ("E_xcluded directories"));
                 link.use_underline = true;
                 link.halign = Gtk.Align.START;
                 link.activate_link.connect (() => {
@@ -99,12 +100,12 @@ namespace SessionSaverPlugin {
             }
             bool can_leave = automatic || files == 0;
             if (!can_leave) {
-                box.add (line ("Save modified files first or enable automatic recovery."));
-                var enable = new Gtk.Button.with_mnemonic ("_Enable Automatic Recovery");
+                box.add (line (_ ("Save modified files first or enable automatic recovery.")));
+                var enable = new Gtk.Button.with_mnemonic (_ ("_Enable Automatic Recovery"));
                 enable.clicked.connect (() => d.response ((int) LayoutChoice.ENABLE));
                 box.add (enable);
             }
-            if (retained == 0) box.add (line ("No tabs can be included in this layout."));
+            if (retained == 0) box.add (line (_ ("No tabs can be included in this layout.")));
             entry.changed.connect (() => {
                 bool valid = entry.text.strip () != "" && retained > 0;
                 d.set_response_sensitive ((int) LayoutChoice.ONLY, valid && can_leave);
@@ -121,6 +122,6 @@ namespace SessionSaverPlugin {
             return answer < 0 ? LayoutChoice.CANCEL : (LayoutChoice) answer;
         }
     }
-    internal const string PROTECTED_NOTICE = "Recovery data is encrypted. References can still appear in Xed’s recent files.";
-    internal const string PRIVACY_NOTICE = "Paths and filenames are stored in plaintext. Exclude sensitive locations before saving.";
+    internal unowned string protected_notice () { return _ ("Recovery data is encrypted. References can still appear in Xed’s recent files."); }
+    internal unowned string privacy_notice () { return _ ("Paths and filenames are stored in plaintext. Exclude sensitive locations before saving."); }
 }

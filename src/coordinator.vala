@@ -195,7 +195,7 @@ namespace SessionSaverPlugin {
         }
 
         public async void choose_encrypted (string path, string password, bool existing, bool launch) throws Error {
-            if (!locked || moving) throw new IOError.BUSY ("Recovery changed. Please retry.");
+            if (!locked || moving) throw new IOError.BUSY (_ ("Recovery changed. Please retry."));
             moving = true;
             try {
                 Store fresh = null;
@@ -224,14 +224,14 @@ namespace SessionSaverPlugin {
                 !update.set_string ("encrypted-directory", path) ||
                 !update.set_string ("directory", path) ||
                 !update.set_string ("pending-encrypted-directory", ""))
-                throw new IOError.FAILED ("Cannot select the verified recovery folder. Restart Xed.");
+                throw new IOError.FAILED (_ ("Cannot select the verified recovery folder. Restart Xed."));
             update.apply ();
             Settings.sync ();
         }
 
         public async void move (string path, Xed.App app, string? password = null) throws Error {
-            if (locked) throw new IOError.PERMISSION_DENIED ("Unlock recovery first.");
-            if (moving) throw new IOError.BUSY ("Recovery storage is moving.");
+            if (locked) throw new IOError.PERMISSION_DENIED (_ ("Unlock recovery first."));
+            if (moving) throw new IOError.BUSY (_ ("Recovery storage is moving."));
             moving = true;
             try {
                 if (incompatible) {
@@ -250,12 +250,12 @@ namespace SessionSaverPlugin {
                     Catalog result = null;
                     yield run (() => {
                         if (below (path, old) || below (old, path))
-                            throw new IOError.INVALID_ARGUMENT ("Choose a separate empty directory.");
+                            throw new IOError.INVALID_ARGUMENT (_ ("Choose a separate empty directory."));
                         private_dir (path);
                         if (Dir.open (path).read_name () != null)
-                            throw new IOError.EXISTS ("Choose an empty directory.");
+                            throw new IOError.EXISTS (_ ("Choose an empty directory."));
                         fresh.change ((c) => {
-                            if (c.root.has_member ("generation")) throw new IOError.EXISTS ("Folder in use.");
+                            if (c.root.has_member ("generation")) throw new IOError.EXISTS (_ ("Folder in use."));
                             import_legacy (c, saved, uris, filters, null, fresh.limit);
                         });
                         result = fresh.read ();
@@ -286,7 +286,7 @@ namespace SessionSaverPlugin {
                         if (!protect) return;
                         if (!settings.is_writable ("directory") || !settings.is_writable ("encrypted-directory") ||
                             !settings.set_string ("pending-encrypted-directory", path))
-                            throw new IOError.FAILED ("Recovery preferences are not writable.");
+                            throw new IOError.FAILED (_ ("Recovery preferences are not writable."));
                         Settings.sync ();
                     });
                 });

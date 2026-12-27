@@ -5,10 +5,19 @@
 
 namespace SessionSaverPlugin {
 
+    [CCode (cname = "SESSION_LOCALEDIR")]
+    private extern const string LOCALEDIR;
+
     [CCode (cname="G_MODULE_EXPORT peas_register_types")]
     [ModuleInit]
     public void peas_register_types (TypeModule module) {
         var engine = (Peas.ObjectModule) module;
+        // Bind only our own domain, before libpeas can construct preferences.
+        string user_plugins = Path.build_filename (Environment.get_user_data_dir (), "xed", "plugins");
+        string locales = File.new_for_path (engine.path).equal (File.new_for_path (user_plugins))
+            ? Path.build_filename (user_plugins, "sessionsaver", "locale") : LOCALEDIR;
+        Intl.bindtextdomain (SCHEMA, locales);
+        Intl.bind_textdomain_codeset (SCHEMA, "UTF-8");
         engine.register_extension_type (typeof (Xed.AppActivatable), typeof (SessionSaverApp));
         engine.register_extension_type (typeof (Xed.WindowActivatable), typeof (SessionSaverWindow));
         engine.register_extension_type (typeof (PeasGtk.Configurable), typeof (ConfigSessionSaver));
@@ -149,7 +158,7 @@ namespace SessionSaverPlugin {
         public void activate () {
             if (Posix.geteuid () == 0) {
                 Idle.add (() => {
-                    if (window.get_visible ()) notice (window, ROOT_WARNING);
+                    if (window.get_visible ()) notice (window, root_warning ());
                     return false;
                 });
                 return;
@@ -182,12 +191,12 @@ namespace SessionSaverPlugin {
             menu = new Gtk.ActionGroup ("SessionSaver");
             merge = ui.new_merge_id ();
             ui.insert_action_group (menu, -1);
-            add_menu ("SaveSession", "Save Session As…", "<Control><Alt>s", () => save_named.begin (false));
-            add_menu ("UpdateSession", "Update Named Session…", null, () => save_named.begin (true));
-            add_menu ("ManageSessions", "Manage Sessions…", "<Control><Alt>m", () => manage_sessions (this));
-            add_menu ("RevertUnsaved", "Revert Unsaved Files…", "<Control><Alt>r", () => revert_unsaved.begin ());
-            add_menu ("RecoveryPreferences", "Recovery Preferences…", "<Control><Alt>p", () => preferences (this));
-            add_menu ("ExcludeRecoveryTab", "Toggle Recovery for This Tab", null, toggle);
+            add_menu ("SaveSession", _ ("Save Session As…"), "<Control><Alt>s", () => save_named.begin (false));
+            add_menu ("UpdateSession", _ ("Update Named Session…"), null, () => save_named.begin (true));
+            add_menu ("ManageSessions", _ ("Manage Sessions…"), "<Control><Alt>m", () => manage_sessions (this));
+            add_menu ("RevertUnsaved", _ ("Revert Unsaved Files…"), "<Control><Alt>r", () => revert_unsaved.begin ());
+            add_menu ("RecoveryPreferences", _ ("Recovery Preferences…"), "<Control><Alt>p", () => preferences (this));
+            add_menu ("ExcludeRecoveryTab", _ ("Toggle Recovery for This Tab"), null, toggle);
             // GTK normally merges menu items and binds their accelerators
             // on idle. A large background tab can starve that idle for seconds.
             ui.ensure_update ();
@@ -220,7 +229,7 @@ namespace SessionSaverPlugin {
                 accepting?.cancel ();
                 startup = false;
                 Idle.add (() => {
-                    if (alive) notice (window, "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery.");
+                    if (alive) notice (window, _ ("Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery."));
                     return false;
                 });
             } else changed ();
@@ -261,17 +270,17 @@ namespace SessionSaverPlugin {
                 if (!alive) return false;
                 ready = true;
                 if (core.locked) {
-                    show_summary ("Recovery is locked. Use Recovery Preferences to unlock. Save edits normally meanwhile.");
+                    show_summary (_ ("Recovery is locked. Use Recovery Preferences to unlock. Save edits normally meanwhile."));
                     if (first_window && startup) protection_dialog.begin (this, true);
                     return false;
                 }
                 if (core.incompatible) {
-                    if (ask (window, core.problem, {"Choose Another Folder…", "Cancel"}) == 0)
+                    if (ask (window, core.problem, {_ ("Choose Another Folder…"), _ ("Cancel")}) == 0)
                         preferences (this);
                     return false;
                 }
-                if (core.problem != null) notice (window, "Recovery failed. " + core.problem);
-                else if (core.catalog.fallback) notice (window, "Damaged catalog. Using the previous generation.");
+                if (core.problem != null) notice (window, _ ("Recovery failed. %s").printf (core.problem));
+                else if (core.catalog.fallback) notice (window, _ ("Damaged catalog. Using the previous generation."));
                 if (paused_state != null && automatic ()) reconcile.begin ();
                 else if (startup && automatic () && prefs.get_boolean ("resume") && untouched () && first_tab == window.get_active_tab ())
                     open_session.begin (null, false);
@@ -380,7 +389,7 @@ namespace SessionSaverPlugin {
         private void toggle () {
             if (window.get_active_document () == null) return;
             if (forgetting_tab || closing || reverting || core.moving || (paused_state != null && paused_state.pending)) {
-                notice (window, "Recovery is busy. Retry the tab toggle when the current operation finishes.");
+                notice (window, _ ("Recovery is busy. Retry the tab toggle when the current operation finishes."));
                 return;
             }
             var t = tracked (window.get_active_document ());
@@ -426,7 +435,7 @@ namespace SessionSaverPlugin {
                 app.release ();
             }
             if (incomplete != null && alive)
-                notice (window, "This tab is excluded, but earlier recovery data may remain.\n" + incomplete);
+                notice (window, _ ("This tab is excluded, but earlier recovery data may remain.\n%s").printf (incomplete));
         }
         public void update_state () {}
         public void deactivate () {
@@ -540,7 +549,7 @@ namespace SessionSaverPlugin {
                     continue;
                 }
                 if (doc.get_location () != null && str (t.meta, "source_uri") == "")
-                    throw new IOError.PENDING ("Document has not finished loading.");
+                    throw new IOError.PENDING (_ ("Document has not finished loading."));
                 t.capture (snap);
             }
             return snap;
@@ -559,7 +568,7 @@ namespace SessionSaverPlugin {
                     expected = store.reclaim (working, p.generation, p.stopped, out held);
                 });
                 if (!automatic () || paused_state != p || core.moving || core.store != store)
-                    throw new IOError.CANCELLED ("Recovery settings changed during reactivation.");
+                    throw new IOError.CANCELLED (_ ("Recovery settings changed during reactivation."));
                 lease = held;
                 generation = expected;
                 auto_id = str (working, "session_id");
@@ -594,7 +603,7 @@ namespace SessionSaverPlugin {
                         if (uri == "") continue;
                         var location = mounts.inspect (uri, filters, d);
                         if (!location.covered)
-                            throw new IOError.PERMISSION_DENIED ("Recovery policy changed. Review the excluded locations.");
+                            throw new IOError.PERMISSION_DENIED (_ ("Recovery policy changed. Review the excluded locations."));
                         if (location.blocked) {
                             d.set_string_member ("source_status", location.unavailable_status);
                             d.set_boolean_member ("detached", true);
@@ -649,7 +658,7 @@ namespace SessionSaverPlugin {
                     Timeout.add (20, stop_tracking.callback);
                     yield;
                 }
-                if (snap == null) throw new IOError.PENDING ("A document or recovery operation was still busy.");
+                if (snap == null) throw new IOError.PENDING (_ ("A document or recovery operation was still busy."));
                 // The buffers must be captured before deactivation, but a paired
                 // save can finish and establish a new layout while we wait.
                 snap.record.set_string_member ("current_session_id", current_session_id);
@@ -670,8 +679,7 @@ namespace SessionSaverPlugin {
                     } catch (Error ignored) { /* Even metadata could not be written. */ }
                 }
                 if (window.get_visible ())
-                    notice (window, "Could not checkpoint before stopping recovery. " + e.message +
-                            "\nThe last checkpoint may still be offered. Check Manage Sessions.");
+                    notice (window, _ ("Could not checkpoint before stopping recovery. %s\nThe last checkpoint may still be offered. Check Manage Sessions.").printf (e.message));
             } finally {
                 var last = core.catalog.lookup (p.id);
                 if (last != null && num (last, "generation") == generation) p.stopped = last;
@@ -728,7 +736,7 @@ namespace SessionSaverPlugin {
             try { yield persist (capture ()); }
             catch (Error e) {
                 core.problem = e.message;
-                if (alive && !alerted) { alerted = true; notice (window, "Checkpoint failed. " + e.message); }
+                if (alive && !alerted) { alerted = true; notice (window, _ ("Checkpoint failed. %s").printf (e.message)); }
                 if (alive) schedule_checkpoint ();
             }
         }
@@ -738,7 +746,7 @@ namespace SessionSaverPlugin {
                 var t = tracked (doc);
                 if (doc.is_untouched () && !flag (t.meta, "detached")) continue;
                 if (doc.get_location () != null && doc.get_location ().get_uri () != str (t.meta, "source_uri"))
-                    throw new IOError.PENDING ("Wait for the file to finish loading or saving.");
+                    throw new IOError.PENDING (_ ("Wait for the file to finish loading or saving."));
                 result.add (t);
             }
             return result;
@@ -750,7 +758,7 @@ namespace SessionSaverPlugin {
                 yield;
             }
             if (!alive || closing || suspended || core.blocked || busy (true))
-                throw new IOError.BUSY ("Recovery is busy or paused. Please retry.");
+                throw new IOError.BUSY (_ ("Recovery is busy or paused. Please retry."));
             var plan = new LayoutReview (automatic ());
             int64 before = revision;
             foreach (var t in layout_documents ()) {
@@ -763,7 +771,7 @@ namespace SessionSaverPlugin {
             var filters = core.exclusions ();
             yield core.run (() => plan.inspect (filters, core.store.mounts ()));
             if (!alive || closing || suspended || before != revision || plan.automatic != automatic ())
-                throw new IOError.BUSY ("The window changed. Review the layout again.");
+                throw new IOError.BUSY (_ ("The window changed. Review the layout again."));
             return plan;
         }
 
@@ -799,18 +807,18 @@ namespace SessionSaverPlugin {
             var layout = new Snapshot (s);
             var working = new Snapshot (working_record ());
             var all = layout_documents ();
-            if (all.size != plan.tabs.size) throw new IOError.BUSY ("Tabs changed during save.");
+            if (all.size != plan.tabs.size) throw new IOError.BUSY (_ ("Tabs changed during save."));
             for (int i = 0; i < all.size; i++) {
                 var t = all[i];
                 var entry = plan.tabs[i];
                 if (str (entry.info, "document_id") != str (t.meta, "document_id"))
-                    throw new IOError.BUSY ("Tabs changed during save.");
+                    throw new IOError.BUSY (_ ("Tabs changed during save."));
                 if (entry.dirty && !entry.opted_out && entry.kind != Coverage.COVERED)
                     working.keep_previous (entry.info);
                 if (entry.kind == Coverage.OMITTED) continue;
                 if (entry.kind == Coverage.COVERED) {
                     if (entry.sourced && (t.excluded || t.opted_out))
-                        throw new IOError.BUSY ("File coverage is still being checked. Please retry.");
+                        throw new IOError.BUSY (_ ("File coverage is still being checked. Please retry."));
                     t.capture (working);
                     var items = docs (working.record);
                     var captured = items.get_object_element (items.get_length () - 1);
@@ -834,7 +842,7 @@ namespace SessionSaverPlugin {
                 int64 before = revision;
                 yield reclaim (working.record);
                 if (revision != before || !automatic ())
-                    throw new IOError.BUSY ("The window changed. Review the layout again.");
+                    throw new IOError.BUSY (_ ("The window changed. Review the layout again."));
                 s.set_string_member ("window_id", wid);
             }
             var store = core.store;
@@ -905,11 +913,11 @@ namespace SessionSaverPlugin {
                     if (choice == LayoutChoice.FILES && checked_plan.files > 0) {
                         var saved_copies = new Gee.HashSet<string> ();
                         if (!(yield save_sources (checked_plan, saved_copies))) {
-                            if (alive) notice (window, "Layout unchanged. Finish or cancel outstanding file saves before retrying.");
+                            if (alive) notice (window, _ ("Layout unchanged. Finish or cancel outstanding file saves before retrying."));
                             return;
                         }
                         checked_plan = yield review ();
-                        if (checked_plan.files != 0) throw new IOError.FAILED ("A source still has unsaved changes.");
+                        if (checked_plan.files != 0) throw new IOError.FAILED (_ ("A source still has unsaved changes."));
                         if (!shown.same_coverage (checked_plan, saved_copies)) continue;
                     }
                     if (!checked_plan.automatic && checked_plan.files != 0) continue;
@@ -927,13 +935,13 @@ namespace SessionSaverPlugin {
                     } catch (IOError.BUSY e) {
                         yield core.refresh ();
                         if (!alive) return;
-                        int answer = ask (window, e.message, {"Review Again", "Save Session As…", "Cancel"});
+                        int answer = ask (window, e.message, {_ ("Review Again"), _ ("Save Session As…"), _ ("Cancel")});
                         if (answer != 0 && answer != 1) return;
                         target = answer == 1 || target == null ? null : core.catalog.lookup (str (target, "session_id"));
                         name = target == null ? "" : str (target, "name");
                     }
                 }
-            } catch (Error e) { if (alive) notice (window, "Session was not saved. " + e.message); }
+            } catch (Error e) { if (alive) notice (window, _ ("Session was not saved. %s").printf (e.message)); }
             finally { named_pending = false; reviewing_layout = false; repeat_save_as = false; }
         }
 
@@ -983,14 +991,14 @@ namespace SessionSaverPlugin {
                     if (get_monotonic_time () >= deadline) {
                         if (busy (false, saved)) {
                             progress?.hide ();
-                            notice (window, "Files saved. Recovery is busy or a document needs attention. Try closing again when it is ready.");
+                            notice (window, _ ("Files saved. Recovery is busy or a document needs attention. Try closing again when it is ready."));
                             return false;
                         }
                         if (progress == null) {
                             progress = new Gtk.MessageDialog (window, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-                                Gtk.MessageType.INFO, Gtk.ButtonsType.NONE, "Files saved. Checking recovery coverage before closing…");
-                            progress.title = "Checking Recovery";
-                            progress.add_button ("_Keep Window Open", Gtk.ResponseType.CANCEL);
+                                Gtk.MessageType.INFO, Gtk.ButtonsType.NONE, _ ("Files saved. Checking recovery coverage before closing…"));
+                            progress.title = _ ("Checking Recovery");
+                            progress.add_button (_ ("_Keep Window Open"), Gtk.ResponseType.CANCEL);
                             progress.response.connect (() => { canceled = true; });
                             progress.show_all ();
                         }
@@ -1039,7 +1047,7 @@ namespace SessionSaverPlugin {
                 if (!alive || (!native_prompt && !automatic ()) || t.owner != this || t.doc == null ||
                     !t.doc.get_modified () || index < 0 || versions[index] != t.revision) return false;
                 if (native_prompt && (t.probing || t.checking || t.pending_load || t.reattaching)) {
-                    notice (window, "A file is still being checked. Try closing again when it is ready.");
+                    notice (window, _ ("A file is still being checked. Try closing again when it is ready."));
                     return false;
                 }
                 window.set_active_tab (t.tab);
@@ -1070,8 +1078,7 @@ namespace SessionSaverPlugin {
             // Never delegate a failed checkpoint to a blanket discard dialog.
             foreach (var t in dirty_tabs (false)) {
                 if (!alive || t.owner != this || t.doc == null) return;
-                int answer = ask (window, "Save “" + t.doc.get_short_name_for_display () +
-                    "” to a file? The window will stay open.", {"_Save", "S_kip", "_Cancel"});
+                int answer = ask (window, _ ("Save “%s” to a file? The window will stay open.").printf (t.doc.get_short_name_for_display ()), {_ ("_Save"), _ ("S_kip"), _ ("_Cancel")});
                 if (answer == 1) continue;
                 if (answer != 0 || !alive || t.owner != this) return;
                 window.set_active_tab (t.tab);
@@ -1092,7 +1099,7 @@ namespace SessionSaverPlugin {
             if (!alive) return;
             if (busy () || !automatic ()) {
                 stay_open ();
-                notice (window, "Recovery is busy or a document needs attention. Finish the operation before closing.");
+                notice (window, _ ("Recovery is busy or a document needs attention. Finish the operation before closing."));
                 return;
             }
             try {
@@ -1109,10 +1116,8 @@ namespace SessionSaverPlugin {
                     var labels = new Gee.ArrayList<string> ();
                     foreach (var t in uncovered)
                         labels.add (t.doc.get_short_name_for_display ());
-                    int choice = ask (window, "Save changes to these documents outside recovery?\n\n" +
-                        string.joinv ("\n", labels.to_array ()) +
-                        "\n\nClose without Saving discards only the changes listed here.",
-                        {"_Save", "Close _without Saving", "_Cancel"});
+                    int choice = ask (window, _ ("Save changes to these documents outside recovery?\n\n%s\n\nClose without Saving discards only the changes listed here.").printf (string.joinv ("\n", labels.to_array ())),
+                        {_ ("_Save"), _ ("Close _without Saving"), _ ("_Cancel")});
                     if (!alive) return;
                     if (choice != 0 && choice != 1) { stay_open (); return; }
                     guard.set_error_if_cancelled ();
@@ -1137,7 +1142,7 @@ namespace SessionSaverPlugin {
                 }
                 if (!alive) return;
                 guard.set_error_if_cancelled ();
-                if (busy () || !automatic ()) throw new IOError.BUSY ("The window changed during the checkpoint.");
+                if (busy () || !automatic ()) throw new IOError.BUSY (_ ("The window changed during the checkpoint."));
                 finalizing = null;
                 window.close_all_tabs ();
                 // Drain queued display events before destruction. A new open
@@ -1152,8 +1157,8 @@ namespace SessionSaverPlugin {
             } catch (Error e) {
                 if (!alive) return;
                 stay_open ();
-                int choice = ask (window, "Could not preserve this window.\n" + e.message,
-                                  {"Retry", "Save Normally", "Cancel"});
+                int choice = ask (window, _ ("Could not preserve this window.\n%s").printf (e.message),
+                                  {_ ("Retry"), _ ("Save Normally"), _ ("Cancel")});
                 if (choice == 0) quit_requested ();
                 else if (choice == 1) yield save_normally ();
             }
@@ -1162,7 +1167,7 @@ namespace SessionSaverPlugin {
         private async void revert_one (RevertItem item) throws Error {
             var old = item.tab;
             if (!item.current (this) || old.reattaching)
-                throw new IOError.BUSY ("Working document changed during review");
+                throw new IOError.BUSY (_ ("Working document changed during review"));
             if (item.scratch) {
                 window.close_tab (old.tab);
                 return;
@@ -1177,7 +1182,7 @@ namespace SessionSaverPlugin {
                 var filters = core.exclusions ();
                 yield core.run (() => { item.verify (filters, core.store.mounts ()); });
                 if (!alive || !item.current (this))
-                    throw new IOError.BUSY ("Working document changed during review");
+                    throw new IOError.BUSY (_ ("Working document changed during review"));
                 var d = item.info;
                 d.set_boolean_member ("modified", true); // Retire the old draft series.
                 // Avoid Xed's duplicate-file warning for our own replacement.
@@ -1191,7 +1196,7 @@ namespace SessionSaverPlugin {
                     yield;
                 }
                 if (!alive || !item.loaded || candidate.owner != this)
-                    throw new IOError.FAILED ("Xed could not reload the file");
+                    throw new IOError.FAILED (_ ("Xed could not reload the file"));
                 var loaded = candidate.text ();
                 string expected = "";
                 filters = core.exclusions ();
@@ -1200,7 +1205,7 @@ namespace SessionSaverPlugin {
                     candidate.tab.get_state () != Xed.TabState.STATE_NORMAL ||
                     candidate.doc.get_location ()?.get_uri () != str (d, "source_uri") ||
                     candidate.doc.get_modified () || candidate.text () != expected)
-                    throw new IOError.BUSY ("Working document or disk contents changed during reload");
+                    throw new IOError.BUSY (_ ("Working document or disk contents changed during reload"));
                 old.capture_position (d, candidate.doc);
                 candidate.native_loaded (d, null, expected);
                 replace_position (old.tab, candidate.tab);
@@ -1221,7 +1226,7 @@ namespace SessionSaverPlugin {
                 yield;
             }
             if (!alive || closing || suspended || core.blocked || busy ())
-                throw new IOError.BUSY ("Recovery is busy or paused. Please retry.");
+                throw new IOError.BUSY (_ ("Recovery is busy or paused. Please retry."));
         }
 
         private async void revert_unsaved () {
@@ -1249,7 +1254,7 @@ namespace SessionSaverPlugin {
                     if (t.has_draft ()) rows.add (new RevertItem (t, number));
                 }
                 if (rows.is_empty) {
-                    notice (window, "There are no unsaved changes in this window.");
+                    notice (window, _ ("There are no unsaved changes in this window."));
                     return;
                 }
                 var filters = core.exclusions ();
@@ -1279,7 +1284,7 @@ namespace SessionSaverPlugin {
                 // Wait for the new native bases before committing the window.
                 yield reconcile ();
                 if (alive && !failures.is_empty)
-                    notice (window, "These changes could not be reverted.\n" + string.joinv ("\n", failures.to_array ()));
+                    notice (window, _ ("These changes could not be reverted.\n%s").printf (string.joinv ("\n", failures.to_array ())));
             } catch (Error e) {
                 if (alive && !closing) notice (window, e.message);
             }
@@ -1430,12 +1435,12 @@ namespace SessionSaverPlugin {
                 core.publish (updated);
                 if (windows > 0) {
                     if (message != "") message += "\n";
-                    message += windows == 1 ? "1 other window has unsaved work." :
-                        "%d other windows have unsaved work.".printf (windows);
+                    message += dngettext (SCHEMA, "%d other window has unsaved work.",
+                        "%d other windows have unsaved work.", windows).printf (windows);
                 }
             } catch (IOError.CANCELLED e) { /* Closing or changing recovery settings. */ }
               catch (Error e) {
-                if (alive && !closing) notice (window, "Could not check for other unsaved windows. " + e.message);
+                if (alive && !closing) notice (window, _ ("Could not check for other unsaved windows. %s").printf (e.message));
             } finally { announcing = null; }
             if (alive && !closing && message != "") show_summary (message, details, offer_revert);
         }
@@ -1461,16 +1466,16 @@ namespace SessionSaverPlugin {
             content.pack_start (label, true, true);
             var actions = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
             content.pack_start (actions, false, false);
-            var manage = new Gtk.Button.with_mnemonic ("_Manage Sessions…");
+            var manage = new Gtk.Button.with_mnemonic (_ ("_Manage Sessions…"));
             manage.clicked.connect (() => manage_sessions (this));
             actions.pack_start (manage, false, false);
             if (offer_revert) {
-                var revert = new Gtk.Button.with_mnemonic ("Revert _Unsaved Files…");
+                var revert = new Gtk.Button.with_mnemonic (_ ("Revert _Unsaved Files…"));
                 revert.clicked.connect (() => revert_unsaved.begin ());
                 actions.pack_start (revert, false, false);
             }
             if (details != null) {
-                var more = new Gtk.Button.with_label ("Details");
+                var more = new Gtk.Button.with_label (_ ("Details"));
                 more.clicked.connect (() => notice (window, details));
                 actions.pack_start (more, false, false);
             }
@@ -1517,7 +1522,7 @@ namespace SessionSaverPlugin {
             if (restoring || closing || suspended || core.moving || core.blocked ||
                 (paused_state != null && paused_state.pending)) {
                 if (selected != null && alive && !closing)
-                    show_summary ("Recovery is busy or paused. Retry the session request when ready.");
+                    show_summary (_ ("Recovery is busy or paused. Retry the session request when ready."));
                 return;
             }
             bool launch = selected == null;
@@ -1547,7 +1552,7 @@ namespace SessionSaverPlugin {
                 }
                 if (!alive || closing || guard.is_cancelled ()) return;
                 if (writing || forgetting_tab || core.moving || store != core.store || named_pending)
-                    throw new IOError.BUSY ("A checkpoint or update is still running. Retry from Manage Sessions.");
+                    throw new IOError.BUSY (_ ("A checkpoint or update is still running. Retry from Manage Sessions."));
                 Json.Object? target = selected;
                 if (!append) {
                     yield core.run (() => { route = store.route (request); });
@@ -1566,8 +1571,7 @@ namespace SessionSaverPlugin {
                 if (!alive || closing || store != core.store || core.moving || suspended || guard.is_cancelled ()) return;
                 if (launch && (!startup || !automatic () || !untouched () || starter != window.get_active_tab ())) return;
                 if (!plan.snapshot.recovery_notes.is_empty)
-                    notice (window, "Damaged recovery data. Opening a copy and keeping the saved session.\n" +
-                            string.joinv ("\n", plan.snapshot.recovery_notes.to_array ()));
+                    notice (window, _ ("Damaged recovery data. Opening a copy and keeping the saved session.\n%s").printf (string.joinv ("\n", plan.snapshot.recovery_notes.to_array ())));
                 if (!alive || guard.is_cancelled ()) return;
                 if (plan.entries.is_empty) {
                     if (launch) restored = target;
@@ -1578,7 +1582,7 @@ namespace SessionSaverPlugin {
                     starter != window.get_active_tab () || lease != null)) separate = true;
                 if (plan.reserve) {
                     if (!named (target) && !automatic ())
-                        throw new IOError.FAILED ("Enable automatic recovery before resuming a working set.");
+                        throw new IOError.FAILED (_ ("Enable automatic recovery before resuming a working set."));
                     fresh = plan.partial;
                     if (named (target) && automatic ()) {
                         // Allocate independently of the blank caller. An edit
@@ -1608,7 +1612,7 @@ namespace SessionSaverPlugin {
                 if (launch) restored = target;
                 else dest.show_summary (plan.summary (append), plan.details (), plan.edits + plan.drafts > 0);
             } catch (IOError.CANCELLED e) { /* Startup was superseded or recovery settings changed. */ }
-              catch (Error e) { if (alive) notice (window, "Cannot open session. " + e.message); }
+              catch (Error e) { if (alive) notice (window, _ ("Cannot open session. %s").printf (e.message)); }
             finally {
                 accepting = null;
                 accepting_launch = false;

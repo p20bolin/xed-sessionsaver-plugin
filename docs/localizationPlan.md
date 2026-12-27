@@ -3,9 +3,9 @@
 
 # Restore Italian translations across SessionSaver & Recovery
 
-**Proposed for review** · [Bug #52](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/52)
+**Implementation and verification** · [Bug #52](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/52)
 
-An Italian-speaking user should be able to choose a recovery action, understand its consequences and manage drafts entirely in Italian. English remains the fallback. The same saved session must open under either language with identical choices and data. This proposal covers plugin-owned strings, including errors shown to users. Xed, GTK and system services supply their own translations.
+An Italian-speaking user should be able to choose a recovery action, understand its consequences and manage drafts entirely in Italian. English remains the fallback. The same saved session must open under either language with identical choices and data. This plan covers plugin-owned strings, including errors shown to users. Xed, GTK and system services supply their own translations.
 
 ## What broke
 
@@ -19,9 +19,13 @@ The audit compared the original code before 9b87a72 with 091521f. [The issue](ht
 | Metadata | With temporary matching Italian entries, desktop merging emitted localized Name and Comment but skipped Description, which libpeas reads. The identical English Comment masks that omission during extraction. |
 | Delivery | Meson defines GETTEXT_PACKAGE and builds and installs catalogs. No explicit plugin domain binding was found. The per-user installer omits catalogs. The GUI harness sets LANG to C.UTF-8. |
 
-The audit used gettext tools on Debian 13. The configured development image was unavailable, so lookup inside Xed still needs verification.
+The audit used gettext tools on Debian 13. The initial audit could not run Xed. The localization suite now checks lookup in a disposable Xed profile.
 
-## Proposed implementation order
+## Implementation
+
+The plugin binds its gettext domain at module registration. The [translation workflow](../CONTRIBUTING.md#translating-the-plugin) covers catalog updates and the [test guide](testing.md#translations) describes the automated checks. Real desktop and independent language review remain separate from CI.
+
+## Implementation order
 
 ### 1. Make a translated menu work end to end
 

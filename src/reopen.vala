@@ -82,7 +82,7 @@ namespace SessionSaverPlugin {
             bool damaged;
             snapshot = store.restore (str (target, "session_id"), out damaged);
             if (num (snapshot.record, "generation") != num (target, "generation"))
-                throw new IOError.BUSY ("The session changed. Open it again.");
+                throw new IOError.BUSY (_ ("The session changed. Open it again."));
             bool copy = append || damaged || named (target);
             skipped = (int) docs (target).get_length () - (int) docs (snapshot.record).get_length ();
             var mounts = store.mounts ();
@@ -122,21 +122,23 @@ namespace SessionSaverPlugin {
             }
         }
         public string? details () {
-            if (entries.is_empty) return "There are no eligible tabs to open. The original session is unchanged.";
-            return skipped == 0 ? null : "Excluded or damaged tabs were skipped. The saved session has been retained.";
+            if (entries.is_empty) return _ ("There are no eligible tabs to open. The original session is unchanged.");
+            return skipped == 0 ? null : _ ("Excluded or damaged tabs were skipped. The saved session has been retained.");
         }
         public string summary (bool append = false) {
-            var parts = new Gee.ArrayList<string> ();
-            if (edits > 0) parts.add (edits == 1 ? "1 unsaved file" : "%d unsaved files".printf (edits));
-            if (drafts > 0) parts.add (drafts == 1 ? "1 draft" : "%d drafts".printf (drafts));
-            string text = parts.is_empty ? "" : "Restored " + string.joinv (" and ", parts.to_array ()) + ".";
+            string files = dngettext (SCHEMA, "%d unsaved file", "%d unsaved files", edits).printf (edits);
+            string scratch = dngettext (SCHEMA, "%d draft", "%d drafts", drafts).printf (drafts);
+            string text = "";
             if (append) {
                 int added = entries.size - duplicates;
-                text = added == 0 ? "" : "Appended " + tab_count (added) + ".";
-                if (duplicates > 0) text += " " + tab_count (duplicates) + " already open.";
-            }
-            if (unavailable > 0) text += unavailable == 1 ? " 1 file unavailable." : " %d files unavailable.".printf (unavailable);
-            if (skipped > 0) text += skipped == 1 ? " 1 tab skipped." : " %d tabs skipped.".printf (skipped);
+                if (added > 0) text = dngettext (SCHEMA, "Appended %d tab.", "Appended %d tabs.", added).printf (added);
+                if (duplicates > 0) text += " " + dngettext (SCHEMA, "%d tab already open.", "%d tabs already open.", duplicates).printf (duplicates);
+            } else if (edits > 0 && drafts > 0)
+                text = _ ("Restored %s and %s.").printf (files, scratch);
+            else if (edits > 0 || drafts > 0)
+                text = _ ("Restored %s.").printf (edits > 0 ? files : scratch);
+            if (unavailable > 0) text += " " + dngettext (SCHEMA, "%d file unavailable.", "%d files unavailable.", unavailable).printf (unavailable);
+            if (skipped > 0) text += " " + dngettext (SCHEMA, "%d tab skipped.", "%d tabs skipped.", skipped).printf (skipped);
             return text.strip ();
         }
     }
@@ -144,13 +146,14 @@ namespace SessionSaverPlugin {
     internal int offer_work (Xed.Window parent, Route route) {
         var set = route.pending;
         var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-            Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, "Resume unsaved work for “%s”?", title (route.target));
-        dialog.title = "Unsaved Work";
-        dialog.secondary_text = "%s   ·   %s   ·   %d unsaved\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.".printf (
-            stamp (num (set, "saved_at")), tab_count (docs (set).get_length ()), route.pending_edits);
-        dialog.add_button ("_Resume Unsaved Work", 0);
-        dialog.add_button ("Open _Saved Version", 1);
-        dialog.add_button ("Cancel", Gtk.ResponseType.CANCEL);
+            Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, _ ("Resume unsaved work for “%s”?"), title (route.target));
+        dialog.title = _ ("Unsaved Work");
+        // Translators: date, tab count and unsaved count for the pending work.
+        dialog.secondary_text = _ ("%s   ·   %s   ·   %s\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.").printf (
+            stamp (num (set, "saved_at")), tab_count (docs (set).get_length ()), unsaved_count (route.pending_edits));
+        dialog.add_button (_ ("_Resume Unsaved Work"), 0);
+        dialog.add_button (_ ("Open _Saved Version"), 1);
+        dialog.add_button (_ ("Cancel"), Gtk.ResponseType.CANCEL);
         dialog.set_default_response (Gtk.ResponseType.CANCEL);
         int answer = dialog.run ();
         dialog.destroy ();
@@ -160,7 +163,7 @@ namespace SessionSaverPlugin {
     internal const string OWNER_BUS = "org.x.editor.SessionSaver";
     internal const string OWNER_PATH = "/org/x/editor/SessionSaver";
     internal string owner_label (Json.Object s) {
-        return "Window %s · %s · %s".printf (str (s, "window_id").substring (0, 8), title (s), stamp (num (s, "saved_at")));
+        return _ ("Window %s · %s · %s").printf (str (s, "window_id").substring (0, 8), title (s), stamp (num (s, "saved_at")));
     }
     internal bool present_owner (Xed.App app, string id) {
         foreach (var win in app.get_main_windows ()) {
@@ -194,13 +197,13 @@ namespace SessionSaverPlugin {
         var choices = new Gee.ArrayList<string> ();
         foreach (var s in owners) {
             if (str (s, "window_id") == w.wid) {
-                w.show_summary ("“%s” is already open in this window.".printf (title (route.target)));
+                w.show_summary (_ ("“%s” is already open in this window.").printf (title (route.target)));
                 return;
             }
             choices.add (owner_label (s));
         }
-        choices.add ("Cancel");
-        int index = owners.size == 1 ? 0 : ask (w.window, "Choose an open window", choices.to_array ());
+        choices.add (_ ("Cancel"));
+        int index = owners.size == 1 ? 0 : ask (w.window, _ ("Choose an open window"), choices.to_array ());
         if (index < 0 || index >= owners.size || !w.alive) return;
         string id = str (owners[index], "window_id");
         var app = (Xed.App) w.window.application;
@@ -210,6 +213,6 @@ namespace SessionSaverPlugin {
         try {
             app.get_dbus_connection ()?.emit_signal (null, OWNER_PATH, OWNER_BUS, "Present", new Variant ("(s)", id));
         } catch (Error e) { /* A separate desktop may be unreachable. */ }
-        w.show_summary ("In use by " + choices[index], "If focus did not switch, check the owning desktop.");
+        w.show_summary (_ ("In use by %s").printf (choices[index]), _ ("If focus did not switch, check the owning desktop."));
     }
 }
