@@ -2699,11 +2699,15 @@ def preview_encrypted(text):
     keys('Control_L+End', 'Shift_L+Left', 'Control_L+c', 'Right')
     reader, read_clipboard = clipboard_reader()
     assert read_clipboard() == text[-1]
+    # Turned on before the manager opens, the preview is in its first layout.
+    # Turned on inside it, the pane takes no focus until the window manager
+    # has let the dialog grow, and a Tab sent before that passes it by.
+    settings('true', 'preview', SCHEMA)
     select_first(2)
-    show_preview()
+    keys('Tab')
 
     def shown():
-        keys('Tab', 'Control_L+a', 'Control_L+c', 'Shift_L+Tab')
+        keys('Control_L+a', 'Control_L+c')
         return read_clipboard() == text
 
     wait_for(shown, 'decrypted preview')
