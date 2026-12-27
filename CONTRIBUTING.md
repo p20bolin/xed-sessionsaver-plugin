@@ -81,18 +81,20 @@ You don't need every suite for every change. [AGENTS.md](AGENTS.md#tests) lists 
 
 English is the source language. Keep [the source list](po/POTFILES) in sync with the Vala, C, desktop and schema files. Mark visible text with `_ ("…")`, add context with `C_ ("context", "…")` and use `dngettext (SCHEMA, singular, plural, count)` for counts. Put a `// Translators:` comment above ambiguous messages. Keep action identifiers, storage values and user content out of translations. Format whole sentences and keep markup outside translated text.
 
-After setting up the build, update the catalogs, review changes in both files and complete the Italian translations. Preserve placeholders, GTK mnemonic underscores and ellipses. Keep English entries empty for source fallback. To add a language, add its code to `po/LINGUAS` and a matching UTF-8 PO file.
+After setting up the build, update the catalogs, review changes in both files and complete the Italian translations. Preserve placeholders, GTK mnemonic underscores and ellipses. Generate explicit English entries with `msgen` so that `LANGUAGE=en:it` stops at English. Empty entries would let gettext use Italian. Clear fuzzy matches first to avoid keeping outdated English wording. To add a language, add its code to `po/LINGUAS` and a matching UTF-8 PO file.
 
 ```sh
 meson compile -C build com.github.tudo75.xed-sessionsaver-plugin-pot
 meson compile -C build com.github.tudo75.xed-sessionsaver-plugin-update-po
-# Review and edit po/*.po before continuing.
+msgattrib --clear-fuzzy --empty --no-obsolete po/en.po -o build/en-source.po
+msgen build/en-source.po -o po/en.po
+# Complete po/it.po and review both catalogs before continuing.
 meson compile -C build
 /usr/bin/python3 tests/translations.py
 /usr/bin/python3 tests/gui.py --localization
 ```
 
-The last command needs the Italian UTF-8 locale. Check with `locale -a`. On Mint, enable `it_IT.UTF-8` in the locale settings if missing. Review the Italian screenshots under the printed test folder, especially the meaning of the actions that discard changes.
+The last command needs the Italian UTF-8 locale and Xed’s own Italian translations. Check with `locale -a`. On Mint, enable `it_IT.UTF-8` in the locale settings if missing. Review the Italian screenshots under the printed test folder, especially the meaning of the actions that discard changes.
 
 ### GUI test environment
 

@@ -194,6 +194,7 @@ namespace SessionSaverPlugin {
             add_menu ("SaveSession", _ ("Save Session As…"), "<Control><Alt>s", () => save_named.begin (false));
             add_menu ("UpdateSession", _ ("Update Named Session…"), null, () => save_named.begin (true));
             add_menu ("ManageSessions", _ ("Manage Sessions…"), "<Control><Alt>m", () => manage_sessions (this));
+            // Translators: this action discards changes. Distinguish it from recovering work.
             add_menu ("RevertUnsaved", _ ("Revert Unsaved Files…"), "<Control><Alt>r", () => revert_unsaved.begin ());
             add_menu ("RecoveryPreferences", _ ("Recovery Preferences…"), "<Control><Alt>p", () => preferences (this));
             add_menu ("ExcludeRecoveryTab", _ ("Toggle Recovery for This Tab"), null, toggle);
@@ -229,6 +230,7 @@ namespace SessionSaverPlugin {
                 accepting?.cancel ();
                 startup = false;
                 Idle.add (() => {
+                    // Translators: Restore Tabs is the other plugin's name in Xed.
                     if (alive) notice (window, _ ("Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery."));
                     return false;
                 });

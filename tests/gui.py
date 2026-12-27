@@ -326,6 +326,7 @@ def localization():
     probe = str(ROOT / 'build/libtranslation-probe.so')
     app = start(env=dict(os.environ, GTK_MODULES=probe))
     observed('menu')
+    observed('discard')
     keys('a', 'Control_L+Alt_L+p')
     wait_for_dialog('Preferenze di recupero', 2)
     observed('preferences')
@@ -343,7 +344,7 @@ def localization():
     shot('italian-manager')
     dismiss()
     keys('Control_L+Alt_L+r')
-    wait_for_dialog('Ripristina file non salvati', 2)
+    wait_for_dialog('Scarta modifiche non salvate', 2)
     observed('warning')
     shot('italian-revert')
     dismiss()
@@ -351,9 +352,9 @@ def localization():
     saved = latest()
     assert [payload(d) for d in saved['documents']] == ['a', 'b']
 
-    # Unsupported language, same profile. Resume and edit without losing
-    # either draft or changing the identifier used to find the window.
-    app = start(env=dict(os.environ, GTK_MODULES=probe, LANGUAGE='zz', LANG='C.UTF-8'))
+    # Keep a non-C locale so gettext actually consults LANGUAGE. English
+    # must win even with a complete Italian catalog next in the list.
+    app = start(env=dict(os.environ, GTK_MODULES=probe, LANGUAGE='en:it'))
     observed('fallback')
     keys('Control_L+Alt_L+m')
     wait_for_dialog('Manage Sessions', 2)
@@ -362,6 +363,12 @@ def localization():
     quit_app(app)
     assert latest()['window_id'] == saved['window_id']
     assert [payload(d) for d in latest()['documents']] == ['a', 'bc']
+    # An unsupported language should still use the original English UI.
+    app = start(env=dict(os.environ, LANGUAGE='zz'))
+    keys('Control_L+Alt_L+m')
+    wait_for_dialog('Manage Sessions', 2)
+    dismiss()
+    quit_app(app)
     print('localization passed', flush=True)
 
 

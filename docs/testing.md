@@ -16,9 +16,9 @@ The `manager_preview` case in the `--manager` suite reads the preview through th
 
 ### Translations
 
-`tests/translations.py` extracts messages into a temporary folder and compares active identifiers, contexts and plurals with each catalog. It checks the source list, common UI calls, formatting, Italian completeness and the compiled catalog and descriptor. Deliberately damaged examples exercise these checks. The package job also checks the installed Italian files.
+`tests/translations.py` extracts messages into a temporary folder and compares active identifiers, contexts and plurals with each catalog. It checks the source list, common UI calls, formatting, Italian completeness and exact agreement between English translations and source text. Deliberately damaged examples exercise these checks. The build and package jobs check both compiled catalogs and the descriptor, including the distinct Italian labels for damaged sessions and damaged documents.
 
-`--localization` loads the per-user installation in Italian. It checks the name and description through libpeas. A test-only GTK module checks menu and dialog labels, one and two tabs, the preview hint, a discard warning and Xed’s gettext domain. It reports only fixed markers. The test cancels the warning, closes Xed, resumes both drafts in an unsupported language and verifies the English fallback and the next edit. Inspect `italian-preferences.png`, `italian-manager.png` and `italian-revert.png` for clipping and mnemonic conflicts. The other suites use English.
+`--localization` loads the per-user installation in Italian. It checks the name and description through libpeas. A test-only GTK module checks menu and dialog labels, one and two tabs, the preview hint, a discard warning and Xed’s gettext domain. It reports only fixed markers. The test cancels the warning, closes Xed and resumes both drafts with `LANGUAGE=en:it`. It checks the English UI and the next edit, then verifies English fallback for an unsupported language. Inspect `italian-preferences.png`, `italian-manager.png` and `italian-revert.png` for clipping and mnemonic conflicts. The other suites use English.
 
 ### Closing and logout
 

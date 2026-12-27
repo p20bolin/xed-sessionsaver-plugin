@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
-"POT-Creation-Date: 2026-12-26 19:32-0500\n"
-"PO-Revision-Date: 2026-12-26 19:32-0500\n"
+"POT-Creation-Date: 2026-12-27 01:08+0000\n"
+"PO-Revision-Date: 2026-12-27 01:08+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: it\n"
 "Language: it\n"
@@ -98,8 +98,8 @@ msgstr "Continua"
 #: src/document.vala:622 src/document.vala:632 src/document.vala:643
 #: src/named-dialog.vala:65 src/protection-dialog.vala:53
 #: src/protection-dialog.vala:185 src/protection-dialog.vala:223
-#: src/reopen.vala:156 src/reopen.vala:205 src/sessionsaver.vala:278
-#: src/sessionsaver.vala:938 src/sessionsaver.vala:1161
+#: src/reopen.vala:156 src/reopen.vala:205 src/sessionsaver.vala:280
+#: src/sessionsaver.vala:940 src/sessionsaver.vala:1163
 msgid "Cancel"
 msgstr "Annulla"
 
@@ -108,7 +108,7 @@ msgctxt "button"
 msgid "Save"
 msgstr "Salva"
 
-#: src/dialogs.vala:154 src/sessionsaver.vala:198
+#: src/dialogs.vala:154 src/sessionsaver.vala:199
 msgid "Recovery Preferences…"
 msgstr "Preferenze di recupero…"
 
@@ -322,7 +322,7 @@ msgstr "Gestisci sessioni"
 msgid "Close"
 msgstr "Chiudi"
 
-#: src/dialogs.vala:512 src/sessionsaver.vala:194 src/sessionsaver.vala:938
+#: src/dialogs.vala:512 src/sessionsaver.vala:194 src/sessionsaver.vala:940
 msgid "Save Session As…"
 msgstr "Salva sessione come…"
 
@@ -583,7 +583,7 @@ msgstr ""
 "recupero valida."
 
 #: src/document.vala:248 src/revert.vala:35 src/revert.vala:49
-#: src/session.vala:109
+#: src/session.vala:111
 msgid "Excluded from recovery"
 msgstr "Escluso dal recupero"
 
@@ -616,7 +616,7 @@ msgstr "Individua originale…"
 msgid "Save As…"
 msgstr "Salva come…"
 
-#: src/document.vala:411 src/sessionsaver.vala:1478
+#: src/document.vala:411 src/sessionsaver.vala:1480
 msgid "Details"
 msgstr "Dettagli"
 
@@ -1118,8 +1118,8 @@ msgid "Discard Stored Drafts?"
 msgstr "Scartare le bozze archiviate?"
 
 #: src/privacy-dialog.vala:61 src/privacy-dialog.vala:117
-#: src/privacy-dialog.vala:138 src/revert.vala:115 src/sessionsaver.vala:1081
-#: src/sessionsaver.vala:1120
+#: src/privacy-dialog.vala:138 src/revert.vala:115 src/sessionsaver.vala:1083
+#: src/sessionsaver.vala:1122
 msgid "_Cancel"
 msgstr "_Annulla"
 
@@ -1176,8 +1176,8 @@ msgstr[1] "%d versioni archiviate delle bozze"
 #: src/privacy-dialog.vala:112
 msgid "Keep Them leaves stored paths, filenames and drafts readable. "
 msgstr ""
-"«Conserva» lascia leggibili i percorsi, i nomi dei file e le bozze archiviati."
-" "
+"«Conserva» lascia leggibili i percorsi, i nomi dei file e le bozze "
+"archiviati. "
 
 #: src/privacy-dialog.vala:113
 msgid ""
@@ -1711,12 +1711,12 @@ msgstr[1] "%d schede già aperte."
 #: src/reopen.vala:137
 #, c-format
 msgid "Restored %s and %s."
-msgstr "Ripristino completato per %s e %s."
+msgstr "Recupero completato per %s e %s."
 
 #: src/reopen.vala:139
 #, c-format
 msgid "Restored %s."
-msgstr "Ripristino completato per %s."
+msgstr "Recupero completato per %s."
 
 #: src/reopen.vala:140
 #, c-format
@@ -1820,8 +1820,8 @@ msgstr "Origine cambiata durante la verifica"
 #, c-format
 msgid "Revert %d File"
 msgid_plural "Revert %d Files"
-msgstr[0] "Ripristina %d file"
-msgstr[1] "Ripristina %d file"
+msgstr[0] "Scarta modifiche a %d file"
+msgstr[1] "Scarta modifiche a %d file"
 
 #: src/revert.vala:97
 #, c-format
@@ -1842,17 +1842,17 @@ msgid ""
 "\n"
 "%s"
 msgstr ""
-"Qui non è possibile annullare alcuna delle modifiche non salvate.\n"
+"Qui non è possibile scartare le modifiche non salvate.\n"
 "\n"
 "%s"
 
 #: src/revert.vala:114
 msgid "Revert Unsaved Files"
-msgstr "Ripristina file non salvati"
+msgstr "Scarta modifiche non salvate"
 
 #: src/revert.vala:116
 msgid "_Revert"
-msgstr "_Ripristina"
+msgstr "_Scarta"
 
 #: src/revert.vala:122
 msgid ""
@@ -1865,12 +1865,13 @@ msgstr ""
 #: src/revert.vala:123
 msgid "Reverted files stay open. Discarded drafts close."
 msgstr ""
-"I file ripristinati rimangono aperti. Le bozze scartate vengono chiuse."
+"I file tornano alla versione su disco e rimangono aperti. Le bozze scartate "
+"vengono chiuse."
 
 #: src/revert.vala:137
 msgctxt "selection column"
 msgid "Revert"
-msgstr "Ripristina"
+msgstr "Scarta"
 
 #: src/revert.vala:141
 msgid "Working document"
@@ -1922,34 +1923,41 @@ msgstr "Origine mancante"
 msgid "Source over size limit"
 msgstr "Origine oltre il limite di dimensione"
 
-#: src/session.vala:106
+#. Translators: the stored document failed verification, even if it has no
+#. source file.
+#: src/session.vala:107
+msgctxt "stored document"
+msgid "Damaged"
+msgstr "Danneggiato"
+
+#: src/session.vala:108
 msgid "Conflict"
 msgstr "Conflitto"
 
-#: src/session.vala:107
+#: src/session.vala:109
 msgid "Server address changed"
 msgstr "Indirizzo del server cambiato"
 
-#: src/session.vala:108
+#: src/session.vala:110
 msgid "Source returned"
 msgstr "Origine di nuovo disponibile"
 
-#: src/session.vala:110
+#: src/session.vala:112
 msgid "Check source"
 msgstr "Controlla origine"
 
-#: src/session.vala:115
+#: src/session.vala:117
 #, c-format
 msgid "%u tab"
 msgid_plural "%u tabs"
 msgstr[0] "%u scheda"
 msgstr[1] "%u schede"
 
-#: src/session.vala:120
+#: src/session.vala:122
 msgid "Empty window"
 msgstr "Finestra vuota"
 
-#: src/session.vala:218
+#: src/session.vala:220
 msgid ""
 "Session changed in another window. Refresh and confirm again or save under "
 "another name."
@@ -1957,7 +1965,7 @@ msgstr ""
 "Sessione modificata in un’altra finestra. Aggiornare e confermare di nuovo o"
 " salvare con un altro nome."
 
-#: src/session.vala:223
+#: src/session.vala:225
 msgid ""
 "That name is in use. Choose another name or update the existing session."
 msgstr ""
@@ -1967,22 +1975,25 @@ msgstr ""
 msgid "Manage Sessions…"
 msgstr "Gestisci sessioni…"
 
-#: src/sessionsaver.vala:197
+#. Translators: this action discards changes. Distinguish it from recovering
+#. work.
+#: src/sessionsaver.vala:198
 msgid "Revert Unsaved Files…"
-msgstr "Ripristina file non salvati…"
+msgstr "Scarta modifiche non salvate…"
 
-#: src/sessionsaver.vala:199
+#: src/sessionsaver.vala:200
 msgid "Toggle Recovery for This Tab"
 msgstr "Attiva o disattiva il recupero per questa scheda"
 
-#: src/sessionsaver.vala:232
+#. Translators: Restore Tabs is the other plugin's name in Xed.
+#: src/sessionsaver.vala:234
 msgid ""
 "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery."
 msgstr ""
-"Recupero in pausa. Disattivare Ripristina schede prima di usare SessionSaver"
-" e recupero."
+"Recupero in pausa. Disattivare Restore Tabs prima di usare SessionSaver e "
+"recupero."
 
-#: src/sessionsaver.vala:273
+#: src/sessionsaver.vala:275
 msgid ""
 "Recovery is locked. Use Recovery Preferences to unlock. Save edits normally "
 "meanwhile."
@@ -1990,27 +2001,27 @@ msgstr ""
 "Recupero bloccato. Usare Preferenze di recupero per sbloccarlo. Nel "
 "frattempo salvare normalmente le modifiche."
 
-#: src/sessionsaver.vala:278
+#: src/sessionsaver.vala:280
 msgid "Choose Another Folder…"
 msgstr "Scegli un’altra cartella…"
 
-#: src/sessionsaver.vala:282
+#: src/sessionsaver.vala:284
 #, c-format
 msgid "Recovery failed. %s"
 msgstr "Recupero non riuscito. %s"
 
-#: src/sessionsaver.vala:283
+#: src/sessionsaver.vala:285
 msgid "Damaged catalog. Using the previous generation."
 msgstr "Catalogo danneggiato. È in uso la generazione precedente."
 
-#: src/sessionsaver.vala:392
+#: src/sessionsaver.vala:394
 msgid ""
 "Recovery is busy. Retry the tab toggle when the current operation finishes."
 msgstr ""
 "Recupero occupato. Riprovare a cambiare l’impostazione della scheda al "
 "termine dell’operazione corrente."
 
-#: src/sessionsaver.vala:438
+#: src/sessionsaver.vala:440
 #, c-format
 msgid ""
 "This tab is excluded, but earlier recovery data may remain.\n"
@@ -2019,26 +2030,26 @@ msgstr ""
 "Questa scheda è esclusa, ma potrebbero rimanere dati di recupero precedenti.\n"
 "%s"
 
-#: src/sessionsaver.vala:552
+#: src/sessionsaver.vala:554
 msgid "Document has not finished loading."
 msgstr "Il caricamento del documento non è terminato."
 
-#: src/sessionsaver.vala:571
+#: src/sessionsaver.vala:573
 msgid "Recovery settings changed during reactivation."
 msgstr "Le impostazioni di recupero sono cambiate durante la riattivazione."
 
-#: src/sessionsaver.vala:606
+#: src/sessionsaver.vala:608
 msgid "Recovery policy changed. Review the excluded locations."
 msgstr ""
 "Le regole di recupero sono cambiate. Controllare le posizioni escluse."
 
-#: src/sessionsaver.vala:661
+#: src/sessionsaver.vala:663
 msgid "A document or recovery operation was still busy."
 msgstr ""
 "Un documento o un’operazione di recupero era ancora in corso di "
 "elaborazione."
 
-#: src/sessionsaver.vala:682
+#: src/sessionsaver.vala:684
 #, c-format
 msgid ""
 "Could not checkpoint before stopping recovery. %s\n"
@@ -2047,53 +2058,53 @@ msgstr ""
 "Impossibile creare una copia prima di interrompere il recupero. %s\n"
 "Potrebbe essere ancora proposta l’ultima copia di recupero. Controllare Gestisci sessioni."
 
-#: src/sessionsaver.vala:739
+#: src/sessionsaver.vala:741
 #, c-format
 msgid "Checkpoint failed. %s"
 msgstr "Creazione della copia di recupero non riuscita. %s"
 
-#: src/sessionsaver.vala:749
+#: src/sessionsaver.vala:751
 msgid "Wait for the file to finish loading or saving."
 msgstr ""
 "Attendere il completamento del caricamento o del salvataggio del file."
 
-#: src/sessionsaver.vala:761 src/sessionsaver.vala:1229
+#: src/sessionsaver.vala:763 src/sessionsaver.vala:1231
 msgid "Recovery is busy or paused. Please retry."
 msgstr "Recupero occupato o in pausa. Riprovare."
 
-#: src/sessionsaver.vala:774 src/sessionsaver.vala:845
+#: src/sessionsaver.vala:776 src/sessionsaver.vala:847
 msgid "The window changed. Review the layout again."
 msgstr "La finestra è cambiata. Controllare di nuovo la disposizione."
 
-#: src/sessionsaver.vala:810 src/sessionsaver.vala:815
+#: src/sessionsaver.vala:812 src/sessionsaver.vala:817
 msgid "Tabs changed during save."
 msgstr "Le schede sono cambiate durante il salvataggio."
 
-#: src/sessionsaver.vala:821
+#: src/sessionsaver.vala:823
 msgid "File coverage is still being checked. Please retry."
 msgstr "Verifica dei file inclusi nel recupero ancora in corso. Riprovare."
 
-#: src/sessionsaver.vala:916
+#: src/sessionsaver.vala:918
 msgid ""
 "Layout unchanged. Finish or cancel outstanding file saves before retrying."
 msgstr ""
 "Disposizione invariata. Completare o annullare i salvataggi in sospeso prima"
 " di riprovare."
 
-#: src/sessionsaver.vala:920
+#: src/sessionsaver.vala:922
 msgid "A source still has unsaved changes."
 msgstr "Un file di origine contiene ancora modifiche non salvate."
 
-#: src/sessionsaver.vala:938
+#: src/sessionsaver.vala:940
 msgid "Review Again"
 msgstr "Riesamina"
 
-#: src/sessionsaver.vala:944
+#: src/sessionsaver.vala:946
 #, c-format
 msgid "Session was not saved. %s"
 msgstr "Sessione non salvata. %s"
 
-#: src/sessionsaver.vala:994
+#: src/sessionsaver.vala:996
 msgid ""
 "Files saved. Recovery is busy or a document needs attention. Try closing "
 "again when it is ready."
@@ -2101,38 +2112,38 @@ msgstr ""
 "File salvati. Il recupero è occupato o un documento richiede attenzione. "
 "Riprovare a chiudere quando sarà possibile."
 
-#: src/sessionsaver.vala:999
+#: src/sessionsaver.vala:1001
 msgid "Files saved. Checking recovery coverage before closing…"
 msgstr ""
 "File salvati. Verifica dei dati inclusi nel recupero prima della chiusura…"
 
-#: src/sessionsaver.vala:1000
+#: src/sessionsaver.vala:1002
 msgid "Checking Recovery"
 msgstr "Verifica del recupero"
 
-#: src/sessionsaver.vala:1001
+#: src/sessionsaver.vala:1003
 msgid "_Keep Window Open"
 msgstr "_Mantieni aperta la finestra"
 
-#: src/sessionsaver.vala:1050
+#: src/sessionsaver.vala:1052
 msgid "A file is still being checked. Try closing again when it is ready."
 msgstr ""
 "La verifica di un file è ancora in corso. Riprovare a chiudere al termine."
 
-#: src/sessionsaver.vala:1081
+#: src/sessionsaver.vala:1083
 #, c-format
 msgid "Save “%s” to a file? The window will stay open."
 msgstr "Salvare «%s» in un file? La finestra rimarrà aperta."
 
-#: src/sessionsaver.vala:1081 src/sessionsaver.vala:1120
+#: src/sessionsaver.vala:1083 src/sessionsaver.vala:1122
 msgid "_Save"
 msgstr "_Salva"
 
-#: src/sessionsaver.vala:1081
+#: src/sessionsaver.vala:1083
 msgid "S_kip"
 msgstr "Sa_lta"
 
-#: src/sessionsaver.vala:1102
+#: src/sessionsaver.vala:1104
 msgid ""
 "Recovery is busy or a document needs attention. Finish the operation before "
 "closing."
@@ -2140,7 +2151,7 @@ msgstr ""
 "Il recupero è occupato o un documento richiede attenzione. Completare "
 "l’operazione prima di chiudere."
 
-#: src/sessionsaver.vala:1119
+#: src/sessionsaver.vala:1121
 #, c-format
 msgid ""
 "Save changes to these documents outside recovery?\n"
@@ -2155,15 +2166,15 @@ msgstr ""
 "\n"
 "«Chiudi senza salvare» scarta solo le modifiche elencate qui."
 
-#: src/sessionsaver.vala:1120
+#: src/sessionsaver.vala:1122
 msgid "Close _without Saving"
 msgstr "Chiudi sen_za salvare"
 
-#: src/sessionsaver.vala:1145
+#: src/sessionsaver.vala:1147
 msgid "The window changed during the checkpoint."
 msgstr "La finestra è cambiata durante la creazione della copia di recupero."
 
-#: src/sessionsaver.vala:1160
+#: src/sessionsaver.vala:1162
 #, c-format
 msgid ""
 "Could not preserve this window.\n"
@@ -2172,75 +2183,75 @@ msgstr ""
 "Impossibile conservare questa finestra.\n"
 "%s"
 
-#: src/sessionsaver.vala:1161
+#: src/sessionsaver.vala:1163
 msgid "Retry"
 msgstr "Riprova"
 
-#: src/sessionsaver.vala:1161
+#: src/sessionsaver.vala:1163
 msgid "Save Normally"
 msgstr "Salva normalmente"
 
-#: src/sessionsaver.vala:1170 src/sessionsaver.vala:1185
+#: src/sessionsaver.vala:1172 src/sessionsaver.vala:1187
 msgid "Working document changed during review"
 msgstr "Documento di lavoro modificato durante la verifica"
 
-#: src/sessionsaver.vala:1199
+#: src/sessionsaver.vala:1201
 msgid "Xed could not reload the file"
 msgstr "Xed non ha potuto ricaricare il file"
 
-#: src/sessionsaver.vala:1208
+#: src/sessionsaver.vala:1210
 msgid "Working document or disk contents changed during reload"
 msgstr ""
 "Documento di lavoro o contenuto su disco modificato durante il caricamento"
 
-#: src/sessionsaver.vala:1257
+#: src/sessionsaver.vala:1259
 msgid "There are no unsaved changes in this window."
 msgstr "Non ci sono modifiche non salvate in questa finestra."
 
-#: src/sessionsaver.vala:1287
+#: src/sessionsaver.vala:1289
 #, c-format
 msgid ""
 "These changes could not be reverted.\n"
 "%s"
 msgstr ""
-"Impossibile annullare queste modifiche.\n"
+"Impossibile scartare queste modifiche.\n"
 "%s"
 
-#: src/sessionsaver.vala:1438
+#: src/sessionsaver.vala:1440
 #, c-format
 msgid "%d other window has unsaved work."
 msgid_plural "%d other windows have unsaved work."
 msgstr[0] "%d altra finestra contiene lavoro non salvato."
 msgstr[1] "%d altre finestre contengono lavoro non salvato."
 
-#: src/sessionsaver.vala:1443
+#: src/sessionsaver.vala:1445
 #, c-format
 msgid "Could not check for other unsaved windows. %s"
 msgstr ""
 "Impossibile verificare la presenza di altre finestre con modifiche non "
 "salvate. %s"
 
-#: src/sessionsaver.vala:1469
+#: src/sessionsaver.vala:1471
 msgid "_Manage Sessions…"
 msgstr "_Gestisci sessioni…"
 
-#: src/sessionsaver.vala:1473
+#: src/sessionsaver.vala:1475
 msgid "Revert _Unsaved Files…"
-msgstr "Ripristina file _non salvati…"
+msgstr "Scarta modifiche _non salvate…"
 
-#: src/sessionsaver.vala:1525
+#: src/sessionsaver.vala:1527
 msgid "Recovery is busy or paused. Retry the session request when ready."
 msgstr ""
 "Recupero occupato o in pausa. Ripetere la richiesta relativa alla sessione "
 "quando sarà disponibile."
 
-#: src/sessionsaver.vala:1555
+#: src/sessionsaver.vala:1557
 msgid "A checkpoint or update is still running. Retry from Manage Sessions."
 msgstr ""
 "Creazione di una copia di recupero o aggiornamento ancora in corso. "
 "Riprovare da Gestisci sessioni."
 
-#: src/sessionsaver.vala:1574
+#: src/sessionsaver.vala:1576
 #, c-format
 msgid ""
 "Damaged recovery data. Opening a copy and keeping the saved session.\n"
@@ -2249,12 +2260,12 @@ msgstr ""
 "Dati di recupero danneggiati. Verrà aperta una copia mantenendo la sessione salvata.\n"
 "%s"
 
-#: src/sessionsaver.vala:1585
+#: src/sessionsaver.vala:1587
 msgid "Enable automatic recovery before resuming a working set."
 msgstr ""
 "Attivare il recupero automatico prima di riprendere un gruppo di lavoro."
 
-#: src/sessionsaver.vala:1615
+#: src/sessionsaver.vala:1617
 #, c-format
 msgid "Cannot open session. %s"
 msgstr "Impossibile aprire la sessione. %s"

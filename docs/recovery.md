@@ -1,6 +1,6 @@
 # Using SessionSaver & Recovery
 
-The plugin follows the desktop language. Italian translations include the recovery prompts and session manager. English is the fallback. Changing language does not rename saved sessions or translate your drafts. The instructions below use English labels.
+The plugin follows the desktop language. Italian translations include the recovery prompts and session manager. If English comes before Italian in your language preferences, the plugin uses English. English is also the fallback for unsupported languages. Changing language does not rename saved sessions or translate your drafts. The instructions below use English labels.
 
 This guide explains how recovery and named sessions behave, and what to do when something goes wrong. To build and install the plugin, see the [README](../README.md#install). It describes the current build, tested on Xed 3.4.3 on Linux Mint.
 
@@ -145,7 +145,7 @@ If an automatic checkpoint starts while you enter or confirm a session name, Xed
 
 ### Reverting unsaved files
 
-Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsaved Files…** in the resume summary. The checklist uses the current window. **Confirming loses the selected edits, including anything typed since resume.** Check tab numbers if two drafts have the same path. Hover over a row to see its full path.
+Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsaved Files…** in the resume summary. In Italian, the command is **Scarta modifiche non salvate…**. The checklist uses the current window. **Confirming loses the selected edits, including anything typed since resume.** Check tab numbers if two drafts have the same path. Hover over a row to see its full path.
 
 - Readable files with a verified editing base start checked. **Conflict · Use disk version** replaces the working text with the current disk version, even for a detached conflict. Clear the check to keep your edits.
 - An unavailable, unreadable, missing or unverified source has a disabled checkbox. The draft and its original location stay together.

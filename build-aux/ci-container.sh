@@ -27,6 +27,15 @@ else
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+# Mint's container images exclude gettext catalogs when unpacking packages.
+# Override that rule for the test languages before installing Xed. GLib also
+# needs the host's translation before it will translate the plugin. Include
+# the directories themselves in case the image filters out entire locales.
+printf '%s\n' \
+    'path-include=/usr/share/locale/en' 'path-include=/usr/share/locale/en/*' \
+    'path-include=/usr/share/locale/it' 'path-include=/usr/share/locale/it/*' \
+    > /etc/dpkg/dpkg.cfg.d/zz-sessionsaver-locales
+
 echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-ci-retries
 apt-get update -q
 apt-get install -q -y --no-install-recommends \

@@ -50,7 +50,7 @@ Replace sentence fragments with complete format strings so translators can reord
 
 ### 3. Complete the catalogs
 
-Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Retain English source fallback without requiring duplicate English translations. Translate every active Italian message and plural form, including metadata and every new surface above. Review terminology consistently across save, discard, revert, recovery and encryption. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
+Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Generate explicit English translations from the source with `msgen`. Empty entries let gettext skip English when Italian comes later in the language list. Translate every active Italian message and plural form, including metadata and every new surface above. Use “Scarta” for discarding edits and “Recupero” for recovering work. Preserve the name “Restore Tabs” as it appears in Xed’s plugin list. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
 
 Document extraction, updating, local testing and review in [CONTRIBUTING.md](../CONTRIBUTING.md). Update the [user guide](recovery.md) and [test coverage](testing.md) alongside implementation.
 
@@ -58,8 +58,8 @@ Document extraction, updating, local testing and review in [CONTRIBUTING.md](../
 
 - Regenerate in a temporary directory. Compare active message IDs, contexts and plurals with the catalogs while ignoring timestamps and line churn. Check source coverage and representative messages from each surface. Flag unmarked literals at known UI calls with reviewed exceptions. A nonempty template alone would pass today's broken build.
 - Run `msgfmt --check --check-format` and validate placeholders, markup and mnemonic handling. Fail on missing, fuzzy or empty active Italian translations, including incomplete plurals. Exercise these checks with deliberately broken temporary fixtures.
-- Inspect staged package and per-user outputs for the correct domain, compiled Italian catalog and localized plugin keys. Test Description separately from Comment.
-- Keep existing English tests deterministic. Add a separate Italian UTF-8 run in [the isolated GUI harness](../tests/gui.py), setting locale variables before launch and provisioning the locale in CI. Check plugin metadata, menus, preferences, manager, preview, a recovery warning and one plural in both forms. Assert actual Italian text and unchanged action outcomes. Verify Xed's own translations remain active and an unsupported locale falls back to English.
+- Inspect staged package and per-user outputs for the correct domain, compiled English and Italian catalogs and localized plugin keys. Test Description separately from Comment.
+- Keep existing English tests deterministic. Add a separate Italian UTF-8 run in [the isolated GUI harness](../tests/gui.py), setting locale variables before launch and provisioning the locale in CI. Check plugin metadata, menus, preferences, manager, preview, a recovery warning and one plural in both forms. Assert actual Italian text and unchanged action outcomes. Verify Xed's own translations remain active. Check English with both `LANGUAGE=en:it` and an unsupported language.
 - Register the scenario in the Mint CI matrix and document any new packages. Run the build, storage tests and affected GUI suites, including protected recovery and simulated mounts. Use disposable profiles only. Report desktop and Xed versions, simulated coverage and any untested cases.
 
 ## When to close #52

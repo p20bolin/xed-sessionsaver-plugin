@@ -103,6 +103,8 @@ namespace SessionSaverPlugin {
             case "unreadable": return _ ("Source unreadable");
             case "missing": return _ ("Source missing");
             case "over size limit": return _ ("Source over size limit");
+            // Translators: the stored document failed verification, even if it has no source file.
+            case "damaged": return C_ ("stored document", "Damaged");
             case "conflict": return _ ("Conflict");
             case AddressChange.STATUS: return _ ("Server address changed");
             case "available": return _ ("Source returned");

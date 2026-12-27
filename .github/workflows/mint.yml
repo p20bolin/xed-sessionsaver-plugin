@@ -158,7 +158,7 @@ jobs:
         run: runuser -l tester -c 'cd plugin && ./create-deb.sh'
       - name: Install the package
         run: apt-get install -y /home/tester/xed-sessionsaver-plugin_*.deb
-      - name: Check the installed Italian catalog and descriptor
+      - name: Check the installed English and Italian catalogs and descriptor
         run: |
           descriptor=$(dpkg -L xed-sessionsaver-plugin | grep "/sessionsaver.plugin$")
           /usr/bin/python3 tests/translations.py --package "$descriptor"

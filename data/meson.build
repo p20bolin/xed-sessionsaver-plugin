@@ -1,12 +1,21 @@
+# i18n.merge_file only tracks the template on older Meson versions. A PO
+# edit must also refresh the localized keys that libpeas reads before load.
+po_dir = meson.source_root() / 'po'
+catalogs = files('../po/LINGUAS')
+foreach line : import('fs').read('../po/LINGUAS').split('\n')
+    foreach language : line.split('#')[0].split()
+        catalogs += files('../po/' + language + '.po')
+    endforeach
+endforeach
 
-
-i18n.merge_file(
+custom_target('sessionsaver-descriptor',
     input: 'sessionsaver-plugin.desktop.in',
     output: 'sessionsaver.plugin',
-    po_dir: join_paths(meson.source_root(), 'po'),
-    type: 'desktop',
+    depend_files: catalogs,
     # gettext 0.21 replaces the default desktop keywords when adding Description.
-    args: ['--keyword=Name', '--keyword=Description', '--keyword=Comment'],
+    command: [find_program('msgfmt'), '--desktop', '--keyword=Name',
+              '--keyword=Description', '--keyword=Comment',
+              '-d', po_dir, '--template', '@INPUT@', '-o', '@OUTPUT@'],
     install: true,
     install_dir: pluginslibdir,
 )

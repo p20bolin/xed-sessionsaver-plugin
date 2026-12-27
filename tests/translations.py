@@ -50,15 +50,20 @@ def validate(template, catalog, language):
     assert 'charset=UTF-8' in catalog.metadata['Content-Type']
     for k, entry in active.items():
         original = template[k]
-        if language == 'it':
+        if language in ('en', 'it'):
             assert entry.translated() and not entry.fuzzy, k
             if entry.msgid_plural:
                 assert set(entry.msgstr_plural) == {0, 1}, k
+        if language == 'en':
+            if entry.msgid_plural:
+                assert entry.msgstr_plural == {0: entry.msgid, 1: entry.msgid_plural}, k
+            else:
+                assert entry.msgstr == entry.msgid, k
         if 'c-format' in original.flags:
             assert 'c-format' in entry.flags, k
         for value in entry.msgstr_plural.values() or [entry.msgstr]:
             if not value:
-                assert language != 'it', k
+                assert language not in ('en', 'it'), k
                 continue
             assert value.strip(), k
             assert value.count('_') == entry.msgid.count('_') and not value.endswith('_'), k
@@ -94,6 +99,21 @@ def check_install(descriptor, locale):
     with (locale / 'it/LC_MESSAGES' / (DOMAIN + '.mo')).open('rb') as stream:
         translation = gettext.GNUTranslations(stream)
     assert translation.gettext('Manage Sessions') == 'Gestisci sessioni'
+    # These appear side by side after recovery. Only one discards work.
+    assert translation.gettext('Restored %s.').startswith('Recupero ')
+    assert translation.gettext('Restored %s and %s.').startswith('Recupero ')
+    assert translation.gettext('Revert _Unsaved Files…').startswith('Scarta ')
+    for count in (1, 2):
+        assert translation.ngettext('Revert %d File', 'Revert %d Files', count).startswith('Scarta ')
+    assert translation.pgettext('stored document', 'Damaged') == 'Danneggiato'
+    assert translation.gettext('Damaged') == 'Danneggiata'
+    assert 'Restore Tabs' in translation.gettext(
+        'Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery.')
+    # The actual compiled English catalog must stop fallback to Italian.
+    preferred = gettext.translation(DOMAIN, localedir=str(locale), languages=['en', 'it'])
+    assert preferred.gettext('Manage Sessions') == 'Manage Sessions'
+    assert preferred.pgettext('stored document', 'Damaged') == 'Damaged'
+    assert preferred.ngettext('%u tab', '%u tabs', 2) == '%u tabs'
     # Check each key separately, even though Comment and Description
     # currently share one English string.
     from gi.repository import GLib
@@ -101,6 +121,7 @@ def check_install(descriptor, locale):
     data.load_from_file(str(descriptor), GLib.KeyFileFlags.KEEP_TRANSLATIONS)
     for field in ('Name', 'Comment', 'Description'):
         original = data.get_string('Plugin', field)
+        assert data.get_string('Plugin', field + '[en]') == original, field
         translated = data.get_string('Plugin', field + '[it]')
         assert translated != original and translated == translation.gettext(original), field
 

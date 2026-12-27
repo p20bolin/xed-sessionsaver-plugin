@@ -9,6 +9,7 @@
 
 static const struct { const char *label, *marker; } expected[] = {
     { "Gestisci sessioni…", "menu" },
+    { "Scarta modifiche non salvate…", "discard" },
     { "1 scheda   ·", "one" },
     { "2 schede   ·", "two" },
     { "Ripristina cursore e selezione", "preferences" },
@@ -47,6 +48,8 @@ static gboolean poll_labels (gpointer data) {
     // A plugin that changed the global domain would break Xed's own lookups.
     g_assert_cmpstr (textdomain (NULL), ==, "xed");
     g_assert_cmpstr (gettext ("_Edit"), ==, dgettext ("xed", "_Edit"));
+    if (g_strcmp0 (g_getenv ("LANGUAGE"), "it") == 0)
+        g_assert_cmpstr (gettext ("_Edit"), !=, "_Edit");
     return G_SOURCE_CONTINUE;
 }
 
