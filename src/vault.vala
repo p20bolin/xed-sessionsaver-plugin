@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
     internal Bytes private_bytes (string file) throws Error {
-        if (!regular (file)) throw new IOError.NOT_FOUND ("Recovery record is missing.");
+        if (!regular (file)) throw new IOError.NOT_FOUND (_ ("Recovery record is missing."));
         // Vala arrays have signed int lengths. Reject oversized input before
         // GLib allocates it or a gsize can be narrowed to an array length.
         Posix.Stat st;
         if (Posix.lstat (file, out st) != 0 || st.st_size > int.MAX ||
             (file.has_suffix ("/key.header") && st.st_size > 256))
-            throw new IOError.INVALID_DATA ("Invalid recovery record size.");
+            throw new IOError.INVALID_DATA (_ ("Invalid recovery record size."));
         uint8[] data;
         FileUtils.get_data (file, out data);
         return new Bytes.take ((owned) data);
@@ -18,7 +18,7 @@ namespace SessionSaverPlugin {
         regular (file);
         FileUtils.set_contents_full (file, (string) data.get_data (), (ssize_t) data.get_size (),
             FileSetContentsFlags.CONSISTENT | FileSetContentsFlags.DURABLE, 0600);
-        if (!regular (file)) throw new IOError.FAILED ("Cannot verify recovery file permissions.");
+        if (!regular (file)) throw new IOError.FAILED (_ ("Cannot verify recovery file permissions."));
     }
 
     // The worker owns the key. The only serialized copy is password-wrapped.

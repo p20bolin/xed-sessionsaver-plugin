@@ -9,6 +9,7 @@ gnome = import('gnome')
 add_global_arguments('-DGETTEXT_PACKAGE="@0@"'.format (meson.project_name()), language:'c')
 
 prefix = get_option('prefix')
+add_project_arguments('-DSESSION_LOCALEDIR="@0@"'.format(prefix / get_option('localedir')), language: 'c')
 bindir = get_option('bindir')
 datadir = get_option('datadir')
 libdir = get_option('libdir')
@@ -95,3 +96,7 @@ shared_module('mount-lab', sources, 'tests/test-mounts.vala',
     include_directories: include_dirs,
     build_by_default: false,
     install: false)
+
+# Loaded only by the localization suite in the disposable Xed profile.
+shared_module('translation-probe', 'tests/translation-probe.c',
+    dependencies: dependency('gtk+-3.0'), install: false)

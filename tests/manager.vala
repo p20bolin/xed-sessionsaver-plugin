@@ -14,6 +14,8 @@ private Json.Object automatic_row (Catalog c, string name, string wid, bool dirt
 }
 
 private void listing_tests () throws Error {
+    assert (source_label ("damaged") == C_ ("stored document", "Damaged"));
+    assert (source_label ("damaged") != source_label ("unknown"));
     var c = new Catalog (2);
     string wid = uuid ();
     var layout = session (uuid (), "Project");

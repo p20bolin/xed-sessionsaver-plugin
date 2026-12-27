@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 #include "protection.h"
+#include <glib/gi18n-lib.h>
 #include <sodium.h>
 #include <libsecret/secret.h>
 #include <string.h>
@@ -20,13 +21,13 @@ struct RecoveryKey { unsigned char bytes[KEY]; };
 
 static void invalid (GError **error) {
     g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-                         "Recovery authentication failed. Check the password and store integrity.");
+                         _ ("Recovery authentication failed. Check the password and store integrity."));
 }
 
 RecoveryKey *recovery_key_new (GError **error) {
     RecoveryKey *key = sodium_init () < 0 ? NULL : sodium_malloc (sizeof *key);
     if (!key) {
-        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot initialize recovery encryption.");
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Cannot initialize recovery encryption."));
         return NULL;
     }
     crypto_secretstream_xchacha20poly1305_keygen (key->bytes);
@@ -71,7 +72,7 @@ GBytes *recovery_key_seal (RecoveryKey *key, const char *name, const char *text,
     unsigned char *data = g_try_malloc (len + OVERHEAD);
     if (!data || !seal (key->bytes, name, strlen (name), text, len, data)) {
         g_free (data);
-        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot encrypt recovery record.");
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Cannot encrypt recovery record."));
         return NULL;
     }
     return g_bytes_new_take (data, len + OVERHEAD);
@@ -104,7 +105,7 @@ GBytes *recovery_key_wrap (RecoveryKey *key, const char *password, GError **erro
         seal (wrapping, buf, PREFIX + SALT, key->bytes, KEY, buf + PREFIX + SALT);
     sodium_memzero (wrapping, KEY);
     if (!ok) {
-        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot set the recovery password.");
+        g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Cannot set the recovery password."));
         return NULL;
     }
     return g_bytes_new (buf, HEADER);
@@ -142,7 +143,7 @@ static RecoveryKey *unlock (GBytes *header, const char *password, gboolean remem
     if (ok && remember) {
         char token[KEY * 2 + 1];
         sodium_bin2hex (token, sizeof token, wrapping, KEY);
-        ok = secret_password_store_sync (&schema, SECRET_COLLECTION_DEFAULT, "Xed recovery",
+        ok = secret_password_store_sync (&schema, SECRET_COLLECTION_DEFAULT, _ ("Xed recovery"),
                                          token, NULL, error, "header", id, NULL);
         sodium_memzero (token, sizeof token);
     }
@@ -169,5 +170,5 @@ void recovery_key_forget (GBytes *header, GError **error) {
     if (!secret_password_clear_sync (&schema, NULL, error, "header", id, NULL) &&
         (!error || !*error))
         g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
-                             "No unlocked keyring entry was removed.");
+                             _ ("No unlocked keyring entry was removed."));
 }

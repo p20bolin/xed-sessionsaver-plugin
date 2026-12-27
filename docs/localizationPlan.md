@@ -3,9 +3,9 @@
 
 # Restore Italian translations across SessionSaver & Recovery
 
-**Proposed for review** · [Bug #52](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/52)
+**Implementation and verification** · [Bug #52](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/52)
 
-An Italian-speaking user should be able to choose a recovery action, understand its consequences and manage drafts entirely in Italian. English remains the fallback. The same saved session must open under either language with identical choices and data. This proposal covers plugin-owned strings, including errors shown to users. Xed, GTK and system services supply their own translations.
+An Italian-speaking user should be able to choose a recovery action, understand its consequences and manage drafts entirely in Italian. English remains the fallback. The same saved session must open under either language with identical choices and data. This plan covers plugin-owned strings, including errors shown to users. Xed, GTK and system services supply their own translations.
 
 ## What broke
 
@@ -19,9 +19,13 @@ The audit compared the original code before 9b87a72 with 091521f. [The issue](ht
 | Metadata | With temporary matching Italian entries, desktop merging emitted localized Name and Comment but skipped Description, which libpeas reads. The identical English Comment masks that omission during extraction. |
 | Delivery | Meson defines GETTEXT_PACKAGE and builds and installs catalogs. No explicit plugin domain binding was found. The per-user installer omits catalogs. The GUI harness sets LANG to C.UTF-8. |
 
-The audit used gettext tools on Debian 13. The configured development image was unavailable, so lookup inside Xed still needs verification.
+The audit used gettext tools on Debian 13. The initial audit could not run Xed. The localization suite now checks lookup in a disposable Xed profile.
 
-## Proposed implementation order
+## Implementation
+
+The plugin binds its gettext domain at module registration. The [translation workflow](../CONTRIBUTING.md#translating-the-plugin) covers catalog updates and the [test guide](testing.md#translations) describes the automated checks. Real desktop and independent language review remain separate from CI.
+
+## Implementation order
 
 ### 1. Make a translated menu work end to end
 
@@ -46,7 +50,7 @@ Replace sentence fragments with complete format strings so translators can reord
 
 ### 3. Complete the catalogs
 
-Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Retain English source fallback without requiring duplicate English translations. Translate every active Italian message and plural form, including metadata and every new surface above. Review terminology consistently across save, discard, revert, recovery and encryption. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
+Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Generate explicit English translations from the source with `msgen`. Empty entries let gettext skip English when Italian comes later in the language list. Translate every active Italian message and plural form, including metadata and every new surface above. Use “Scarta” for discarding edits and “Recuperati” for recovering work. Use “Ricorda” for the cursor preference and reserve “ripristinare” for restoring an older version. Preserve the name “Restore Tabs” as it appears in Xed’s plugin list. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
 
 Document extraction, updating, local testing and review in [CONTRIBUTING.md](../CONTRIBUTING.md). Update the [user guide](recovery.md) and [test coverage](testing.md) alongside implementation.
 
@@ -54,8 +58,8 @@ Document extraction, updating, local testing and review in [CONTRIBUTING.md](../
 
 - Regenerate in a temporary directory. Compare active message IDs, contexts and plurals with the catalogs while ignoring timestamps and line churn. Check source coverage and representative messages from each surface. Flag unmarked literals at known UI calls with reviewed exceptions. A nonempty template alone would pass today's broken build.
 - Run `msgfmt --check --check-format` and validate placeholders, markup and mnemonic handling. Fail on missing, fuzzy or empty active Italian translations, including incomplete plurals. Exercise these checks with deliberately broken temporary fixtures.
-- Inspect staged package and per-user outputs for the correct domain, compiled Italian catalog and localized plugin keys. Test Description separately from Comment.
-- Keep existing English tests deterministic. Add a separate Italian UTF-8 run in [the isolated GUI harness](../tests/gui.py), setting locale variables before launch and provisioning the locale in CI. Check plugin metadata, menus, preferences, manager, preview, a recovery warning and one plural in both forms. Assert actual Italian text and unchanged action outcomes. Verify Xed's own translations remain active and an unsupported locale falls back to English.
+- Inspect staged package and per-user outputs for the correct domain, compiled English and Italian catalogs and localized plugin keys. Test Description separately from Comment.
+- Keep existing English tests deterministic. Add a separate Italian UTF-8 run in [the isolated GUI harness](../tests/gui.py), setting locale variables before launch and provisioning the locale in CI. Check plugin metadata, menus, preferences, manager, preview, a recovery warning and one plural in both forms. Assert actual Italian text and unchanged action outcomes. Verify Xed's own translations remain active. Check English with both `LANGUAGE=en:it` and an unsupported language.
 - Register the scenario in the Mint CI matrix and document any new packages. Run the build, storage tests and affected GUI suites, including protected recovery and simulated mounts. Use disposable profiles only. Report desktop and Xed versions, simulated coverage and any untested cases.
 
 ## When to close #52

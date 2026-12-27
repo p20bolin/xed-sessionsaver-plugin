@@ -80,7 +80,7 @@ namespace SessionSaverPlugin {
                 c.retain_documents (s, keep, local);
             }
             if (table.unresolved_rules)
-                throw new IOError.FAILED ("Cannot verify an excluded directory on a network share. Reconnect and retry.");
+                throw new IOError.FAILED (_ ("Cannot verify an excluded directory on a network share. Reconnect and retry."));
             if (changed) c.root.set_int_member ("generation", num (c.root, "generation") + 1);
             return changed;
         }

@@ -151,14 +151,14 @@ namespace SessionSaverPlugin {
         public int pin_for_save (Json.Object d, string[] filters, Mounts mounts) throws Error {
             string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
             if (path == null || status != "available" || !mount.available)
-                throw new IOError.FAILED ("Source unavailable.");
+                throw new IOError.FAILED (_ ("Source unavailable."));
             // Holding the file itself open can prevent SMB rename on save.
             // Pin the share via its directory. ShareRead verifies the file
             // descriptor, mount and bytes separately before handing off.
             int fd = mount.network ?
                 Posix.open (Path.get_dirname (path), Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_DIRECTORY) :
                 Posix.open (path, Posix.O_RDONLY | Posix.O_CLOEXEC | Posix.O_NONBLOCK);
-            if (fd < 0) throw new IOError.FAILED ("Cannot open the original file.");
+            if (fd < 0) throw new IOError.FAILED (_ ("Cannot open the original file."));
             Posix.Stat pinned;
             var current = new Disk (d, filters, mounts, limit);
             if (Posix.fstat (fd, out pinned) != 0 ||
@@ -169,7 +169,7 @@ namespace SessionSaverPlugin {
                 current.status != "available" || current.device != device || current.inode != inode ||
                 current.raw_hash != raw_hash || current.etag != etag) {
                 Posix.close (fd);
-                throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
+                throw new IOError.BUSY (_ ("Source changed again. Retry to review the new version."));
             }
             return fd;
         }
@@ -184,32 +184,32 @@ namespace SessionSaverPlugin {
                 if (create || !current.mount.remote || current.status != "available" ||
                     current.mount.remote_consent_id != mount.remote_consent_id ||
                     current.raw_hash != raw_hash || current.etag != etag)
-                    throw new IOError.BUSY ("Remote source changed or disconnected. Retry to review the current version.");
+                    throw new IOError.BUSY (_ ("Remote source changed or disconnected. Retry to review the current version."));
                 if (connection == null || connection.is_cancelled ())
-                    throw new IOError.BUSY ("Remote connection changed. Check the account and retry.");
+                    throw new IOError.BUSY (_ ("Remote connection changed. Check the account and retry."));
                 Remote.replace (File.new_for_uri (str (d, "source_uri")), bytes, etag, backup);
                 return;
             }
             string? path = File.new_for_uri (str (d, "source_uri")).get_path ();
             if (path == null || !mount.available)
-                throw new IOError.FAILED ("Source unavailable.");
+                throw new IOError.FAILED (_ ("Source unavailable."));
             string parent = Path.get_dirname (path);
             int fd = Posix.open (parent, Posix.O_DIRECTORY | Posix.O_RDONLY | Posix.O_CLOEXEC);
-            if (fd < 0) throw new IOError.FAILED ("Cannot open the original directory.");
+            if (fd < 0) throw new IOError.FAILED (_ ("Cannot open the original directory."));
             try {
                 var current = new Disk (d, filters, mounts, limit);
                 Posix.Stat pinned, live;
                 if (Posix.fstat (fd, out pinned) != 0)
-                    throw new IOError.FAILED ("Cannot inspect the original directory.");
+                    throw new IOError.FAILED (_ ("Cannot inspect the original directory."));
                 if (mount.network && (VaultMount.mount_id (fd) != mount.mount_id ||
                         current.mount.mount_id != mount.mount_id))
-                    throw new IOError.BUSY ("Network mount changed. Check the connection and retry.");
+                    throw new IOError.BUSY (_ ("Network mount changed. Check the connection and retry."));
                 if (Posix.stat (parent, out live) != 0 || pinned.st_dev != live.st_dev ||
                     pinned.st_ino != live.st_ino ||
                     !current.mount.available || current.device != device ||
                     (create ? !current.can_recreate : (current.status != "available" ||
                     current.raw_hash != raw_hash || current.inode != inode || current.etag == null)))
-                    throw new IOError.BUSY ("Source changed again. Retry to review the new version.");
+                    throw new IOError.BUSY (_ ("Source changed again. Retry to review the new version."));
                 var target = File.new_for_path ("/proc/self/fd/%d/%s".printf (fd, Path.get_basename (path)));
                 if (create) {
                     var stream = target.create (FileCreateFlags.PRIVATE);

@@ -27,6 +27,15 @@ else
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+# Mint's container images exclude gettext catalogs when unpacking packages.
+# Override that rule for the test languages before installing Xed. GLib also
+# needs the host's translation before it will translate the plugin. Include
+# the directories themselves in case the image filters out entire locales.
+printf '%s\n' \
+    'path-include=/usr/share/locale/en' 'path-include=/usr/share/locale/en/*' \
+    'path-include=/usr/share/locale/it' 'path-include=/usr/share/locale/it/*' \
+    > /etc/dpkg/dpkg.cfg.d/zz-sessionsaver-locales
+
 echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-ci-retries
 apt-get update -q
 apt-get install -q -y --no-install-recommends \
@@ -36,8 +45,10 @@ apt-get install -q -y --no-install-recommends \
     libmount-dev libgudev-1.0-dev libsodium-dev libsecret-1-dev \
     debhelper dpkg-dev fakeroot zstd \
     xvfb xauth x11-xkb-utils metacity dbus gnome-keyring gvfs-backends \
-    python3-xlib python3-pil python3-dbus python3-gi \
+    python3-xlib python3-pil python3-dbus python3-gi python3-polib locales \
     "$@"
+
+localedef -i it_IT -f UTF-8 it_IT.UTF-8
 
 useradd --create-home tester
 # A private home folder is what lets the checks accept the folders below it.

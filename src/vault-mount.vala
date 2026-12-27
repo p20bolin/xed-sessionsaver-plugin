@@ -28,14 +28,14 @@ namespace SessionSaverPlugin {
         }
         private static void verify (int fd, Mount.Entry entry) throws Error {
             if (mount_id (fd) != entry.mount_id ())
-                throw new IOError.BUSY ("The vault mount changed. Unlock it and try again.");
+                throw new IOError.BUSY (_ ("The vault mount changed. Unlock it and try again."));
         }
         // Called on the storage worker. Never create an ID while inspecting
         // a document, listing mounts, restoring or retrying a missing source.
         public static string identity (Mount.Entry entry, bool create = false) throws Error {
             int dir = Posix.open (entry.target (), Posix.O_RDONLY | Posix.O_DIRECTORY |
                                   Posix.O_NOFOLLOW | Posix.O_CLOEXEC);
-            if (dir < 0) throw new IOError.FAILED ("Cannot open the unlocked vault.");
+            if (dir < 0) throw new IOError.FAILED (_ ("Cannot open the unlocked vault."));
             int fd = -1;
             string? fresh = null;
             try {
@@ -45,22 +45,21 @@ namespace SessionSaverPlugin {
                 if (fd < 0 && Posix.errno == Posix.ENOENT && create) {
                     fresh = uuid ();
                     fd = Posix.openat (dir, MARKER, flags | Posix.O_WRONLY | Posix.O_CREAT | Posix.O_EXCL, 0600);
-                    if (fd < 0) throw new IOError.FAILED ("Cannot create the vault identifier.");
+                    if (fd < 0) throw new IOError.FAILED (_ ("Cannot create the vault identifier."));
                     bool ok = Posix.write (fd, fresh.data, fresh.length) == fresh.length && Posix.fsync (fd) == 0;
                     int result = Posix.close (fd);
                     fd = -1;
-                    if (!ok || result != 0) throw new IOError.FAILED ("Cannot save the vault identifier.");
+                    if (!ok || result != 0) throw new IOError.FAILED (_ ("Cannot save the vault identifier."));
                     fd = Posix.openat (dir, MARKER, flags | Posix.O_RDONLY);
                 }
-                if (fd < 0) throw new IOError.FAILED ("Cannot read the vault identifier.");
+                if (fd < 0) throw new IOError.FAILED (_ ("Cannot read the vault identifier."));
                 verify (fd, entry);
                 Posix.Stat st;
                 uint8[] bytes = new uint8[37];
                 if (Posix.fstat (fd, out st) != 0 || !Posix.S_ISREG (st.st_mode) || st.st_size != 36 ||
                     Posix.read (fd, bytes, 37) != 36 || !Uuid.string_is_valid ((string) bytes) ||
                     (fresh != null && (string) bytes != fresh))
-                    throw new IOError.INVALID_DATA ("Invalid .xed-recovery-id. Expected a 36-character UUID " +
-                                                    "with no trailing newline. The file was left in place.");
+                    throw new IOError.INVALID_DATA (_ ("Invalid .xed-recovery-id. Expected a 36-character UUID with no trailing newline. The file was left in place."));
                 return PREFIX + entry.fs_type () + ":" + (string) bytes;
             } finally {
                 if (fd >= 0) Posix.close (fd);

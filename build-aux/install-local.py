@@ -14,10 +14,19 @@ if os.getuid() == 0 or not share.is_absolute():
     raise SystemExit("Run without sudo and use an absolute XDG_DATA_HOME.")
 modules = share / "xed/plugins"
 schemas = share / "glib-2.0/schemas"
-schema = "com.github.tudo75.xed-sessionsaver-plugin.gschema.xml"
+domain = "com.github.tudo75.xed-sessionsaver-plugin"
+schema = domain + ".gschema.xml"
+catalogs = []
+for line in (project / "po/LINGUAS").read_text().splitlines():
+    for language in line.partition("#")[0].split():
+        if language in (".", "..") or "/" in language:
+            raise SystemExit("Invalid language in po/LINGUAS.")
+        relative = Path(language) / "LC_MESSAGES" / (domain + ".mo")
+        catalogs.append((project / "build/po" / relative, modules / "sessionsaver/locale" / relative))
 files = [
     (project / "data" / schema, schemas / schema),
     (project / "build/src/libsessionsaver.so", modules / "libsessionsaver.so"),
+    *catalogs,
     (project / "build/data/sessionsaver.plugin", modules / "sessionsaver.plugin"),
 ]
 for src, dest in files:
@@ -25,7 +34,7 @@ for src, dest in files:
         raise SystemExit(f"Missing {src}. Build and test first.")
     if dest.is_symlink() or (dest.exists() and dest.read_bytes() != src.read_bytes()):
         raise SystemExit(f"Existing installation at {dest}. Back it up before replacing it.")
-for directory in (modules, schemas):
+for directory in dict.fromkeys(dest.parent for _, dest in files):
     directory.mkdir(exist_ok=True, parents=True)
     if directory.resolve() != directory or directory.stat().st_uid != os.getuid():
         raise SystemExit(f"Use a user-owned directory without symlinks for {directory}.")

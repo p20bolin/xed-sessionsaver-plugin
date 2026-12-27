@@ -1,5 +1,7 @@
 # Using SessionSaver & Recovery
 
+The plugin follows the desktop language. Italian translations include the recovery prompts and session manager. If English comes before Italian in your language preferences, the plugin uses English. English is also the fallback for unsupported languages. Changing language does not rename saved sessions or translate your drafts. The instructions below use English labels.
+
 This guide explains how recovery and named sessions behave, and what to do when something goes wrong. To build and install the plugin, see the [README](../README.md#install). It describes the current build, tested on Xed 3.4.3 on Linux Mint.
 
 - **Getting started:** [first run](#first-run), [what closes and what survives](#what-closes-and-what-survives)
@@ -143,7 +145,7 @@ If an automatic checkpoint starts while you enter or confirm a session name, Xed
 
 ### Reverting unsaved files
 
-Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsaved Files…** in the resume summary. The checklist uses the current window. **Confirming loses the selected edits, including anything typed since resume.** Check tab numbers if two drafts have the same path. Hover over a row to see its full path.
+Choose **Tools → Revert Unsaved Files…** (Ctrl+Alt+R) or use **Revert Unsaved Files…** in the resume summary. In Italian, the command is **Scarta modifiche non salvate…**. The checklist uses the current window. **Confirming loses the selected edits, including anything typed since resume.** Check tab numbers if two drafts have the same path. Hover over a row to see its full path.
 
 - Readable files with a verified editing base start checked. **Conflict · Use disk version** replaces the working text with the current disk version, even for a detached conflict. Clear the check to keep your edits.
 - An unavailable, unreadable, missing or unverified source has a disabled checkbox. The draft and its original location stay together.
@@ -400,4 +402,4 @@ The command drops old drive, share and remote folder permissions from both catal
 - **Write failure** — Keep Xed open. Check free space, ownership, permissions and symlinks. Save important drafts separately before attempting repairs.
 - **Damaged data** — An unreadable catalog falls back to the previous valid catalog. Individual damaged objects use the affected tab’s earlier draft. Before further changes, copy the complete store with Xed closed or take a filesystem snapshot. Do not run cleanup while diagnosing corruption.
 - **Session changed** — Reopen the manager and review the latest snapshot before confirming an update, or save under another name.
-- **Rollback** — Save working drafts to ordinary files, disable the plugin and close Xed. If you installed for all users, use the [uninstall steps](../README.md#uninstall). For an own-account install, move `libsessionsaver.so` and `sessionsaver.plugin` out of `$XDG_DATA_HOME/xed/plugins/`. Move only `com.github.tudo75.xed-sessionsaver-plugin.gschema.xml` out of `$XDG_DATA_HOME/glib-2.0/schemas/` and recompile that directory with `glib-compile-schemas --strict`. The default data home is `~/.local/share`. Restore any earlier plugin and schema backups. Retain the private recovery directory until you have verified all needed drafts. The original SessionSaver and Restore Tabs plugins keep only lists of file paths in Xed’s settings (GSettings). They cannot read the layouts and drafts in this plugin’s recovery directory.
+- **Rollback** — Save working drafts to ordinary files, disable the plugin and close Xed. If you installed for all users, use the [uninstall steps](../README.md#uninstall). For an own-account install, move `libsessionsaver.so` and `sessionsaver.plugin` out of `$XDG_DATA_HOME/xed/plugins/`. Also move the plugin’s `com.github.tudo75.xed-sessionsaver-plugin.mo` files from the language folders under `$XDG_DATA_HOME/xed/plugins/sessionsaver/locale/`, leaving other catalogs in place. Move only `com.github.tudo75.xed-sessionsaver-plugin.gschema.xml` out of `$XDG_DATA_HOME/glib-2.0/schemas/` and recompile that directory with `glib-compile-schemas --strict`. The default data home is `~/.local/share`. Restore any earlier plugin and schema backups. Retain the private recovery directory until you have verified all needed drafts. The original SessionSaver and Restore Tabs plugins keep only lists of file paths in Xed’s settings (GSettings). They cannot read the layouts and drafts in this plugin’s recovery directory.

@@ -80,7 +80,7 @@ namespace SessionSaverPlugin {
         if (name == null || !name.validate ()) return;
         int dot = name.last_index_of_char ('.');
         if (dot <= 0 || dot == name.length - 1) dot = name.length;
-        dialog.set_current_name (name.substring (0, dot) + " (copy)" + name.substring (dot));
+        dialog.set_current_name (name.substring (0, dot) + _ (" (copy)") + name.substring (dot));
     }
     private void guard_response (Gtk.Dialog sender, int response) {
         var dialog = (Xed.FileChooserDialog) sender;
@@ -91,7 +91,7 @@ namespace SessionSaverPlugin {
         if (w == null || !w.alive) return;
         if (w.tracked (window.get_active_document ()).placeholder) {
             Signal.stop_emission_by_name (dialog, "response");
-            notice (dialog, "This tab has no recovered text. Retry or locate the original before saving.");
+            notice (dialog, _ ("This tab has no recovered text. Retry or locate the original before saving."));
             return;
         }
         var uri = dialog.get_uri ();
@@ -118,7 +118,7 @@ namespace SessionSaverPlugin {
         if (!w.alive || !dialog.get_visible () || dialog.get_uri () != uri || blocked) {
             Signal.stop_emission_by_name (dialog, "response");
             if (blocked && w.alive && dialog.get_visible ())
-                notice (dialog, "Cannot safely use that location. Choose another folder or use Save to check the original.");
+                notice (dialog, _ ("Cannot safely use that location. Choose another folder or use Save to check the original."));
         }
     }
 
@@ -131,11 +131,11 @@ namespace SessionSaverPlugin {
         dialog.destroy ();
         return answer;
     }
-    internal void notice (Gtk.Window? parent, string text) { ask (parent, text, {"OK"}); }
-    internal bool confirm (Gtk.Window parent, string text) { return ask (parent, text, {"Continue","Cancel"}) == 0; }
+    internal void notice (Gtk.Window? parent, string text) { ask (parent, text, {_ ("OK")}); }
+    internal bool confirm (Gtk.Window parent, string text) { return ask (parent, text, {_ ("Continue"), _ ("Cancel")}) == 0; }
     internal string? request_name (Gtk.Window parent, string label, string value) {
         var d = new Gtk.Dialog.with_buttons (label, parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
-            "Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK);
+            _ ("Cancel"), Gtk.ResponseType.CANCEL, C_ ("button", "Save"), Gtk.ResponseType.OK);
         var entry = new Gtk.Entry ();
         entry.margin = 14;
         entry.width_chars = 36;
@@ -151,15 +151,15 @@ namespace SessionSaverPlugin {
     }
     public class ConfigSessionSaver : Peas.ExtensionBase, PeasGtk.Configurable {
         public Gtk.Widget create_configure_widget () {
-            var b = new Gtk.Button.with_label ("Recovery Preferences…");
+            var b = new Gtk.Button.with_label (_ ("Recovery Preferences…"));
             b.clicked.connect (() => {
-                if (Posix.geteuid () == 0) { notice (null, ROOT_WARNING); return; }
+                if (Posix.geteuid () == 0) { notice (null, root_warning ()); return; }
                 var app = (Xed.App) Application.get_default ();
                 var windows = app.get_main_windows ();
                 if (windows != null) {
                     var w = windows.data.get_data<SessionSaverWindow> ("sessionsaver-owner");
                     if (w != null) preferences (w);
-                    else notice (null, "Enable SessionSaver & Recovery first.");
+                    else notice (null, _ ("Enable SessionSaver & Recovery first."));
                 }
             });
             return b;
@@ -167,14 +167,15 @@ namespace SessionSaverPlugin {
     }
 
     internal string stamp (int64 time) {
-        if (time == 0) return "None";
-        return new DateTime.from_unix_local (time / 1000000).format ("%b %e, %Y  %H:%M");
+        if (time == 0) return C_ ("timestamp", "None");
+        // Translators: GLib date and time format for the session manager.
+        return new DateTime.from_unix_local (time / 1000000).format (_ ("%b %e, %Y  %H:%M"));
     }
     internal void preferences (SessionSaverWindow w, bool focus_exclusions = false) {
         if (!w.core.ready || w.core.moving || w.core.prompting) return;
         if (w.core.locked) { protection_dialog.begin (w, false); return; }
-        var dialog = new Gtk.Dialog.with_buttons ("Recovery Preferences", w.window, Gtk.DialogFlags.MODAL,
-            "Cancel", Gtk.ResponseType.CANCEL, "_Apply", Gtk.ResponseType.APPLY);
+        var dialog = new Gtk.Dialog.with_buttons (_ ("Recovery Preferences"), w.window, Gtk.DialogFlags.MODAL,
+            _ ("Cancel"), Gtk.ResponseType.CANCEL, _ ("_Apply"), Gtk.ResponseType.APPLY);
         var grid = new Gtk.Grid ();
         grid.margin = 18;
         grid.row_spacing = 8;
@@ -182,8 +183,8 @@ namespace SessionSaverPlugin {
         var p = w.core.settings;
         var toggles = new Gee.ArrayList<Gtk.CheckButton> ();
         string[] flags = {"automatic", "resume", "positions"};
-        string[] names = {"Checkpoint covered documents and keep changes on quit",
-            "Resume the latest available window on blank launch", "Restore cursor and selection"};
+        string[] names = {_ ("Checkpoint covered documents and keep changes on quit"),
+            _ ("Resume the latest available window on blank launch"), _ ("Restore cursor and selection")};
         int row = 0;
         for (int i = 0; i < flags.length; i++) {
             var b = new Gtk.CheckButton.with_label (names[i]);
@@ -193,8 +194,8 @@ namespace SessionSaverPlugin {
         }
         var spins = new Gee.ArrayList<Gtk.SpinButton> ();
         string[] keys = {"idle-seconds","max-seconds","retain","document-mib"};
-        string[] labels = {"Idle delay (seconds)", "Maximum interval (seconds)", "Closed clean sessions to keep",
-                           "Maximum document size (MiB)"};
+        string[] labels = {_ ("Idle delay (seconds)"), _ ("Maximum interval (seconds)"), _ ("Closed clean sessions to keep"),
+                           _ ("Maximum document size (MiB)")};
         int[] limits = {600,3600,1000,1024};
         for (int i = 0; i < keys.length; i++) {
             var spin = new Gtk.SpinButton.with_range (1, limits[i], 1);
@@ -208,25 +209,25 @@ namespace SessionSaverPlugin {
         var dir = new Gtk.Entry ();
         dir.text = w.core.store.path;
         dir.width_chars = 48;
-        var browse = new Gtk.Button.with_label ("Choose Folder…");
+        var browse = new Gtk.Button.with_label (_ ("Choose Folder…"));
         browse.clicked.connect (() => {
-            var chooser = new Gtk.FileChooserNative ("Select an empty private folder", dialog,
-                Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel");
+            var chooser = new Gtk.FileChooserNative (_ ("Select an empty private folder"), dialog,
+                Gtk.FileChooserAction.SELECT_FOLDER, _ ("Choose"), _ ("Cancel"));
             chooser.local_only = true;
             if (chooser.run () == Gtk.ResponseType.ACCEPT) dir.text = chooser.get_filename ();
             chooser.destroy ();
         });
-        var dir_label = new Gtk.Label.with_mnemonic (w.core.store.encrypted ? "_Private recovery directory (encrypted)" : "_Private recovery directory (plaintext)");
+        var dir_label = new Gtk.Label.with_mnemonic (w.core.store.encrypted ? _ ("_Private recovery directory (encrypted)") : _ ("_Private recovery directory (plaintext)"));
         dir_label.mnemonic_widget = dir;
         grid.attach (dir_label, 0, row++, 2);
         grid.attach (dir, 0, row);
         grid.attach (browse, 1, row++);
-        var privacy = new Gtk.Label (w.core.store.encrypted ? PROTECTED_NOTICE : PRIVACY_NOTICE);
+        var privacy = new Gtk.Label (w.core.store.encrypted ? protected_notice () : privacy_notice ());
         privacy.wrap = true;
         privacy.max_width_chars = 60;
         grid.attach (privacy, 0, row++, 2);
         var exclude = new Gtk.TextView ();
-        var exclude_label = new Gtk.Label.with_mnemonic ("_Excluded directories, one absolute path or remote URI per line");
+        var exclude_label = new Gtk.Label.with_mnemonic (_ ("_Excluded directories, one absolute path or remote URI per line"));
         exclude_label.mnemonic_widget = exclude;
         grid.attach (exclude_label, 0, row++, 2);
         exclude.buffer.text = string.joinv ("\n", p.get_strv ("exclude"));
@@ -234,35 +235,35 @@ namespace SessionSaverPlugin {
         scroll.set_size_request (420, 85);
         scroll.add (exclude);
         grid.attach (scroll, 0, row++, 2);
-        var retry = new Gtk.Button.with_mnemonic ("Remove Excluded _Records…");
+        var retry = new Gtk.Button.with_mnemonic (_ ("Remove Excluded _Records…"));
         retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
         retry.clicked.connect (() => apply_exclusions (w, dialog, p.get_strv ("exclude"), true));
         grid.attach (retry, 0, row++, 2);
-        var usage = new Gtk.Label ("Checking storage…");
-        var clean = new Gtk.Button.with_label ("Clean Unused Objects");
+        var usage = new Gtk.Label (_ ("Checking storage…"));
+        var clean = new Gtk.Button.with_label (_ ("Clean Unused Objects"));
         clean.clicked.connect (() => show_usage.begin (w, usage, true));
         grid.attach (usage, 0, row);
         grid.attach (clean, 1, row++);
         show_usage.begin (w, usage, false);
-        var protect = new Gtk.Button.with_mnemonic (w.core.store.encrypted ? "Password and _Keyring…" : "Encrypt Recovery (_Key Setup)…");
+        var protect = new Gtk.Button.with_mnemonic (w.core.store.encrypted ? _ ("Password and _Keyring…") : _ ("Encrypt Recovery (_Key Setup)…"));
         protect.sensitive = !w.core.incompatible;
         protect.clicked.connect (() => dialog.response (101));
         grid.attach (protect, 0, row, 1);
-        var volumes = new Gtk.Button.with_mnemonic ("Protected _Mounts…");
+        var volumes = new Gtk.Button.with_mnemonic (_ ("Protected _Mounts…"));
         volumes.sensitive = w.core.store.encrypted && !w.core.incompatible;
-        volumes.tooltip_text = "Encrypt and unlock recovery to select data disks and mounted vaults for offline editing.";
+        volumes.tooltip_text = _ ("Encrypt and unlock recovery to select data disks and mounted vaults for offline editing.");
         volumes.clicked.connect (() => dialog.response (102));
-        var remote = new Gtk.Button.with_mnemonic ("Remote _Folders…");
+        var remote = new Gtk.Button.with_mnemonic (_ ("Remote _Folders…"));
         remote.sensitive = volumes.sensitive;
-        remote.tooltip_text = "Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB files.";
+        remote.tooltip_text = _ ("Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB files.");
         remote.clicked.connect (() => dialog.response (103));
-        var drives = new Gtk.Button.with_mnemonic ("Removable _Drives…");
+        var drives = new Gtk.Button.with_mnemonic (_ ("Removable _Drives…"));
         drives.sensitive = volumes.sensitive;
-        drives.tooltip_text = "Encrypt and unlock recovery to select USB and removable drives.";
+        drives.tooltip_text = _ ("Encrypt and unlock recovery to select USB and removable drives.");
         drives.clicked.connect (() => dialog.response (104));
-        var shares = new Gtk.Button.with_mnemonic ("_Network Shares…");
+        var shares = new Gtk.Button.with_mnemonic (_ ("_Network Shares…"));
         shares.sensitive = volumes.sensitive;
-        shares.tooltip_text = "Encrypt and unlock recovery to select SMB or NFS mounts at local paths.";
+        shares.tooltip_text = _ ("Encrypt and unlock recovery to select SMB or NFS mounts at local paths.");
         shares.clicked.connect (() => dialog.response (105));
         var locations = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
         locations.pack_start (volumes, true, true);
@@ -289,15 +290,15 @@ namespace SessionSaverPlugin {
                 skips.add (value);
             }
             if (!valid || !Path.is_absolute (dir.text.strip ())) {
-                notice (dialog, "Use absolute paths for storage and local exclusions. Check remote URI prefixes.");
+                notice (dialog, _ ("Use absolute paths for storage and local exclusions. Check remote URI prefixes."));
                 continue;
             }
             bool move = dir.text.strip () != w.core.store.path;
             if (move) {
                 if (!w.core.store.encrypted && !below (Filename.canonicalize (dir.text.strip ()), Environment.get_home_dir ()) &&
-                    !confirm (dialog, "Move recovery outside your home directory?\n\nPlaintext drafts, filenames and session metadata may remain readable at rest on another disk, even if your home is encrypted. Private permissions are still required.")) continue;
-                if (!confirm (dialog, w.core.incompatible ? "Start a new recovery store here? The old folder will remain untouched." :
-                    "Copy and verify the recovery store in the new location?\nThe old folder will keep its data, but Xed will mark it as moved and refuse to reopen it.")) continue;
+                    !confirm (dialog, _ ("Move recovery outside your home directory?\n\nPlaintext drafts, filenames and session metadata may remain readable at rest on another disk, even if your home is encrypted. Private permissions are still required."))) continue;
+                if (!confirm (dialog, w.core.incompatible ? _ ("Start a new recovery store here? The old folder will remain untouched.") :
+                    _ ("Copy and verify the recovery store in the new location?\nThe old folder will keep its data, but Xed will mark it as moved and refuse to reopen it."))) continue;
             }
             if (!apply_exclusions (w, dialog, skips.data)) {
                 retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
@@ -318,16 +319,16 @@ namespace SessionSaverPlugin {
         try {
             int64 n = 0;
             yield w.core.run (() => { n = w.core.store.usage (clean); });
-            label.label = "Snapshot objects   " + format_size (n);
+            label.label = _ ("Snapshot objects   %s").printf (format_size (n));
         } catch (Error e) { label.label = e.message; }
     }
     private async void move_store (SessionSaverWindow w, string path) {
         bool fresh = w.core.incompatible;
         try {
             yield w.core.move (path, (Xed.App) w.window.application);
-            if (w.alive) notice (w.window, fresh ? "New recovery store verified. The old folder is unchanged." :
-                "Recovery store verified and moved.");
-        } catch (Error e) { if (w.alive) notice (w.window, "Recovery directory unchanged.\n" + e.message); }
+            if (w.alive) notice (w.window, fresh ? _ ("New recovery store verified. The old folder is unchanged.") :
+                _ ("Recovery store verified and moved."));
+        } catch (Error e) { if (w.alive) notice (w.window, _ ("Recovery directory unchanged.\n%s").printf (e.message)); }
     }
     internal void manage_sessions (SessionSaverWindow w) {
         if (w.core.locked) { protection_dialog.begin (w, false); return; }
@@ -417,7 +418,7 @@ namespace SessionSaverPlugin {
             var paths = selected_locations ();
             var menu = new Gtk.Menu ();
             menu.attach_to_widget (view, null);
-            var copy = new Gtk.MenuItem.with_label (paths.size > 1 ? "Copy Paths" : "Copy Path");
+            var copy = new Gtk.MenuItem.with_label (dngettext (SCHEMA, "Copy Path", "Copy Paths", paths.size));
             copy.sensitive = paths.size > 0;
             copy.activate.connect (() => copy_locations (paths));
             menu.append (copy);
@@ -445,7 +446,7 @@ namespace SessionSaverPlugin {
                 Gtk.TreeIter parent;
                 string id = field (iter, Col.DOC);
                 if (!rows.iter_parent (out parent, iter)) parent = iter;
-                // Below its layout a row says only "Unsaved changes".
+                // Below its layout a row says only _ ("Unsaved changes").
                 string label = field (parent, Col.TITLE);
                 var layout = data.lookup (str (s, "current_session_id"));
                 if (layout != null && !label.has_prefix (title (layout))) label = title (layout) + " · " + label;
@@ -496,8 +497,8 @@ namespace SessionSaverPlugin {
             w = owner;
             p = w.core.settings;
             data = w.core.catalog;
-            dialog = new Gtk.Dialog.with_buttons ("Manage Sessions", w.window,
-                Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, "Close", Gtk.ResponseType.CLOSE);
+            dialog = new Gtk.Dialog.with_buttons (_ ("Manage Sessions"), w.window,
+                Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT, _ ("Close"), Gtk.ResponseType.CLOSE);
             dialog.set_default_size (935, 605);
             var body = dialog.get_content_area ();
             body.margin = 14;
@@ -508,9 +509,9 @@ namespace SessionSaverPlugin {
             var top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
             top.pack_start (summary, true, true);
             var named_actions = new Gtk.Box (Gtk.Orientation.VERTICAL, 6);
-            var save = new Gtk.Button.with_label ("Save Session As…");
+            var save = new Gtk.Button.with_label (_ ("Save Session As…"));
             save.clicked.connect (() => w.save_named.begin (false));
-            var update = new Gtk.Button.with_label ("Update Named Session…");
+            var update = new Gtk.Button.with_label (_ ("Update Named Session…"));
             update.clicked.connect (() => w.save_named.begin (true));
             named_actions.add (save);
             named_actions.add (update);
@@ -518,7 +519,7 @@ namespace SessionSaverPlugin {
             body.pack_start (top, false, false);
             var filters = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             string[] flags = {"group", "only-current", "only-issues"};
-            string[] names = {"Group by Type", "Current Window only", "Unresolved only"};
+            string[] names = {_ ("Group by Type"), _ ("Current Window only"), _ ("Unresolved only")};
             for (int i = 0; i < flags.length; i++) {
                 var button = new Gtk.CheckButton.with_label (names[i]);
                 p.bind (flags[i], button, "active", SettingsBindFlags.DEFAULT);
@@ -526,7 +527,7 @@ namespace SessionSaverPlugin {
                 filters.add (button);
             }
             var filter = new Gtk.ComboBoxText ();
-            foreach (var name in new string[] {"All", "Named", "Automatic", "Unresolved / Error", "Current Window"})
+            foreach (var name in new string[] {_ ("All"), C_ ("session type", "Named"), C_ ("session type", "Automatic"), _ ("Unresolved / Error"), _ ("Current Window")})
                 filter.append_text (name);
             filter.active = p.get_int ("filter");
             filter.changed.connect (() => { p.set_int ("filter", filter.active); refresh (); });
@@ -594,7 +595,7 @@ namespace SessionSaverPlugin {
                 }
                 return false;
             });
-            string[] headers = {"Type", "Saved", "Session / File", "Tabs", "Status"};
+            string[] headers = {_ ("Type"), C_ ("session column", "Saved"), _ ("Session / File"), _ ("Tabs"), _ ("Status")};
             for (int i = 0; i < headers.length; i++) {
                 int index = i;
                 var cell = new Gtk.CellRendererText ();
@@ -631,7 +632,7 @@ namespace SessionSaverPlugin {
             split.set_focus_chain (order);
             body.pack_start (split, true, true);
             var ops = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 6);
-            string[] commands = {"_Open", "Open in _New Window", "_Append", "_Rename", "_Update…", "_Delete"};
+            string[] commands = {_ ("_Open"), _ ("Open in _New Window"), _ ("_Append"), _ ("_Rename"), _ ("_Update…"), _ ("_Delete")};
             for (int i = 0; i < commands.length; i++) {
                 int index = i;
                 var b = new Gtk.Button.with_mnemonic (commands[i]);
@@ -639,12 +640,12 @@ namespace SessionSaverPlugin {
                 b.clicked.connect (() => dialog.response (index));
                 ops.add (b);
             }
-            var expand = new Gtk.Button.with_mnemonic ("_Expand All");
-            var collapse = new Gtk.Button.with_mnemonic ("_Collapse All");
+            var expand = new Gtk.Button.with_mnemonic (_ ("_Expand All"));
+            var collapse = new Gtk.Button.with_mnemonic (_ ("_Collapse All"));
             expand.clicked.connect (() => view.expand_all ());
             collapse.clicked.connect (() => view.collapse_all ());
-            var previews = new Gtk.ToggleButton.with_mnemonic ("_Preview");
-            previews.tooltip_text = "Show the unsaved text of the selected files and drafts";
+            var previews = new Gtk.ToggleButton.with_mnemonic (_ ("_Preview"));
+            previews.tooltip_text = _ ("Show the unsaved text of the selected files and drafts");
             p.bind ("preview", previews, "active", SettingsBindFlags.DEFAULT);
             previews.toggled.connect (() => {
                 show_preview (previews.active);
@@ -666,18 +667,19 @@ namespace SessionSaverPlugin {
             var last = data.latest (w.wid);
             var auto_set = data.lookup (w.auto_id);
             var from = data.lookup (w.opened);
-            string last_text = last == null ? "None" : title (data.lookup (str (last, "session_id"))) +
+            string last_text = last == null ? C_ ("last named save", "None") : title (data.lookup (str (last, "session_id"))) +
                 "   " + stamp (num (last, "saved_at"));
-            string recovery = auto_set == null ? "Pending" : stamp (num (auto_set, "saved_at"));
-            if (!p.get_boolean ("automatic")) recovery = "Disabled";
-            summary.label = "Current window   ·   %s   ·   %u unsaved\nLast named save    %s\nAutomatic recovery    %s".printf (
+            string recovery = auto_set == null ? _ ("Pending") : stamp (num (auto_set, "saved_at"));
+            if (!p.get_boolean ("automatic")) recovery = _ ("Disabled");
+            // Translators: tab count, unsaved count, last named save, recovery status.
+            summary.label = _ ("Current window   ·   %s   ·   %s\nLast named save    %s\nAutomatic recovery    %s").printf (
                 tab_count (w.window.get_documents ().length ()),
-                w.window.get_unsaved_documents ().length (),
-                last_text, w.core.problem ?? recovery) + (from == null ? "" : "\nOpened from    " + title (from));
+                unsaved_count (w.window.get_unsaved_documents ().length ()),
+                last_text, w.core.problem ?? recovery) + (from == null ? "" : _ ("\nOpened from    %s").printf (title (from)));
             var current = data.lookup (w.current_session_id);
-            summary.label += "\nCurrent session    " + (current == null ? "None" : title (current));
+            summary.label += _ ("\nCurrent session    %s").printf (current == null ? _ ("None") : title (current));
             if (auto_set != null && count (auto_set, true) > 0)
-                summary.label += "\n%d unresolved".printf (count (auto_set, true));
+                summary.label += "\n" + unresolved_count (count (auto_set, true));
             var list = new Listing (data, w.wid, w.current_session_id);
             list.filter = p.get_int ("filter");
             list.grouped = p.get_boolean ("group");
@@ -706,7 +708,7 @@ namespace SessionSaverPlugin {
             var selected = new Gee.ArrayList<Gtk.TreePath> ();
             var paths = new Gee.ArrayList<Gtk.TreePath> ();
             int group = -1;
-            string[] groups = {"Unresolved / Error","Current Window","Named","Automatic"};
+            string[] groups = {_ ("Unresolved / Error"), _ ("Current Window"), C_ ("session type", "Named"), C_ ("session type", "Automatic")};
             foreach (var block in list.blocks ()) {
                 if (list.grouped && group != block.group) {
                     group = block.group;
@@ -739,24 +741,24 @@ namespace SessionSaverPlugin {
 
         private void add_row (Listing list, Json.Object s, bool linked) {
             string id = str (s, "session_id");
-            string kind = named (s) ? "Named" : "Automatic";
-            if (id == w.auto_id) kind += " · This window";
-            else if (owners.contains (id)) kind += "\nIn use · " + str (s, "window_id").substring (0, 8);
-            else if (list.associated (s)) kind += " · Current";
+            string kind = named (s) ? C_ ("session type", "Named") : C_ ("session type", "Automatic");
+            if (id == w.auto_id) kind += _ (" · This window");
+            else if (owners.contains (id)) kind += _ ("\nIn use · %s").printf (str (s, "window_id").substring (0, 8));
+            else if (list.associated (s)) kind += _ (" · Current");
             int pending = named (s) ? 0 : data.pending_count (s);
             string label = title (s);
             var layout = data.lookup (str (s, "current_session_id"));
             if (layout != null) {
-                if (pending > 0) label = "Unsaved changes" + (str (s, "name") == "" ? "" : " · " + label);
+                if (pending > 0) label = _ ("Unsaved changes") + (str (s, "name") == "" ? "" : " · " + label);
                 if (!linked) label = title (layout) + " · " + label;
             }
             var status = new Gee.ArrayList<string> ();
-            if (flag (s, "set_aside")) status.add ("Set aside");
-            if (flag (s, "tracking_stopped")) status.add ("Tracking stopped");
-            if (flag (s, "damaged")) status.add ("Damaged");
+            if (flag (s, "set_aside")) status.add (_ ("Set aside"));
+            if (flag (s, "tracking_stopped")) status.add (_ ("Tracking stopped"));
+            if (flag (s, "damaged")) status.add (_ ("Damaged"));
             int issues = count (s, true);
-            if (issues > 0) status.add ("%d unresolved".printf (issues));
-            if (pending > 0) status.add ("%d unsaved".printf (pending));
+            if (issues > 0) status.add (unresolved_count (issues));
+            if (pending > 0) status.add (unsaved_count (pending));
             var detail = string.joinv ("\n", status.to_array ());
             uint n = docs (s).get_length ();
             Gtk.TreeIter parent;
@@ -784,11 +786,12 @@ namespace SessionSaverPlugin {
                 }
                 string state = str (d, "source_status");
                 if (state == "available" || state == "none") state = "";
-                if (state == "" && flag (d, "detached") && !flag (d, "appended_copy")) state = "Detached";
-                if (flag (d, "reference_only")) state = "Reference only\n" + state;
-                if (uri == "") state = "Draft\n" + state;
-                else if (flag (d, "modified")) state = "Unsaved\n" + state;
-                if (flag (d, "appended_copy")) state = "Appended copy\n" + state;
+                else if (state != "") state = source_label (state);
+                if (state == "" && flag (d, "detached") && !flag (d, "appended_copy")) state = _ ("Detached");
+                if (flag (d, "reference_only")) state = _ ("Reference only\n") + state;
+                if (uri == "") state = _ ("Draft\n") + state;
+                else if (flag (d, "modified")) state = _ ("Unsaved\n") + state;
+                if (flag (d, "appended_copy")) state = _ ("Appended copy\n") + state;
                 string text = name + (folder == "" ? "" : "\n" + folder);
                 string tip = name + (full == "" ? "" : "\n" + full) + "\n" + state;
                 Gtk.TreeIter child;
@@ -896,25 +899,26 @@ namespace SessionSaverPlugin {
                 if (answer < 0) break;
                 if (answer >= actions.size || !actions[answer].sensitive) continue;
                 var s = data.lookup (selected_id ());
-                if (s == null) { notice (dialog, "Select a session first."); continue; }
+                if (s == null) { notice (dialog, _ ("Select a session first.")); continue; }
                 if (answer <= 2) {
                     bool append = answer == 2;
                     if (!named (s) && str (s, "window_id") == w.wid) continue;
                     w.open_session.begin (s, append, answer == 1);
                     break;
                 } else if (answer == 3) {
-                    var name = request_name (dialog, "Rename", title (s));
+                    var name = request_name (dialog, _ ("Rename"), title (s));
                     if (name != null) change.begin (s, name);
                 } else if (answer == 4) {
                     if (named (s)) w.save_named.begin (true, s);
-                    else notice (dialog, "Open the recovery set and use Save Session As to save a layout.");
+                    else notice (dialog, _ ("Open the recovery set and use Save Session As to save a layout."));
                 } else {
                     string question;
                     var layout = data.lookup (str (s, "current_session_id"));
-                    if (named (s)) question = "Delete the layout “" + title (s) +
-                        "” and its saved scratchpads? Automatic recovery sets will remain available.";
-                    else question = "Delete " + owner_label (s) + (layout == null ? "" : "\nFor “" + title (layout) + "”") +
-                        "\nThis discards this recovery set and its unsaved work. Other windows and layouts are unchanged.";
+                    // Translators: deleting a layout also discards its saved scratchpads.
+                    if (named (s)) question = _ ("Delete the layout “%s” and its saved scratchpads? Automatic recovery sets will remain available.").printf (title (s));
+                    else question = _ ("Delete %s").printf (owner_label (s)) +
+                        (layout == null ? "" : _ ("\nFor “%s”").printf (title (layout))) +
+                        _ ("\nThis discards this recovery set and its unsaved work. Other windows and layouts are unchanged.");
                     if (confirm (dialog, question)) change.begin (s, null);
                 }
             }

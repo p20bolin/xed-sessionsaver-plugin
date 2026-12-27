@@ -40,6 +40,11 @@ def launch():
         env['XDG_' + field] = str(path)
     env.update(HOME=str(folder), GTK_USE_PORTAL="0", GSETTINGS_BACKEND='keyfile', NO_AT_BRIDGE='1', LANG='C.UTF-8',
                GIO_USE_VFS='local', XDG_CURRENT_DESKTOP='X-Cinnamon')
+    for key in list(env):
+        if key.startswith('LC_') or key == 'LANGUAGE':
+            del env[key]
+    if sys.argv[1:2] == ['--localization']:
+        env.update(LANG='it_IT.UTF-8', LANGUAGE='it')
     probe = ROOT / 'build' / 'store-tests'
     if not probe.is_file():
         raise SystemExit('Build the plugin and store-tests before running the GUI suite.')
@@ -177,11 +182,11 @@ def wait_for_resume():
         time.sleep(.025)
 
 
-def start(*files, output=None):
+def start(*files, output=None, env=None):
     previous = existing_xed()
     resuming = not files and not previous and resumable()
     stream = log if output is None else output
-    proc = subprocess.Popen(['xed', *files], stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
+    proc = subprocess.Popen(['xed', *files], env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream)
     running.append(proc)
     wait_for_xed(previous)
     if resuming:
@@ -295,6 +300,76 @@ def check_events():
     assert diagnostics(control) == Counter({app.pid: 1}), 'Xed assertion absent or different without plugins'
     print(f'Confirmed Xed search bar assertion without plugins, once per window ({sum(found.values())} in events.log)',
           flush=True)
+
+
+def localization():
+    import gi
+    gi.require_version('Peas', '1.0')
+    from gi.repository import Peas
+    import locale
+
+    assert locale.setlocale(locale.LC_MESSAGES, '').startswith('it_IT')
+    plugins = Path(os.environ['XDG_DATA_HOME']) / 'xed/plugins'
+    engine = Peas.Engine()
+    engine.add_search_path(str(plugins), str(plugins))
+    info = engine.get_plugin_info('sessionsaver')
+    assert info.get_name() == 'SessionSaver e recupero'
+    assert info.get_description() == 'Salva le sessioni con nome e recupera le modifiche non salvate di ogni finestra'
+
+    def observed(name):
+        wait_for(lambda: f'translation-probe {name}\n' in Path('events.log').read_text(), name)
+
+    def dismiss():
+        keys('Escape')
+        wait_for(lambda: len(windows()) == 1, 'back in editor')
+
+    probe = str(ROOT / 'build/libtranslation-probe.so')
+    app = start(env=dict(os.environ, GTK_MODULES=probe))
+    observed('menu')
+    observed('discard')
+    keys('a', 'Control_L+Alt_L+p')
+    wait_for_dialog('Preferenze di recupero', 2)
+    observed('preferences')
+    shot('italian-preferences')
+    dismiss()
+    keys('Control_L+Alt_L+m')
+    wait_for_dialog('Gestisci sessioni', 2)
+    observed('one')
+    dismiss()
+    keys('Control_L+n', 'b', 'Control_L+Alt_L+m')
+    wait_for_dialog('Gestisci sessioni', 2)
+    observed('two')
+    show_preview()
+    observed('preview')
+    shot('italian-manager')
+    dismiss()
+    keys('Control_L+Alt_L+r')
+    wait_for_dialog('Scarta modifiche non salvate', 2)
+    observed('warning')
+    shot('italian-revert')
+    dismiss()
+    quit_app(app)
+    saved = latest()
+    assert [payload(d) for d in saved['documents']] == ['a', 'b']
+
+    # Keep a non-C locale so gettext actually consults LANGUAGE. English
+    # must win even with a complete Italian catalog next in the list.
+    app = start(env=dict(os.environ, GTK_MODULES=probe, LANGUAGE='en:it'))
+    observed('fallback')
+    keys('Control_L+Alt_L+m')
+    wait_for_dialog('Manage Sessions', 2)
+    dismiss()
+    keys('c')
+    quit_app(app)
+    assert latest()['window_id'] == saved['window_id']
+    assert [payload(d) for d in latest()['documents']] == ['a', 'bc']
+    # An unsupported language should still use the original English UI.
+    app = start(env=dict(os.environ, LANGUAGE='zz'))
+    keys('Control_L+Alt_L+m')
+    wait_for_dialog('Manage Sessions', 2)
+    dismiss()
+    quit_app(app)
+    print('localization passed', flush=True)
 
 
 def smoke():
@@ -3648,8 +3723,10 @@ def manager_self():
     manager_append(1, 0)
     # The manager closes before the worker has read the copy. Quitting in
     # between correctly leaves it in the layout alone.
-    wait_for(lambda: len(windows()) == 1 and windows()[0].startswith('*') and windows()[0] != resumed,
-             'appended scratchpad')
+    # The title can change before focus returns from the manager.
+    # Sending Ctrl+Q then can leave the editor open.
+    wait_for_focused_xed(1, lambda title: title.startswith('*') and title != resumed,
+                         'focus on the appended scratchpad')
     quit_app(app)
     file, first, second = latest()['documents']
     assert payload(file) == 'basea' and payload(first) == payload(second) == 'b'
@@ -4949,7 +5026,10 @@ if __name__ == '__main__':
         scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'revert_history', 'named', 'recovery', 'crash', 'failure', 'explicit',
                      'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
         requested = sys.argv[2:]
-        if requested[:1] == ['--keyring']:
+        if requested[:1] == ['--localization']:
+            scenarios = ['localization']
+            requested = requested[1:]
+        elif requested[:1] == ['--keyring']:
             scenarios = ['recovery_keyring']
             requested = requested[1:]
         elif requested[:1] == ['--remote']:

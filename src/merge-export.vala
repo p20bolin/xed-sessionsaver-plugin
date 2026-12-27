@@ -26,7 +26,7 @@ namespace SessionSaverPlugin {
             }
             if (!Path.is_absolute (parent) || Filename.canonicalize (parent) != parent ||
                 below (parent, store.path) || resolved_path (parent) != parent)
-                throw new IOError.PERMISSION_DENIED ("No safe merge location outside recovery storage.");
+                throw new IOError.PERMISSION_DENIED (_ ("No safe merge location outside recovery storage."));
             folder = parent + "/xed-merge-" + uuid ();
         }
 
@@ -38,7 +38,7 @@ namespace SessionSaverPlugin {
         public void save (Json.Object doc, string? original, string draft, string? current) throws Error {
             private_dir (Path.get_dirname (folder));
             if (Posix.mkdir (folder, 0700) != 0 || Posix.lstat (folder, out created) != 0)
-                throw new IOError.FAILED ("Cannot create the merge folder at %s", folder);
+                throw new IOError.FAILED (_ ("Cannot create the merge folder at %s"), folder);
             private_dir (folder);
             string name = Path.get_basename (str (doc, "display_name"));
             if (name.length > 200 || name == "/") name = "document";
@@ -59,7 +59,7 @@ namespace SessionSaverPlugin {
             Posix.Stat st;
             if (Posix.lstat (folder, out st) != 0 || !decrypted || st.st_dev != created.st_dev ||
                 st.st_ino != created.st_ino || !Posix.S_ISDIR (st.st_mode))
-                throw new IOError.FAILED ("Cannot verify the merge folder. Check %s", folder);
+                throw new IOError.FAILED (_ ("Cannot verify the merge folder. Check %s"), folder);
             private_dir (folder);
             foreach (var file in hashes.keys) {
                 try {
@@ -70,7 +70,7 @@ namespace SessionSaverPlugin {
                 } catch (Error e) { /* Keep unverifiable files and report the folder below. */ }
             }
             if (Posix.rmdir (folder) != 0)
-                throw new IOError.FAILED ("Some files remain. Check for edits or other files in %s", folder);
+                throw new IOError.FAILED (_ ("Some files remain. Check for edits or other files in %s"), folder);
         }
     }
 }

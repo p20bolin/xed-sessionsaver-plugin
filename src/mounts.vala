@@ -359,7 +359,7 @@ namespace SessionSaverPlugin {
         public string enroll_vault (string point, string offer) throws Error {
             unowned var entry = live == null ? null : live.find (point);
             if (entry == null || !vault_mount (entry) || VaultMount.offer (entry) != offer)
-                throw new IOError.BUSY ("The vault changed. Reopen Protected Mounts.");
+                throw new IOError.BUSY (_ ("The vault changed. Reopen Protected Mounts."));
             return VaultMount.identity (entry, true);
         }
 
