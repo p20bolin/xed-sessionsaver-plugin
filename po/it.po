@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
 "POT-Creation-Date: 2026-12-27 01:08+0000\n"
-"PO-Revision-Date: 2026-12-27 01:08+0000\n"
+"PO-Revision-Date: 2026-12-27 01:14+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: it\n"
 "Language: it\n"
@@ -147,7 +147,7 @@ msgstr "Riprendi l’ultima finestra disponibile all’avvio senza file"
 
 #: src/dialogs.vala:187
 msgid "Restore cursor and selection"
-msgstr "Ripristina cursore e selezione"
+msgstr "Ricorda cursore e selezione"
 
 #: src/dialogs.vala:197
 msgid "Idle delay (seconds)"
@@ -1711,12 +1711,12 @@ msgstr[1] "%d schede già aperte."
 #: src/reopen.vala:137
 #, c-format
 msgid "Restored %s and %s."
-msgstr "Recupero completato per %s e %s."
+msgstr "Recuperati: %s e %s."
 
 #: src/reopen.vala:139
 #, c-format
 msgid "Restored %s."
-msgstr "Recupero completato per %s."
+msgstr "Recuperati: %s."
 
 #: src/reopen.vala:140
 #, c-format

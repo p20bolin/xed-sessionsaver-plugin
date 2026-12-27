@@ -100,8 +100,8 @@ def check_install(descriptor, locale):
         translation = gettext.GNUTranslations(stream)
     assert translation.gettext('Manage Sessions') == 'Gestisci sessioni'
     # These appear side by side after recovery. Only one discards work.
-    assert translation.gettext('Restored %s.').startswith('Recupero ')
-    assert translation.gettext('Restored %s and %s.').startswith('Recupero ')
+    assert translation.gettext('Restored %s.').startswith('Recuperati: ')
+    assert translation.gettext('Restored %s and %s.').startswith('Recuperati: ')
     assert translation.gettext('Revert _Unsaved Files…').startswith('Scarta ')
     for count in (1, 2):
         assert translation.ngettext('Revert %d File', 'Revert %d Files', count).startswith('Scarta ')

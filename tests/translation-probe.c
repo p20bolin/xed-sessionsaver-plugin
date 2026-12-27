@@ -12,7 +12,7 @@ static const struct { const char *label, *marker; } expected[] = {
     { "Scarta modifiche non salvate…", "discard" },
     { "1 scheda   ·", "one" },
     { "2 schede   ·", "two" },
-    { "Ripristina cursore e selezione", "preferences" },
+    { "Ricorda cursore e selezione", "preferences" },
     { "Selezionare un file o una bozza", "preview" },
     { "Le modifiche non salvate selezionate andranno perse", "warning" },
     { "Manage Sessions…", "fallback" },

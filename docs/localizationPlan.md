@@ -50,7 +50,7 @@ Replace sentence fragments with complete format strings so translators can reord
 
 ### 3. Complete the catalogs
 
-Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Generate explicit English translations from the source with `msgen`. Empty entries let gettext skip English when Italian comes later in the language list. Translate every active Italian message and plural form, including metadata and every new surface above. Use “Scarta” for discarding edits and “Recupero” for recovering work. Preserve the name “Restore Tabs” as it appears in Xed’s plugin list. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
+Update the source list and regenerate the template through Meson. Merge both catalogs as UTF-8, preserving credits and reviewing old matches. Generate explicit English translations from the source with `msgen`. Empty entries let gettext skip English when Italian comes later in the language list. Translate every active Italian message and plural form, including metadata and every new surface above. Use “Scarta” for discarding edits and “Recuperati” for recovering work. Use “Ricorda” for the cursor preference and reserve “ripristinare” for restoring an older version. Preserve the name “Restore Tabs” as it appears in Xed’s plugin list. Check accents, mnemonic collisions, truncation and the meaning of irreversible choices in context.
 
 Document extraction, updating, local testing and review in [CONTRIBUTING.md](../CONTRIBUTING.md). Update the [user guide](recovery.md) and [test coverage](testing.md) alongside implementation.
 
