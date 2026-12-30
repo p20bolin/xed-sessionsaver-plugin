@@ -562,6 +562,8 @@ If the newest object fails verification, try that document’s prior valid versi
 
 **Group B trial format.** The optional `previous_draft` contains one document record, its `saved_generation` and the snapshot’s `saved_at` timestamp when available, with no nested history. A successful save, Revert or reload from disk changes `draft_epoch` so an immediate edit cannot revive the discarded draft even if a clean checkpoint never ran. Restoring a pending draft continues its existing history. A source URI or document ID change also breaks the sequence. During the version 1 trial, named files retain the baseline snapshot behavior without additional sourced-file history. The named format changes with Groups C and D.
 
+An interrupted publication may also leave text outside both catalogs. The [optional inspector design](unreferencedDraftsPlan.md) describes how an independent reader could examine a private copy. These files have no role in automatic recovery.
+
 ### 7.4 Document identity and tracking
 
 Track document identity independently of its filename and tab position.
