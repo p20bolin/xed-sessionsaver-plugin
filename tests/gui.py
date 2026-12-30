@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from urllib.parse import unquote
+from uuid import uuid4
 
 from Xlib import X, XK, display, error
 from Xlib.ext import xtest
@@ -3156,6 +3157,49 @@ def privacy_opt_out():
     print('privacy_opt_out passed', flush=True)
 
 
+def unused_recovery_file():
+    orphan = store / 'objects' / str(uuid4())
+    orphan.write_bytes(b'unpublished')
+    orphan.chmod(0o600)
+    return orphan
+
+
+def privacy_cleanup():
+    fresh_store('privacy-cleanup')
+    settings([], 'exclude', SCHEMA)
+    settings(1, 'idle-seconds', SCHEMA)
+    folder = Path('excluded-empty').absolute()
+    folder.mkdir()
+    app = start('--new-document')
+    keys('x')
+    wait_for(lambda: catalog()['sessions'], 'unrelated draft')
+    orphan = unused_recovery_file()
+    recovery_preferences()
+    keys('Alt_L+e')
+    enter_path(folder)
+    keys('Alt_L+a')
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'applied exclusion with no matches')
+    assert orphan.exists()
+
+    recovery_preferences()
+    shot('cleanup-preferences')
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    # Cleanup must already have finished before the first response.
+    assert not orphan.exists() and payload(latest()['documents'][0]) == 'x'
+    shot('cleanup-unused')
+    keys('Return')
+    wait_for_dialog('Recovery Preferences', 2)
+    keys('Alt_L+r')
+    wait_for_dialog('', 3)
+    shot('cleanup-empty')
+    close_cleanup_result()
+    assert payload(latest()['documents'][0]) == 'x'
+    quit_app(app)
+    settings([], 'exclude', SCHEMA)
+    print('privacy_cleanup passed', flush=True)
+
+
 def privacy_live():
     fresh_store('privacy-live')
     settings([], 'exclude', SCHEMA)
@@ -3176,6 +3220,7 @@ def privacy_live():
     keys('y')
     wait_for(lambda: 'previous_draft' in latest()['documents'][0], 'two versions')
     before = catalog()
+    orphan = unused_recovery_file()
     recovery_preferences()
     keys('Alt_L+e')
     enter_path(folder)
@@ -3201,6 +3246,7 @@ def privacy_live():
     wait_for(lambda: any(d['modified'] and d['source_uri'] == public.absolute().as_uri()
                          for d in latest()['documents']), 'checkpoint after Keep Them')
     kept = next(d for d in latest()['documents'] if d['source_uri'] == hidden.as_uri())
+    assert orphan.exists()
     assert payload(kept) == 'unique-live-contentxy'
     assert_scrubbed('unique-live-contentxyj')
     keys('Control_L+Alt_L+Page_Up')
@@ -3211,6 +3257,7 @@ def privacy_live():
     wait_for_dialog('Discard Stored Drafts?', 3)
     keys('Alt_L+d')
     close_cleanup_result()
+    assert not orphan.exists()
     assert len(latest()['documents']) == 1
     assert hidden.name in windows()[0] and windows()[0].startswith('*')
     assert len(catalog()['sessions'][named]['documents']) == 1
@@ -3316,8 +3363,8 @@ def privacy_aside():
     ordered = sorted(catalog()['sessions'].values(), key=lambda s: s['saved_at'], reverse=True)
     index = next(i for i, s in enumerate(ordered) if s['session_id'] == first['session_id'])
     open_first(2, index)
-    wait_for(lambda: not catalog()['sessions'][first['session_id']]['set_aside']
-             and len(windows()) == 1 and windows()[0].startswith('*'), 'open cleaned original')
+    wait_for(lambda: not catalog()['sessions'][first['session_id']]['set_aside'], 'open cleaned original')
+    wait_for_focused_xed(1, lambda title: title.startswith('*'), 'focus on cleaned original')
     keys('End', 'v')
     quit_app(app)
     assert latest()['session_id'] == first['session_id'] and payload(latest()['documents'][0]) == 'kv'
@@ -5063,7 +5110,7 @@ if __name__ == '__main__':
                          'stopped_changes', 'stop_failure', 'write_failure', 'desktop_end', 'desktop_end_xfce', 'terminate']
             requested = requested[1:]
         elif requested[:1] == ['--privacy']:
-            scenarios = ['privacy_live', 'privacy_opt_out', 'privacy_aside', 'privacy_lease', 'privacy_limit',
+            scenarios = ['privacy_live', 'privacy_cleanup', 'privacy_opt_out', 'privacy_aside', 'privacy_lease', 'privacy_limit',
                          'privacy_lower_limit', 'privacy_move']
             requested = requested[1:]
         elif requested[:1] == ['--revert']:

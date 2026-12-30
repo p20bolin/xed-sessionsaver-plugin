@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
-"POT-Creation-Date: 2026-12-27 01:08+0000\n"
-"PO-Revision-Date: 2026-12-27 01:14+0000\n"
+"POT-Creation-Date: 2026-12-30 20:48+0000\n"
+"PO-Revision-Date: 2026-12-30 20:49+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: it\n"
 "Language: it\n"
@@ -42,7 +42,7 @@ msgid "Cannot select the verified recovery folder. Restart Xed."
 msgstr ""
 "Impossibile selezionare la cartella di recupero verificata. Riavviare Xed."
 
-#: src/coordinator.vala:233 src/storage.vala:253 src/storage.vala:264
+#: src/coordinator.vala:233 src/storage.vala:255 src/storage.vala:266
 msgid "Unlock recovery first."
 msgstr "Prima sbloccare il recupero."
 
@@ -190,30 +190,49 @@ msgid "_Excluded directories, one absolute path or remote URI per line"
 msgstr "Cartelle _escluse, un percorso assoluto o URI remoto per riga"
 
 #: src/dialogs.vala:238
-msgid "Remove Excluded _Records…"
-msgstr "Rimuovi i _dati esclusi…"
+msgid "Both actions delete all unused recovery files."
+msgstr "Entrambe le azioni eliminano tutti i file di recupero inutilizzati."
 
-#: src/dialogs.vala:242
+#: src/dialogs.vala:243
 msgid "Checking storage…"
 msgstr "Verifica dell’archivio…"
 
-#: src/dialogs.vala:243
-msgid "Clean Unused Objects"
-msgstr "Elimina oggetti inutilizzati"
+#: src/dialogs.vala:244
+msgid "Remove Excluded _Recovery Files…"
+msgstr "Rimuovi i file di _recupero esclusi…"
 
-#: src/dialogs.vala:248
+#: src/dialogs.vala:245
+msgid ""
+"Remove paths and drafts that match your saved exclusions. Delete unused "
+"recovery files throughout the active folder even if nothing matches."
+msgstr ""
+"Rimuove i percorsi e le bozze che corrispondono alle esclusioni salvate. "
+"Elimina i file di recupero inutilizzati in tutta la cartella attiva anche se"
+" non ci sono corrispondenze."
+
+#: src/dialogs.vala:249
+msgid "Clean Unused Recovery Files"
+msgstr "Elimina i file di recupero inutilizzati"
+
+#: src/dialogs.vala:250
+msgid "Remove only files that no session or fallback copy needs for recovery."
+msgstr ""
+"Elimina solo i file che non servono per recuperare le sessioni o le loro "
+"versioni precedenti."
+
+#: src/dialogs.vala:255
 msgid "Password and _Keyring…"
 msgstr "Password e p_ortachiavi…"
 
-#: src/dialogs.vala:248
+#: src/dialogs.vala:255
 msgid "Encrypt Recovery (_Key Setup)…"
 msgstr "Cifra i dati di recupero (imposta _chiave)…"
 
-#: src/dialogs.vala:252
+#: src/dialogs.vala:259
 msgid "Protected _Mounts…"
 msgstr "_Volumi protetti…"
 
-#: src/dialogs.vala:254
+#: src/dialogs.vala:261
 msgid ""
 "Encrypt and unlock recovery to select data disks and mounted vaults for "
 "offline editing."
@@ -221,11 +240,11 @@ msgstr ""
 "Cifrare e sbloccare il recupero per selezionare dischi dati e casseforti "
 "montate per le modifiche fuori rete."
 
-#: src/dialogs.vala:256
+#: src/dialogs.vala:263
 msgid "Remote _Folders…"
 msgstr "Cartelle _remote…"
 
-#: src/dialogs.vala:258
+#: src/dialogs.vala:265
 msgid ""
 "Encrypt and unlock recovery to select folders from open WebDAV, SFTP and SMB"
 " files."
@@ -233,27 +252,27 @@ msgstr ""
 "Cifrare e sbloccare il recupero per selezionare le cartelle dei file WebDAV,"
 " SFTP e SMB aperti."
 
-#: src/dialogs.vala:260
+#: src/dialogs.vala:267
 msgid "Removable _Drives…"
 msgstr "_Unità rimovibili…"
 
-#: src/dialogs.vala:262
+#: src/dialogs.vala:269
 msgid "Encrypt and unlock recovery to select USB and removable drives."
 msgstr ""
 "Cifrare e sbloccare il recupero per selezionare unità USB e rimovibili."
 
-#: src/dialogs.vala:264
+#: src/dialogs.vala:271
 msgid "_Network Shares…"
 msgstr "Condivisioni di re_te…"
 
-#: src/dialogs.vala:266
+#: src/dialogs.vala:273
 msgid ""
 "Encrypt and unlock recovery to select SMB or NFS mounts at local paths."
 msgstr ""
 "Cifrare e sbloccare il recupero per selezionare condivisioni SMB o NFS "
 "montate su percorsi locali."
 
-#: src/dialogs.vala:293
+#: src/dialogs.vala:300
 msgid ""
 "Use absolute paths for storage and local exclusions. Check remote URI "
 "prefixes."
@@ -261,7 +280,7 @@ msgstr ""
 "Usare percorsi assoluti per l’archivio e le esclusioni locali. Controllare i"
 " prefissi degli URI remoti."
 
-#: src/dialogs.vala:299
+#: src/dialogs.vala:306
 msgid ""
 "Move recovery outside your home directory?\n"
 "\n"
@@ -271,13 +290,13 @@ msgstr ""
 "\n"
 "Su un altro disco le bozze in chiaro, i nomi dei file e i metadati delle sessioni potrebbero rimanere leggibili anche a riposo, pur se la cartella personale è cifrata. Sono comunque necessari permessi di accesso privati."
 
-#: src/dialogs.vala:300
+#: src/dialogs.vala:307
 msgid "Start a new recovery store here? The old folder will remain untouched."
 msgstr ""
 "Creare qui un nuovo archivio di recupero? La vecchia cartella rimarrà "
 "intatta."
 
-#: src/dialogs.vala:301
+#: src/dialogs.vala:308
 msgid ""
 "Copy and verify the recovery store in the new location?\n"
 "The old folder will keep its data, but Xed will mark it as moved and refuse to reopen it."
@@ -285,21 +304,21 @@ msgstr ""
 "Copiare e verificare l’archivio di recupero nella nuova posizione?\n"
 "La vecchia cartella conserverà i dati, ma Xed la contrassegnerà come spostata e non la riaprirà."
 
-#: src/dialogs.vala:322
+#: src/dialogs.vala:326
 #, c-format
-msgid "Snapshot objects   %s"
-msgstr "Oggetti delle istantanee   %s"
+msgid "Recovery files   %s"
+msgstr "File di recupero   %s"
 
-#: src/dialogs.vala:329
+#: src/dialogs.vala:339
 msgid "New recovery store verified. The old folder is unchanged."
 msgstr ""
 "Nuovo archivio di recupero verificato. La vecchia cartella è invariata."
 
-#: src/dialogs.vala:330
+#: src/dialogs.vala:340
 msgid "Recovery store verified and moved."
 msgstr "Archivio di recupero verificato e spostato."
 
-#: src/dialogs.vala:331
+#: src/dialogs.vala:341
 #, c-format
 msgid ""
 "Recovery directory unchanged.\n"
@@ -308,138 +327,138 @@ msgstr ""
 "Cartella di recupero invariata.\n"
 "%s"
 
-#: src/dialogs.vala:421
+#: src/dialogs.vala:431
 msgid "Copy Path"
 msgid_plural "Copy Paths"
 msgstr[0] "Copia percorso"
 msgstr[1] "Copia percorsi"
 
-#: src/dialogs.vala:500
+#: src/dialogs.vala:510
 msgid "Manage Sessions"
 msgstr "Gestisci sessioni"
 
-#: src/dialogs.vala:501
+#: src/dialogs.vala:511
 msgid "Close"
 msgstr "Chiudi"
 
-#: src/dialogs.vala:512 src/sessionsaver.vala:194 src/sessionsaver.vala:940
+#: src/dialogs.vala:522 src/sessionsaver.vala:194 src/sessionsaver.vala:940
 msgid "Save Session As…"
 msgstr "Salva sessione come…"
 
-#: src/dialogs.vala:514 src/sessionsaver.vala:195
+#: src/dialogs.vala:524 src/sessionsaver.vala:195
 msgid "Update Named Session…"
 msgstr "Aggiorna sessione con nome…"
 
-#: src/dialogs.vala:522
+#: src/dialogs.vala:532
 msgid "Group by Type"
 msgstr "Raggruppa per tipo"
 
-#: src/dialogs.vala:522
+#: src/dialogs.vala:532
 msgid "Current Window only"
 msgstr "Solo finestra corrente"
 
-#: src/dialogs.vala:522
+#: src/dialogs.vala:532
 msgid "Unresolved only"
 msgstr "Solo problemi irrisolti"
 
-#: src/dialogs.vala:530
+#: src/dialogs.vala:540
 msgid "All"
 msgstr "Tutte"
 
-#: src/dialogs.vala:530 src/dialogs.vala:711 src/dialogs.vala:744
+#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
 msgctxt "session type"
 msgid "Named"
 msgstr "Con nome"
 
-#: src/dialogs.vala:530 src/dialogs.vala:711 src/dialogs.vala:744
+#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
 msgctxt "session type"
 msgid "Automatic"
 msgstr "Automatica"
 
-#: src/dialogs.vala:530 src/dialogs.vala:711
+#: src/dialogs.vala:540 src/dialogs.vala:721
 msgid "Unresolved / Error"
 msgstr "Problemi irrisolti / Errori"
 
-#: src/dialogs.vala:530 src/dialogs.vala:711
+#: src/dialogs.vala:540 src/dialogs.vala:721
 msgid "Current Window"
 msgstr "Finestra corrente"
 
-#: src/dialogs.vala:598
+#: src/dialogs.vala:608
 msgid "Type"
 msgstr "Tipo"
 
-#: src/dialogs.vala:598
+#: src/dialogs.vala:608
 msgctxt "session column"
 msgid "Saved"
 msgstr "Salvataggio"
 
-#: src/dialogs.vala:598
+#: src/dialogs.vala:608
 msgid "Session / File"
 msgstr "Sessione / File"
 
-#: src/dialogs.vala:598
+#: src/dialogs.vala:608
 msgid "Tabs"
 msgstr "Schede"
 
-#: src/dialogs.vala:598
+#: src/dialogs.vala:608
 msgid "Status"
 msgstr "Stato"
 
-#: src/dialogs.vala:635 src/protection-dialog.vala:266
+#: src/dialogs.vala:645 src/protection-dialog.vala:266
 msgid "_Open"
 msgstr "_Apri"
 
-#: src/dialogs.vala:635
+#: src/dialogs.vala:645
 msgid "Open in _New Window"
 msgstr "Apri in una _nuova finestra"
 
-#: src/dialogs.vala:635
+#: src/dialogs.vala:645
 msgid "_Append"
 msgstr "A_ggiungi"
 
-#: src/dialogs.vala:635
+#: src/dialogs.vala:645
 msgid "_Rename"
 msgstr "_Rinomina"
 
-#: src/dialogs.vala:635
+#: src/dialogs.vala:645
 msgid "_Update…"
 msgstr "Agg_iorna…"
 
-#: src/dialogs.vala:635
+#: src/dialogs.vala:645
 msgid "_Delete"
 msgstr "_Elimina"
 
-#: src/dialogs.vala:643
+#: src/dialogs.vala:653
 msgid "_Expand All"
 msgstr "E_spandi tutto"
 
-#: src/dialogs.vala:644
+#: src/dialogs.vala:654
 msgid "_Collapse All"
 msgstr "C_omprimi tutto"
 
-#: src/dialogs.vala:647
+#: src/dialogs.vala:657
 msgid "_Preview"
 msgstr "Ante_prima"
 
-#: src/dialogs.vala:648
+#: src/dialogs.vala:658
 msgid "Show the unsaved text of the selected files and drafts"
 msgstr "Mostra il testo non salvato dei file e delle bozze selezionati"
 
-#: src/dialogs.vala:670
+#: src/dialogs.vala:680
 msgctxt "last named save"
 msgid "None"
 msgstr "Nessuno"
 
-#: src/dialogs.vala:672
+#: src/dialogs.vala:682
 msgid "Pending"
 msgstr "In attesa"
 
-#: src/dialogs.vala:673
+#: src/dialogs.vala:683
 msgid "Disabled"
 msgstr "Disattivato"
 
 #. Translators: tab count, unsaved count, last named save, recovery status.
-#: src/dialogs.vala:675
+#: src/dialogs.vala:685
 #, c-format
 msgid ""
 "Current window   ·   %s   ·   %s\n"
@@ -450,7 +469,7 @@ msgstr ""
 "Ultimo salvataggio con nome    %s\n"
 "Recupero automatico    %s"
 
-#: src/dialogs.vala:678
+#: src/dialogs.vala:688
 #, c-format
 msgid ""
 "\n"
@@ -459,7 +478,7 @@ msgstr ""
 "\n"
 "Aperta da    %s"
 
-#: src/dialogs.vala:680
+#: src/dialogs.vala:690
 #, c-format
 msgid ""
 "\n"
@@ -468,15 +487,15 @@ msgstr ""
 "\n"
 "Sessione corrente    %s"
 
-#: src/dialogs.vala:680
+#: src/dialogs.vala:690
 msgid "None"
 msgstr "Nessuna"
 
-#: src/dialogs.vala:745
+#: src/dialogs.vala:755
 msgid " · This window"
 msgstr " · Questa finestra"
 
-#: src/dialogs.vala:746
+#: src/dialogs.vala:756
 #, c-format
 msgid ""
 "\n"
@@ -485,62 +504,62 @@ msgstr ""
 "\n"
 "In uso · %s"
 
-#: src/dialogs.vala:747
+#: src/dialogs.vala:757
 msgid " · Current"
 msgstr " · Corrente"
 
-#: src/dialogs.vala:752
+#: src/dialogs.vala:762
 msgid "Unsaved changes"
 msgstr "Modifiche non salvate"
 
-#: src/dialogs.vala:756
+#: src/dialogs.vala:766
 msgid "Set aside"
 msgstr "Accantonata"
 
-#: src/dialogs.vala:757
+#: src/dialogs.vala:767
 msgid "Tracking stopped"
 msgstr "Monitoraggio interrotto"
 
-#: src/dialogs.vala:758
+#: src/dialogs.vala:768
 msgid "Damaged"
 msgstr "Danneggiata"
 
-#: src/dialogs.vala:790
+#: src/dialogs.vala:800
 msgid "Detached"
 msgstr "Scollegato"
 
-#: src/dialogs.vala:791
+#: src/dialogs.vala:801
 msgid "Reference only\n"
 msgstr "Solo riferimento\n"
 
-#: src/dialogs.vala:792
+#: src/dialogs.vala:802
 msgid "Draft\n"
 msgstr "Bozza\n"
 
-#: src/dialogs.vala:793
+#: src/dialogs.vala:803
 msgid "Unsaved\n"
 msgstr "Non salvato\n"
 
-#: src/dialogs.vala:794
+#: src/dialogs.vala:804
 msgid "Appended copy\n"
 msgstr "Copia aggiunta\n"
 
-#: src/dialogs.vala:902
+#: src/dialogs.vala:912
 msgid "Select a session first."
 msgstr "Prima selezionare una sessione."
 
-#: src/dialogs.vala:909
+#: src/dialogs.vala:919
 msgid "Rename"
 msgstr "Rinomina"
 
-#: src/dialogs.vala:913
+#: src/dialogs.vala:923
 msgid "Open the recovery set and use Save Session As to save a layout."
 msgstr ""
 "Aprire il gruppo di recupero e usare Salva sessione come per salvare una "
 "disposizione."
 
 #. Translators: deleting a layout also discards its saved scratchpads.
-#: src/dialogs.vala:918
+#: src/dialogs.vala:928
 #, c-format
 msgid ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
@@ -549,12 +568,12 @@ msgstr ""
 "Eliminare la disposizione «%s» e le relative bozze salvate? I gruppi di "
 "recupero automatico resteranno disponibili."
 
-#: src/dialogs.vala:919
+#: src/dialogs.vala:929
 #, c-format
 msgid "Delete %s"
 msgstr "Elimina %s"
 
-#: src/dialogs.vala:920
+#: src/dialogs.vala:930
 #, c-format
 msgid ""
 "\n"
@@ -563,7 +582,7 @@ msgstr ""
 "\n"
 "Per «%s»"
 
-#: src/dialogs.vala:921
+#: src/dialogs.vala:931
 msgid ""
 "\n"
 "This discards this recovery set and its unsaved work. Other windows and layouts are unchanged."
@@ -911,7 +930,7 @@ msgstr ""
 "Il servizio remoto non può creare una copia di sicurezza. Salvare per questa volta senza copia di sicurezza?\n"
 "%s"
 
-#: src/exclusions.vala:83
+#: src/exclusions.vala:86
 msgid ""
 "Cannot verify an excluded directory on a network share. Reconnect and retry."
 msgstr ""
@@ -1117,8 +1136,8 @@ msgstr "Finestra chiusa."
 msgid "Discard Stored Drafts?"
 msgstr "Scartare le bozze archiviate?"
 
-#: src/privacy-dialog.vala:61 src/privacy-dialog.vala:117
-#: src/privacy-dialog.vala:138 src/revert.vala:115 src/sessionsaver.vala:1083
+#: src/privacy-dialog.vala:61 src/privacy-dialog.vala:118
+#: src/privacy-dialog.vala:147 src/revert.vala:115 src/sessionsaver.vala:1083
 #: src/sessionsaver.vala:1122
 msgid "_Cancel"
 msgstr "_Annulla"
@@ -1143,7 +1162,7 @@ msgid "Apply the excluded directories first."
 msgstr "Prima applicare le esclusioni delle cartelle."
 
 #. Translators: numbers of files, sessions and stored draft versions.
-#: src/privacy-dialog.vala:108
+#: src/privacy-dialog.vala:109
 #, c-format
 msgid ""
 "%s in %s, including %s.\n"
@@ -1152,42 +1171,42 @@ msgstr ""
 "%s in %s, con %s.\n"
 "\n"
 
-#: src/privacy-dialog.vala:109
+#: src/privacy-dialog.vala:110
 #, c-format
 msgid "%d file"
 msgid_plural "%d files"
 msgstr[0] "%d file"
 msgstr[1] "%d file"
 
-#: src/privacy-dialog.vala:110
+#: src/privacy-dialog.vala:111
 #, c-format
 msgid "%d session"
 msgid_plural "%d sessions"
 msgstr[0] "%d sessione"
 msgstr[1] "%d sessioni"
 
-#: src/privacy-dialog.vala:111
+#: src/privacy-dialog.vala:112
 #, c-format
 msgid "%d stored draft version"
 msgid_plural "%d stored draft versions"
 msgstr[0] "%d versione archiviata delle bozze"
 msgstr[1] "%d versioni archiviate delle bozze"
 
-#: src/privacy-dialog.vala:112
+#: src/privacy-dialog.vala:113
 msgid "Keep Them leaves stored paths, filenames and drafts readable. "
 msgstr ""
 "«Conserva» lascia leggibili i percorsi, i nomi dei file e le bozze "
 "archiviati. "
 
-#: src/privacy-dialog.vala:113
+#: src/privacy-dialog.vala:114
 msgid ""
-"Removal affects both catalogs in this folder. The exclusion itself reveals the directory name.\n"
+"Removal clears matching paths and drafts from recovery, including fallback copies. It also deletes all unused recovery files in this folder. The exclusion itself reveals the directory name.\n"
 "\n"
 msgstr ""
-"La rimozione riguarda entrambi i cataloghi di questa cartella. L’esclusione stessa rivela il nome della cartella.\n"
+"La rimozione elimina i percorsi e le bozze corrispondenti dai dati di recupero, incluse le versioni precedenti. Elimina anche tutti i file di recupero inutilizzati in questa cartella. L’esclusione stessa rivela il nome della cartella.\n"
 "\n"
 
-#: src/privacy-dialog.vala:114
+#: src/privacy-dialog.vala:115
 msgid ""
 "Backups, previous stores, merge exports and recent files may remain. Removal"
 " cannot guarantee secure erasure."
@@ -1196,7 +1215,7 @@ msgstr ""
 " l’unione e file recenti. La rimozione non garantisce la cancellazione "
 "sicura."
 
-#: src/privacy-dialog.vala:116
+#: src/privacy-dialog.vala:117
 #, c-format
 msgid ""
 "\n"
@@ -1209,56 +1228,68 @@ msgstr ""
 "In uso da parte di un altro processo. Chiudere queste finestre e riprovare.\n"
 "%s"
 
-#: src/privacy-dialog.vala:117
+#: src/privacy-dialog.vala:118
 msgid "Keep _Them"
 msgstr "_Conserva"
 
-#: src/privacy-dialog.vala:117
-msgid "_Remove Stored Records"
-msgstr "_Rimuovi dati archiviati"
+#: src/privacy-dialog.vala:118
+msgid "_Remove Recovery Files"
+msgstr "_Rimuovi i file di recupero"
 
-#: src/privacy-dialog.vala:122
-msgid ""
-"No matching records remain. Clean unused objects left by interrupted writes?"
-msgstr ""
-"Non restano dati corrispondenti. Eliminare gli oggetti inutilizzati rimasti "
-"dopo le scritture interrotte?"
-
-#: src/privacy-dialog.vala:126
+#: src/privacy-dialog.vala:124
 msgid "Exclusions changed. Reopen Recovery Preferences."
 msgstr "Le esclusioni sono cambiate. Riaprire Preferenze di recupero."
 
-#: src/privacy-dialog.vala:128
+#: src/privacy-dialog.vala:126
 msgid "Cannot save exclusions."
 msgstr "Impossibile salvare le esclusioni."
 
-#: src/privacy-dialog.vala:134
+#: src/privacy-dialog.vala:133
 #, c-format
 msgid ""
-"Cleanup incomplete. Retry Remove Excluded Records after these windows close.\n"
+"Cleanup incomplete. Retry Remove Excluded Recovery Files after these windows close.\n"
 "%s"
 msgstr ""
-"Pulizia incompleta. Riprovare con Rimuovi i dati esclusi dopo aver chiuso queste finestre.\n"
+"Pulizia incompleta. Chiudere queste finestre e riprovare con «Rimuovi i file di recupero esclusi».\n"
 "%s"
 
-#: src/privacy-dialog.vala:135
-msgid "Cleanup complete for the active recovery folder."
-msgstr "Pulizia completata per la cartella di recupero attiva."
+#: src/privacy-dialog.vala:137
+#, c-format
+msgid ""
+"Removed %d recovery file (%s).\n"
+"No excluded recovery files remain."
+msgid_plural ""
+"Removed %d recovery files (%s).\n"
+"No excluded recovery files remain."
+msgstr[0] ""
+"Rimosso %d file di recupero (%s).\n"
+"Non restano file di recupero esclusi."
+msgstr[1] ""
+"Rimossi %d file di recupero (%s).\n"
+"Non restano file di recupero esclusi."
 
-#: src/privacy-dialog.vala:138
+#: src/privacy-dialog.vala:141
+msgid "No excluded or unused recovery files found."
+msgstr "Nessun file di recupero escluso o inutilizzato trovato."
+
+#: src/privacy-dialog.vala:143
+msgid "Removed excluded files from saved sessions."
+msgstr "I file esclusi sono stati rimossi dalle sessioni salvate."
+
+#: src/privacy-dialog.vala:147
 msgid "_Review Again"
 msgstr "_Riesamina"
 
-#: src/privacy-dialog.vala:141
+#: src/privacy-dialog.vala:150
 #, c-format
 msgid ""
-"Exclusions are active. Cleanup incomplete. Retry Remove Excluded Records.\n"
+"Exclusions are active. Cleanup incomplete. Retry Remove Excluded Recovery Files.\n"
 "%s"
 msgstr ""
-"Le esclusioni sono attive. Pulizia incompleta. Riprovare con Rimuovi i dati esclusi.\n"
+"Le esclusioni sono attive. Pulizia incompleta. Riprovare con «Rimuovi i file di recupero esclusi».\n"
 "%s"
 
-#: src/privacy-dialog.vala:142
+#: src/privacy-dialog.vala:151
 #, c-format
 msgid ""
 "Exclusions unchanged.\n"
@@ -1665,7 +1696,7 @@ msgstr ""
 "Impossibile verificare il salvataggio remoto. Controllare la connessione e "
 "riprovare prima di sostituire il file."
 
-#: src/reopen.vala:85 src/storage.vala:417
+#: src/reopen.vala:85 src/storage.vala:419
 msgid "The session changed. Open it again."
 msgstr "La sessione è cambiata. Riaprirla."
 
@@ -1881,7 +1912,7 @@ msgstr "Documento di lavoro"
 msgid "Action"
 msgstr "Azione"
 
-#: src/routing.vala:78 src/storage.vala:712
+#: src/routing.vala:78 src/storage.vala:714
 msgid "Session is missing."
 msgstr "Sessione mancante."
 
@@ -2356,61 +2387,61 @@ msgstr ""
 "Usare una cartella privata (0700) senza collegamenti simbolici. Controllare "
 "%s"
 
-#: src/storage.vala:72
+#: src/storage.vala:73
 msgid "Cannot inspect recovery file."
 msgstr "Impossibile esaminare il file di recupero."
 
-#: src/storage.vala:75
+#: src/storage.vala:76
 msgid "Unsafe recovery file. Check permissions and links."
 msgstr "File di recupero non sicuro. Controllare i permessi e i collegamenti."
 
-#: src/storage.vala:82
+#: src/storage.vala:84
 msgid "Could not verify recovery file permissions."
 msgstr "Impossibile verificare i permessi del file di recupero."
 
-#: src/storage.vala:85
+#: src/storage.vala:87
 msgid "Recovery data is missing."
 msgstr "Dati di recupero mancanti."
 
-#: src/storage.vala:89
+#: src/storage.vala:91
 msgid "Damaged recovery data."
 msgstr "Dati di recupero danneggiati."
 
-#: src/storage.vala:140 src/storage.vala:172 src/storage.vala:204
+#: src/storage.vala:142 src/storage.vala:174 src/storage.vala:206
 msgid "Unlock encrypted recovery first."
 msgstr "Prima sbloccare il recupero cifrato."
 
-#: src/storage.vala:152
+#: src/storage.vala:154
 msgid "Remote connection changed. Reopen Remote Folders."
 msgstr "Connessione remota cambiata. Riaprire Cartelle remote."
 
-#: src/storage.vala:165
+#: src/storage.vala:167
 msgid "Remote permissions changed. Reopen Remote Folders."
 msgstr "Autorizzazioni remote cambiate. Riaprire Cartelle remote."
 
-#: src/storage.vala:176
+#: src/storage.vala:178
 msgid "Protected mounts changed. Reopen the list."
 msgstr "I volumi protetti sono cambiati. Riaprire l’elenco."
 
-#: src/storage.vala:186
+#: src/storage.vala:188
 msgid "A volume changed. Reopen the list and check its identity."
 msgstr "Un volume è cambiato. Riaprire l’elenco e verificarne l’identità."
 
-#: src/storage.vala:191
+#: src/storage.vala:193
 msgid "Confirm vault registration first."
 msgstr "Prima confermare la registrazione della cassaforte."
 
-#: src/storage.vala:210
+#: src/storage.vala:212
 msgid "The network share changed again. Check the connection and retry."
 msgstr ""
 "La condivisione di rete è cambiata di nuovo. Controllare la connessione e "
 "riprovare."
 
-#: src/storage.vala:220
+#: src/storage.vala:222
 msgid "Recovery is locked."
 msgstr "Recupero bloccato."
 
-#: src/storage.vala:234
+#: src/storage.vala:236
 msgid ""
 "Recovery key.header is missing. Check the location or restore a complete "
 "backup."
@@ -2418,7 +2449,7 @@ msgstr ""
 "Manca il file key.header del recupero. Controllare la posizione o "
 "ripristinare una copia di sicurezza completa."
 
-#: src/storage.vala:244
+#: src/storage.vala:246
 msgid ""
 "Recovery key accepted, but no valid catalog is available. Check the recovery"
 " folder or restore a complete backup."
@@ -2427,7 +2458,7 @@ msgstr ""
 "Controllare la cartella di recupero o ripristinare una copia di sicurezza "
 "completa."
 
-#: src/storage.vala:270
+#: src/storage.vala:272
 msgid ""
 "Could not verify the new recovery header. Keep your backup and check the "
 "recovery folder."
@@ -2435,7 +2466,7 @@ msgstr ""
 "Impossibile verificare la nuova intestazione di recupero. Conservare la "
 "copia di sicurezza e controllare la cartella di recupero."
 
-#: src/storage.vala:285
+#: src/storage.vala:287
 msgid ""
 "This encrypted copy is incomplete. Retry from the original store into a "
 "different empty folder."
@@ -2443,7 +2474,7 @@ msgstr ""
 "Questa copia cifrata è incompleta. Riprovare dall’archivio originale usando "
 "un’altra cartella vuota."
 
-#: src/storage.vala:287
+#: src/storage.vala:289
 msgid ""
 "This folder was retired when recovery moved. Choose the folder at the new "
 "location."
@@ -2451,39 +2482,39 @@ msgstr ""
 "Questa cartella è stata dismessa al momento dello spostamento dei dati di "
 "recupero. Scegliere la cartella nella nuova posizione."
 
-#: src/storage.vala:288
+#: src/storage.vala:290
 msgid "Recovery location changed. Restart Xed."
 msgstr "Posizione di recupero cambiata. Riavviare Xed."
 
-#: src/storage.vala:304
+#: src/storage.vala:306
 msgid "Destination is in use."
 msgstr "Destinazione in uso."
 
-#: src/storage.vala:307
+#: src/storage.vala:309
 msgid "Recovery key changed. Restart Xed and unlock again."
 msgstr "Chiave di recupero cambiata. Riavviare Xed e sbloccare di nuovo."
 
-#: src/storage.vala:309
+#: src/storage.vala:311
 msgid "Recovery is locked. Open Recovery Preferences to unlock it."
 msgstr "Recupero bloccato. Aprire Preferenze di recupero per sbloccarlo."
 
-#: src/storage.vala:316
+#: src/storage.vala:318
 msgid "Invalid window ID."
 msgstr "Identificativo della finestra non valido."
 
-#: src/storage.vala:462
+#: src/storage.vala:464
 msgid "Invalid recovery catalog."
 msgstr "Catalogo di recupero non valido."
 
-#: src/storage.vala:469
+#: src/storage.vala:471
 msgid "Recovery catalog checksum mismatch."
 msgstr "La somma di controllo del catalogo di recupero non corrisponde."
 
-#: src/storage.vala:471
+#: src/storage.vala:473
 msgid "Recovery catalog checksum missing."
 msgstr "Somma di controllo del catalogo di recupero mancante."
 
-#: src/storage.vala:473
+#: src/storage.vala:475
 #, c-format
 msgid ""
 "Recovery folder uses version %s. This build requires version %d. Choose a "
@@ -2492,95 +2523,95 @@ msgstr ""
 "La cartella di recupero usa la versione %s. Questa versione del programma "
 "richiede il formato %d. Scegliere una cartella vuota separata."
 
-#: src/storage.vala:476
+#: src/storage.vala:478
 msgid "Incomplete catalog."
 msgstr "Catalogo incompleto."
 
-#: src/storage.vala:479
+#: src/storage.vala:481
 msgid "Invalid records."
 msgstr "Dati non validi."
 
-#: src/storage.vala:484
+#: src/storage.vala:486
 msgid "Invalid session."
 msgstr "Sessione non valida."
 
-#: src/storage.vala:490
+#: src/storage.vala:492
 msgid "Invalid recovery document."
 msgstr "Documento di recupero non valido."
 
-#: src/storage.vala:496
+#: src/storage.vala:498
 msgid "Invalid draft history."
 msgstr "Cronologia delle bozze non valida."
 
-#: src/storage.vala:505
+#: src/storage.vala:507
 msgid "Invalid named save history."
 msgstr "Cronologia dei salvataggi con nome non valida."
 
-#: src/storage.vala:527
+#: src/storage.vala:529
 msgid "Encrypted recovery catalogs are missing."
 msgstr "Cataloghi di recupero cifrati mancanti."
 
-#: src/storage.vala:601
+#: src/storage.vala:603
 msgid "Recovery preferences changed. Retry the operation."
 msgstr "Le preferenze di recupero sono cambiate. Ripetere l’operazione."
 
-#: src/storage.vala:635
+#: src/storage.vala:637
 msgid "Invalid recovery object ID."
 msgstr "Identificativo dell’oggetto di recupero non valido."
 
-#: src/storage.vala:637
+#: src/storage.vala:639
 msgid "Recovery checksum mismatch."
 msgstr "La somma di controllo dei dati di recupero non corrisponde."
 
-#: src/storage.vala:716
+#: src/storage.vala:718
 msgid "Using the previous catalog."
 msgstr "È in uso il catalogo precedente."
 
-#: src/storage.vala:728
+#: src/storage.vala:730
 #, c-format
 msgid "generation %s"
 msgstr "generazione %s"
 
-#: src/storage.vala:732
+#: src/storage.vala:734
 msgid "%Y-%m-%d %H:%M:%S %Z"
 msgstr "%d/%m/%Y %H:%M:%S %Z"
 
-#: src/storage.vala:734
+#: src/storage.vala:736
 #, c-format
 msgid "%s — recovered the previous draft (%s)."
 msgstr "%s — recuperata la bozza precedente (%s)."
 
-#: src/storage.vala:738
+#: src/storage.vala:740
 #, c-format
 msgid "%s — no verified draft available. Skipped this tab."
 msgstr "%s — nessuna bozza verificata disponibile. Scheda saltata."
 
-#: src/storage.vala:742
+#: src/storage.vala:744
 #, c-format
 msgid "Damaged recovery data. %s"
 msgstr "Dati di recupero danneggiati. %s"
 
-#: src/storage.vala:753
+#: src/storage.vala:755
 msgid "This tab is no longer in the session."
 msgstr "Questa scheda non fa più parte della sessione."
 
-#: src/storage.vala:757
+#: src/storage.vala:759
 msgid "Only the location of this file is stored."
 msgstr "Di questo file è memorizzata solo la posizione."
 
-#: src/storage.vala:758
+#: src/storage.vala:760
 msgid "No unsaved text is stored for this tab."
 msgstr "Per questa scheda non è archiviato alcun testo non salvato."
 
-#: src/storage.vala:764
+#: src/storage.vala:766
 msgid "Excluded from recovery."
 msgstr "Escluso dal recupero."
 
-#: src/storage.vala:771
+#: src/storage.vala:773
 msgid "This draft is damaged and cannot be shown."
 msgstr "Questa bozza è danneggiata e non può essere visualizzata."
 
-#: src/storage.vala:777
+#: src/storage.vala:779
 msgid ""
 "The newest draft is damaged. This is the earlier draft that opening it would"
 " recover."
@@ -2588,158 +2619,160 @@ msgstr ""
 "La bozza più recente è danneggiata. Questa è la bozza precedente che "
 "verrebbe recuperata all’apertura."
 
-#: src/storage.vala:833
+#: src/storage.vala:835
 msgid "Use the named layout transaction."
 msgstr "Usare la procedura di salvataggio della disposizione con nome."
 
-#: src/storage.vala:845
+#: src/storage.vala:847
 msgid "The working set changed before closing."
 msgstr "Il gruppo di lavoro è cambiato prima della chiusura."
 
-#: src/storage.vala:878
+#: src/storage.vala:880
 msgid "Invalid layout or window lease."
 msgstr "Disposizione o assegnazione della finestra non valida."
 
-#: src/storage.vala:885
+#: src/storage.vala:887
 msgid "Named layouts cannot store file contents."
 msgstr ""
 "Le disposizioni con nome non possono memorizzare il contenuto dei file."
 
-#: src/storage.vala:904
+#: src/storage.vala:906
 msgid "Session changed. Refresh and confirm again."
 msgstr "Sessione cambiata. Aggiornare e confermare di nuovo."
 
-#: src/storage.vala:926
+#: src/storage.vala:928
 msgid "Remote folder permission changed. Check Recovery Preferences."
 msgstr ""
 "Autorizzazione per la cartella remota cambiata. Controllare Preferenze di "
 "recupero."
 
-#: src/storage.vala:928
+#: src/storage.vala:930
 msgid "Protected mount permission changed. Check Recovery Preferences."
 msgstr ""
 "Autorizzazione per il volume protetto cambiata. Controllare Preferenze di "
 "recupero."
 
-#: src/storage.vala:933
+#: src/storage.vala:935
 msgid "Document size limit changed. Retry the checkpoint."
 msgstr ""
 "Limite di dimensione dei documenti cambiato. Riprovare a creare la copia di "
 "recupero."
 
-#: src/storage.vala:997
+#: src/storage.vala:999
 msgid "Session changed. Refresh the list."
 msgstr "Sessione cambiata. Aggiornare l’elenco."
 
-#: src/storage.vala:999
+#: src/storage.vala:1001
 msgid "Open the set and save its layout."
 msgstr "Aprire il gruppo e salvarne la disposizione."
 
-#: src/storage.vala:1033
+#: src/storage.vala:1035
 msgid "File exclusions changed. Retry the checkpoint."
 msgstr ""
 "Le esclusioni dei file sono cambiate. Riprovare a creare la copia di "
 "recupero."
 
-#: src/storage.vala:1041
+#: src/storage.vala:1043
 msgid "Repair the damaged catalog before removing records."
 msgstr "Riparare il catalogo danneggiato prima di rimuovere i dati."
 
-#: src/storage.vala:1049
-msgid "The matching records or their owners changed. Review them again."
+#: src/storage.vala:1051
+msgid ""
+"The matching files or the windows using them changed. Review them again."
 msgstr ""
-"I dati corrispondenti o i relativi proprietari sono cambiati. Esaminarli di "
-"nuovo."
+"I file corrispondenti o le finestre che li usano sono cambiati. Verificarli "
+"di nuovo."
 
-#: src/storage.vala:1053
+#: src/storage.vala:1055
 msgid "Exclusions changed. Review them again."
 msgstr "Le esclusioni sono cambiate. Esaminarle di nuovo."
 
-#: src/storage.vala:1068
+#: src/storage.vala:1070
 msgid "Could not verify the previous recovery catalog."
 msgstr "Impossibile verificare il catalogo di recupero precedente."
 
-#: src/storage.vala:1073
+#: src/storage.vala:1075
 msgid "Could not verify the current recovery catalog."
 msgstr "Impossibile verificare il catalogo di recupero corrente."
 
-#: src/storage.vala:1082
+#: src/storage.vala:1084
 msgid "This recovery set belongs to another window."
 msgstr "Questo gruppo di recupero appartiene a un’altra finestra."
 
-#: src/storage.vala:1108
+#: src/storage.vala:1110
 msgid "Repair the recovery catalog before removing records."
 msgstr "Riparare il catalogo di recupero prima di rimuovere i dati."
 
-#: src/storage.vala:1112
+#: src/storage.vala:1114
 msgid "The recovery set changed. Retry after checking Manage Sessions."
 msgstr ""
 "Il gruppo di recupero è cambiato. Controllare Gestisci sessioni e riprovare."
 
-#: src/storage.vala:1126
-msgid "Could not remove unused recovery objects."
-msgstr "Impossibile rimuovere gli oggetti di recupero inutilizzati."
+#: src/storage.vala:1128
+msgid "Could not remove unused recovery files."
+msgstr "Impossibile rimuovere i file di recupero inutilizzati."
 
-#: src/storage.vala:1144
-msgid "Repair the damaged catalog before cleaning unused objects."
+#: src/storage.vala:1149
+msgid "Repair the damaged catalog before cleaning unused recovery files."
 msgstr ""
-"Riparare il catalogo danneggiato prima di eliminare gli oggetti "
+"Riparare il catalogo danneggiato prima di eliminare i file di recupero "
 "inutilizzati."
 
-#: src/storage.vala:1155
-msgid "Cleanup incomplete. Retry removing unused objects."
-msgstr "Pulizia incompleta. Riprovare a rimuovere gli oggetti inutilizzati."
+#: src/storage.vala:1162
+msgid "Cleanup incomplete. Retry removing unused recovery files."
+msgstr ""
+"Pulizia incompleta. Riprovare a rimuovere i file di recupero inutilizzati."
 
-#: src/storage.vala:1172
+#: src/storage.vala:1180
 msgid "Recovery key verification failed."
 msgstr "Verifica della chiave di recupero non riuscita."
 
-#: src/storage.vala:1177
+#: src/storage.vala:1185
 msgid "Could not finalize the new encrypted store."
 msgstr "Impossibile completare il nuovo archivio cifrato."
 
-#: src/storage.vala:1181
+#: src/storage.vala:1189
 msgid "Cannot sync encrypted directory."
 msgstr "Impossibile sincronizzare la cartella cifrata."
 
-#: src/storage.vala:1188
+#: src/storage.vala:1196
 msgid "Choose a separate encrypted recovery folder."
 msgstr "Scegliere una cartella di recupero cifrata separata."
 
-#: src/storage.vala:1191
+#: src/storage.vala:1199
 msgid "Recovery folder not found. Check that the volume is mounted."
 msgstr ""
 "Cartella di recupero non trovata. Verificare che il volume sia montato."
 
-#: src/storage.vala:1205
+#: src/storage.vala:1213
 msgid "Choose a separate empty recovery folder."
 msgstr "Scegliere una cartella di recupero vuota separata."
 
-#: src/storage.vala:1208 src/storage.vala:1237
+#: src/storage.vala:1216 src/storage.vala:1245
 msgid "Choose an empty recovery directory."
 msgstr "Scegliere una cartella di recupero vuota."
 
-#: src/storage.vala:1217
+#: src/storage.vala:1225
 msgid "New encrypted catalog verification failed."
 msgstr "Verifica del nuovo catalogo cifrato non riuscita."
 
-#: src/storage.vala:1228
+#: src/storage.vala:1236
 msgid "Encrypt into a separate empty recovery directory."
 msgstr "Cifrare in una cartella di recupero vuota separata."
 
-#: src/storage.vala:1232
+#: src/storage.vala:1240
 msgid "Repair damaged catalog before moving."
 msgstr "Riparare il catalogo danneggiato prima dello spostamento."
 
-#: src/storage.vala:1234
+#: src/storage.vala:1242
 msgid "Choose a separate empty folder."
 msgstr "Scegliere una cartella vuota separata."
 
-#: src/storage.vala:1259
+#: src/storage.vala:1267
 msgid "Previous catalog verification failed."
 msgstr "Verifica del catalogo precedente non riuscita."
 
-#: src/storage.vala:1263
+#: src/storage.vala:1271
 msgid "Destination verification failed."
 msgstr "Verifica della destinazione non riuscita."
 

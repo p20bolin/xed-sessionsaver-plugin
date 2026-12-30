@@ -84,7 +84,7 @@ namespace SessionSaverPlugin {
     }
 
     internal bool apply_exclusions (SessionSaverWindow w, Gtk.Dialog parent, string[] rules,
-                                    bool retry = false) {
+                                    Gtk.Label usage, bool retry = false) {
         var p = w.core.settings;
         var initial = p.get_strv ("exclude");
         // A new store must import legacy references with the new rules.
@@ -102,7 +102,8 @@ namespace SessionSaverPlugin {
         while (w.alive) {
             try {
                 var review = inspect_records (w, parent, added);
-                bool remove = false;
+                // Only the explicit cleanup button requests a sweep without matches.
+                bool remove = retry;
                 if (!review.sessions.is_empty) {
                     // Translators: numbers of files, sessions and stored draft versions.
                     string message = _ ("%s in %s, including %s.\n\n").printf (
@@ -110,17 +111,14 @@ namespace SessionSaverPlugin {
                         dngettext (SCHEMA, "%d session", "%d sessions", review.sessions.size).printf (review.sessions.size),
                         dngettext (SCHEMA, "%d stored draft version", "%d stored draft versions", review.draft_count).printf (review.draft_count)) +
                         _ ("Keep Them leaves stored paths, filenames and drafts readable. ") +
-                        _ ("Removal affects both catalogs in this folder. The exclusion itself reveals the directory name.\n\n") +
+                        _ ("Removal clears matching paths and drafts from recovery, including fallback copies. It also deletes all unused recovery files in this folder. The exclusion itself reveals the directory name.\n\n") +
                         _ ("Backups, previous stores, merge exports and recent files may remain. Removal cannot guarantee secure erasure.");
                     if (!review.blocked.is_empty)
                         message += _ ("\n\nIn use by another process. Close these windows and retry.\n%s").printf (string.joinv ("\n", review.blocked.to_array ()));
-                    int answer = ask (parent, message, {_ ("Keep _Them"), _ ("_Remove Stored Records"), _ ("_Cancel")});
+                    int answer = ask (parent, message, {_ ("Keep _Them"), _ ("_Remove Recovery Files"), _ ("_Cancel")});
                     if (answer != 0 && answer != 1) return false;
                     remove = answer == 1;
                     if (remove && review.draft_count > 0 && !approve_drafts (parent, review)) return false;
-                } else if (retry) {
-                    remove = confirm (parent, _ ("No matching records remain. Clean unused objects left by interrupted writes?"));
-                    if (!remove) return false;
                 }
                 if (!w.alive || !same_rules (p.get_strv ("exclude"), applied ? rules : initial))
                     throw new IOError.FAILED (_ ("Exclusions changed. Reopen Recovery Preferences."));
@@ -130,15 +128,26 @@ namespace SessionSaverPlugin {
                 Settings.sync ();
                 if (!remove) return true;
                 var result = inspect_records (w, parent, added, review);
+                usage.label = recovery_usage (result.remaining_bytes);
                 if (!result.blocked.is_empty)
-                    notice (parent, _ ("Cleanup incomplete. Retry Remove Excluded Records after these windows close.\n%s").printf (string.joinv ("\n", result.blocked.to_array ())));
-                else if (retry) notice (parent, _ ("Cleanup complete for the active recovery folder."));
+                    notice (parent, _ ("Cleanup incomplete. Retry Remove Excluded Recovery Files after these windows close.\n%s").printf (string.joinv ("\n", result.blocked.to_array ())));
+                else if (retry) {
+                    if (result.removed_files > 0)
+                        notice (parent, dngettext (SCHEMA,
+                            "Removed %d recovery file (%s).\nNo excluded recovery files remain.",
+                            "Removed %d recovery files (%s).\nNo excluded recovery files remain.",
+                            result.removed_files).printf (result.removed_files, format_size (result.removed_bytes)));
+                    else if (result.sessions.is_empty)
+                        notice (parent, _ ("No excluded or unused recovery files found."));
+                    else
+                        notice (parent, _ ("Removed excluded files from saved sessions."));
+                }
                 return true;
             } catch (IOError.BUSY e) {
                 if (ask (parent, e.message, {_ ("_Review Again"), _ ("_Cancel")}) != 0) return false;
             } catch (Error e) {
                 if (w.alive) notice (parent, (applied ?
-                    _ ("Exclusions are active. Cleanup incomplete. Retry Remove Excluded Records.\n%s") :
+                    _ ("Exclusions are active. Cleanup incomplete. Retry Remove Excluded Recovery Files.\n%s") :
                     _ ("Exclusions unchanged.\n%s")).printf (e.message));
                 return false;
             }

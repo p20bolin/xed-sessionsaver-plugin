@@ -959,10 +959,12 @@ When adding an exclusion, check named layouts, automatic sets and per-document f
 | Choice | Effect |
 |---|---|
 | **Keep Them** | Apply the exclusion to future captures. Explain that existing paths, filenames and any stored drafts remain readable in the recovery folder |
-| **Remove Stored Records** | Apply the exclusion and remove matching records from the active store. List any unsaved versions by file and require separate confirmation before discarding them |
+| **Remove Recovery Files** | Apply the exclusion and remove matching records from the active store. List any unsaved versions by file and require separate confirmation before discarding them |
 | **Cancel** | Leave the exclusion list and stored records unchanged. Canceling the draft confirmation also returns without deleting anything |
 
 After **Keep Them**, allow the user to run the same cleanup later without lifting the exclusion. Remove only matching records. Keep the other tabs in a set-aside original retrievable. For a dirty tab open in this process, confirmed removal deletes its stored draft and leaves the buffer and its modified state intact. Subsequent checkpoints must respect the exclusion. Closing the tab or window still requires Xed’s ordinary save or discard decision (§7.5.1).
+
+**Remove Excluded Recovery Files…** uses the saved rules. Disclose that confirmed removal also sweeps all unused recovery files in the active folder. When no matches remain, the explicit button runs that sweep without another question. Report the count and combined size of files deleted, distinguish removal of session references alone and say when nothing needed removal. Applying a new rule with no matches, choosing **Keep Them** or cancelling must never trigger the sweep. **Clean Unused Recovery Files** runs the sweep alone.
 
 Keep the exclusion rule in preferences, separate from recovery records. Explain that the rule itself can reveal the directory name. Skip records owned by a live window in another Xed process. Identify those windows and offer to retry after they close. Do not report a complete cleanup while any match remains.
 
@@ -1198,7 +1200,7 @@ The earlier decisions on independent windows, keeping changes after successful q
 
 | Question | Decision |
 |---|---|
-| What should happen when a new exclusion matches existing records? | Offer Keep Them, Remove Stored Records and Cancel. Keep retroactive cleanup self-contained. Confirm draft disposal separately and report skipped live records (§7.9.1, P5) |
+| What should happen when a new exclusion matches existing records? | Offer Keep Them, Remove Recovery Files and Cancel. Keep retroactive cleanup self-contained. Confirm draft disposal separately and report skipped live records (§7.9.1, P5) |
 | How large should a recoverable document be? | Start with a configurable 10 MiB per document, checking raw source and UTF-8 buffer size. Trial the threshold with eCryptfs timing and larger logs. Binary files remain outside scope |
 | How should older trial drafts migrate? | Defer conversion until needed. The trial used disposable edits. Preserve older stores and use a fresh destination for version 2 (§7.10.1, N5) |
 | How should a live owner in another Xed process be handled if focus cannot be transferred? | Attempt activation through supported desktop APIs. Otherwise identify the owner in the manager and leave its lease intact |

@@ -235,12 +235,19 @@ namespace SessionSaverPlugin {
         scroll.set_size_request (420, 85);
         scroll.add (exclude);
         grid.attach (scroll, 0, row++, 2);
-        var retry = new Gtk.Button.with_mnemonic (_ ("Remove Excluded _Records…"));
-        retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
-        retry.clicked.connect (() => apply_exclusions (w, dialog, p.get_strv ("exclude"), true));
-        grid.attach (retry, 0, row++, 2);
+        var scope = new Gtk.Label (_ ("Both actions delete all unused recovery files."));
+        scope.wrap = true;
+        scope.justify = Gtk.Justification.CENTER;
+        scope.max_width_chars = 42;
+        grid.attach (scope, 0, row);
         var usage = new Gtk.Label (_ ("Checking storage…"));
-        var clean = new Gtk.Button.with_label (_ ("Clean Unused Objects"));
+        var retry = new Gtk.Button.with_mnemonic (_ ("Remove Excluded _Recovery Files…"));
+        retry.tooltip_text = _ ("Remove paths and drafts that match your saved exclusions. Delete unused recovery files throughout the active folder even if nothing matches.");
+        retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
+        retry.clicked.connect (() => apply_exclusions (w, dialog, p.get_strv ("exclude"), usage, true));
+        grid.attach (retry, 1, row++);
+        var clean = new Gtk.Button.with_label (_ ("Clean Unused Recovery Files"));
+        clean.tooltip_text = _ ("Remove only files that no session or fallback copy needs for recovery.");
         clean.clicked.connect (() => show_usage.begin (w, usage, true));
         grid.attach (usage, 0, row);
         grid.attach (clean, 1, row++);
@@ -300,7 +307,7 @@ namespace SessionSaverPlugin {
                 if (!confirm (dialog, w.core.incompatible ? _ ("Start a new recovery store here? The old folder will remain untouched.") :
                     _ ("Copy and verify the recovery store in the new location?\nThe old folder will keep its data, but Xed will mark it as moved and refuse to reopen it."))) continue;
             }
-            if (!apply_exclusions (w, dialog, skips.data)) {
+            if (!apply_exclusions (w, dialog, skips.data, usage)) {
                 retry.sensitive = p.get_strv ("exclude").length > 0 && !w.core.incompatible;
                 continue;
             }
@@ -315,11 +322,14 @@ namespace SessionSaverPlugin {
             mount_dialog.begin (w, response == 103, response == 105 ? MountGroup.NETWORK :
                 response == 104 ? MountGroup.REMOVABLE : MountGroup.PROTECTED);
     }
+    internal string recovery_usage (int64 bytes) {
+        return _ ("Recovery files   %s").printf (format_size (bytes));
+    }
     private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
         try {
             int64 n = 0;
             yield w.core.run (() => { n = w.core.store.usage (clean); });
-            label.label = _ ("Snapshot objects   %s").printf (format_size (n));
+            label.label = recovery_usage (n);
         } catch (Error e) { label.label = e.message; }
     }
     private async void move_store (SessionSaverWindow w, string path) {

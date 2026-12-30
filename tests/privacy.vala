@@ -214,8 +214,12 @@ private void remove_records (string path) throws Error {
     assert (preview.sessions.is_empty);
     string object_path = path + "/objects/" + str (d, "draft_object");
     assert (regular (object_path));
-    store.review_exclusions (files, mine, preview);
+    var cleaned = store.review_exclusions (files, mine, preview);
+    assert (cleaned.removed_files == 1 && cleaned.removed_bytes == "private draft".length);
+    assert (cleaned.remaining_bytes == store.usage (false));
     assert (!regular (object_path) && !read_text (path + "/catalog.json").contains (wid));
+    var empty = store.review_exclusions (files, mine, preview);
+    assert (empty.removed_files == 0 && empty.removed_bytes == 0);
     var remaining = store.read ().lookup (str (other.record, "session_id"));
     assert (store.payload (docs (remaining).get_object_element (0), "draft") == "shared");
 
@@ -230,7 +234,11 @@ private void remove_records (string path) throws Error {
     string[] rules = {"/old-disk/private"};
     preview = store.review_exclusions (rules, mine);
     assert (preview.draft_count == 1);
-    store.review_exclusions (rules, mine, preview);
+    var orphan = path + "/objects/" + uuid ();
+    durable (orphan, "unrelated");
+    cleaned = store.review_exclusions (rules, mine, preview);
+    assert (cleaned.removed_files == 2 && cleaned.removed_bytes == "previous only".length + "unrelated".length);
+    assert (!regular (orphan));
     assert (!read_text (path + "/catalog.previous.json").contains ("old-disk"));
     assert (!regular (path + "/objects/" + str (meta, "draft_object")));
 }
