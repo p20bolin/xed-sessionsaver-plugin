@@ -64,6 +64,31 @@ namespace SessionSaverPlugin {
         }
 
         private bool busy;
+        private uint maintenance_timer;
+        private bool stopped;
+        public void stop_maintenance () {
+            stopped = true;
+            if (maintenance_timer != 0) Source.remove (maintenance_timer);
+            maintenance_timer = 0;
+        }
+        private void schedule_maintenance (uint delay = 3) {
+            if (stopped) return;
+            if (maintenance_timer != 0) Source.remove (maintenance_timer);
+            maintenance_timer = Timeout.add_seconds (delay, () => {
+                maintenance_timer = 0;
+                // Let startup, saves and moves go first. The store enforces
+                // the daily limit even when another process is also running.
+                schedule_maintenance (busy || moving ? 60 : 3600);
+                if (!busy && !moving && !blocked && problem == null && !catalog.fallback)
+                    maintain.begin ();
+                return false;
+            });
+        }
+        private async void maintain () {
+            var active = store;
+            try { yield run (() => active.maintain (now ())); }
+            catch (Error e) { /* A skipped pass must never interrupt recovery. */ }
+        }
         private Gee.ArrayQueue<Job> pending = new Gee.ArrayQueue<Job> ();
         private class Job : Object {
             public SourceFunc resume;
@@ -166,6 +191,7 @@ namespace SessionSaverPlugin {
             locked = store.require_encryption && !store.encrypted;
             ready = true;
             initialized ();
+            schedule_maintenance ();
         }
         public string[] exclusions () {
             var list = settings.get_strv ("exclude");
@@ -192,6 +218,7 @@ namespace SessionSaverPlugin {
             locked = false;
             problem = null;
             publish (c);
+            schedule_maintenance ();
         }
 
         public async void choose_encrypted (string path, string password, bool existing, bool launch) throws Error {
@@ -214,6 +241,7 @@ namespace SessionSaverPlugin {
                 // Generations from different stores are unrelated.
                 catalog = result;
                 refreshed ();
+                schedule_maintenance ();
             } finally { moving = false; }
         }
 
@@ -266,6 +294,7 @@ namespace SessionSaverPlugin {
                     settings.set_string ("directory", path);
                     Settings.sync ();
                     publish (result);
+                    schedule_maintenance ();
                     return;
                 }
                 var ids = new Gee.ArrayList<string> ();
@@ -299,6 +328,7 @@ namespace SessionSaverPlugin {
                     Settings.sync ();
                 }
                 problem = null;
+                schedule_maintenance ();
             } finally { moving = false; }
         }
     }

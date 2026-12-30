@@ -235,6 +235,74 @@ private void remove_records (string path) throws Error {
     assert (!regular (path + "/objects/" + str (meta, "draft_object")));
 }
 
+private int64 modified_us (string path) {
+    Posix.Stat st;
+    assert (Posix.lstat (path, out st) == 0);
+    return (int64) st.st_mtim.tv_sec * TimeSpan.SECOND + st.st_mtim.tv_nsec / 1000;
+}
+
+private void automatic_cleanup (string path) throws Error {
+    var store = new Store (path, 2);
+    var w = new DraftWindow ();
+    w.save (store, "first", "one");
+    w.save (store, "second", "two");
+    w.save (store, "third", "three");
+    var objects = path + "/objects/";
+    var old = objects + uuid ();
+    var young = objects + uuid ();
+    var stamp = path + "/locks/maintenance";
+    durable (old, "interrupted");
+    durable (young, "recent");
+    // Choose the exact seven-day boundary without sleeping or changing
+    // the system clock. All referenced bases and drafts are old enough.
+    int64 at = modified_us (old) + 7 * TimeSpan.DAY;
+    File.new_for_path (young).set_attribute_uint64 (FileAttribute.TIME_MODIFIED,
+        (uint64) (at / TimeSpan.SECOND - 60), FileQueryInfoFlags.NONE);
+    var current = path + "/catalog.json";
+    var previous = path + "/catalog.previous.json";
+    var primary = read_text (current);
+    var backup = read_text (previous);
+    foreach (var file in new string[] {current, previous}) {
+        var original = read_text (file);
+        durable (file, "{");
+        must_reject (() => store.maintain (at));
+        durable (file, encode (Store.decode_catalog (original, 2).root));
+        must_reject (() => store.maintain (at)); // missing checksum
+        assert (FileUtils.unlink (file) == 0);
+        store.maintain (at);
+        assert (regular (old) && !regular (stamp));
+        durable (file, original);
+    }
+    {
+        var busy = new Lease (path + "/locks/writer");
+        must_reject (() => store.maintain (at));
+        assert (regular (old) && !regular (stamp));
+    }
+    var linked = objects + uuid ();
+    assert (Posix.symlink (young, linked) == 0);
+    store.maintain (at);
+    assert (!regular (old) && regular (young) && regular (stamp));
+    assert (FileUtils.test (linked, FileTest.IS_SYMLINK));
+    assert (FileUtils.unlink (linked) == 0);
+    assert (primary == read_text (current) && backup == read_text (previous));
+    foreach (var text in new string[] {primary, backup})
+        foreach (var id in Store.references (Store.decode_catalog (text, 2)).keys)
+            assert (regular (objects + id));
+
+    // A second instance must respect the first pass but manual cleanup
+    // still acts immediately, including on a recently written object.
+    var another = new Store (path, 2);
+    durable (old, "missed");
+    File.new_for_path (old).set_attribute_uint64 (FileAttribute.TIME_MODIFIED, 1, FileQueryInfoFlags.NONE);
+    int64 next = modified_us (stamp) + TimeSpan.DAY;
+    another.maintain (next - 1);
+    assert (regular (old));
+    another.maintain (next);
+    assert (!regular (old) && regular (young));
+    another.usage (true);
+    assert (!regular (young));
+}
+
 private void queued_policy (string path) throws Error {
     var store = new PrivacyStore (path);
     var prefs = new Settings.with_backend ("com.github.tudo75.xed-sessionsaver-plugin",
@@ -271,5 +339,6 @@ internal void privacy_tests (string path, Mounts mounts) throws Error {
     transfer_checks (path + "-move");
     forget_one_tab (path + "-tab");
     remove_records (path + "-cleanup");
+    automatic_cleanup (path + "-maintenance");
     queued_policy (path + "-policy");
 }

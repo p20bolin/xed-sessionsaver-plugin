@@ -77,12 +77,20 @@ internal void protection_tests (string path) throws Error {
     inspect_locked (root);
     var locked = new Store (root, 2);
     assert (locked.needs_unlock ());
+    var unused = root + "/objects/" + uuid ();
+    durable_bytes (unused, private_bytes (root + file));
+    int64 after_grace = now () + 8 * TimeSpan.DAY;
+    must_reject (() => locked.maintain (after_grace));
+    must_reject (() => source.maintain (after_grace)); // retired store
+    assert (regular (unused) && !regular (root + "/locks/maintenance"));
     must_reject (() => locked.read ());
     must_reject (() => locked.change ((data) => {}));
     must_reject (() => locked.unlock ("wrong"));
     must_reject (() => locked.read ());
     must_reject (() => locked.payload (tab, "draft"));
     locked.unlock (password);
+    locked.maintain (after_grace);
+    assert (!regular (unused) && regular (root + "/locks/maintenance"));
     assert (encode (locked.read ().root) == encode (c.root));
     assert (locked.payload (tab, "draft") == "private draft");
     assert (locked.payload (tab, "base") == "original");

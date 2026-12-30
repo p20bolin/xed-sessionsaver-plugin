@@ -28,6 +28,8 @@ The [separate Cinnamon guest run](phase1Acceptance.md#cinnamon-and-termination-e
 
 ### Exclusions, size limit and moving the store
 
+The default GUI scenario `maintenance` restarts Xed with an old unpublished file, a recent one and an old draft that a session still needs. Only the old unpublished file should disappear. The storage tests exercise the seven-day cutoff, the rolling 24-hour interval across store instances, writer contention, both catalog generations, previous drafts, invalid or missing catalogs, unsafe links, retired stores and locked and unlocked encrypted stores. They use synthetic times and disposable files.
+
 The `--privacy` GUI suite exercises a growing UTF-8 scratchpad, oversized file references, exclusion decisions with live edits, a set-aside original through a symlink, a second process holding a window lock and a move outside a disposable home. The storage tests check both size boundaries, simulated effective UID zero, permissions, failed migration and interrupted cleanup. Permission tests use real mode changes on a local filesystem to simulate unsafe masks. See the [additional filesystem checks](phase1Acceptance.md#sources-missing-files-and-conflicts) on FAT, exFAT and NTFS guest disks.
 
 Run `/usr/bin/python3 tests/gui.py --privacy privacy_lower_limit` to check Ctrl+S, Save All and Save on close after lowering the limit. The test also changes a byte near the end of the original without changing the size or timestamp and verifies that Save leaves the external change intact.

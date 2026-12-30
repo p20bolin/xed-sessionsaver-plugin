@@ -275,6 +275,10 @@ Ctrl+S, **Save Files and Session**, and **Save** in the Ctrl+W and Close All pro
 
 ## Privacy and maintenance
 
+**Automatic cleanup.** An interrupted checkpoint can leave an extra copy of text that Xed cannot restore. While the plugin is running, it checks for these unused recovery files at most once every 24 hours per folder. It can delete them once they are **seven days old**, measured from the last time the file was written. This can be earlier than when the copy fell out of use. The system clock and file timestamps affect the cutoff.
+
+Xed keeps copies needed for recovery, including previous versions. Automatic cleanup waits while recovery is locked or either catalog is missing or cannot be verified. It can also be delayed if Xed is busy or closes soon after startup. The seven days apply only to this background cleanup. Ordinary checkpoints still retire old versions as they fall out of use, and explicit cleanup can delete unused files immediately.
+
 **Recovery defaults to plaintext.** You can [encrypt the recovery folder](#encrypted-recovery). Open **Tools → Recovery Preferences…** (Ctrl+Alt+P) before working with sensitive material. Exclude directories before opening files. For a scratchpad, use **Toggle Recovery for This Tab** before typing or pasting sensitive text. The directory rules themselves are visible in your user settings.
 
 Turning recovery off for one tab immediately starts removing that tab’s automatic record, including its base and previous draft, from both catalogs. You can keep editing. Save the tab normally before closing it, or turn recovery back on to resume checkpoints. Other windows, separately saved layouts and other copies of the same file keep their records. Only objects no longer needed by either catalog are removed.
