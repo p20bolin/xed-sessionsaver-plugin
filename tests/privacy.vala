@@ -7,7 +7,12 @@ private class PrivacyStore : Store {
     public bool root;
     public string? interrupt;
     public bool after;
+    public Verify? before_batch;
     public PrivacyStore (string folder) { base (folder, 2); }
+    protected override void remove_old_files (Gee.List<string> candidates, int64 cutoff) throws Error {
+        if (before_batch != null) before_batch ();
+        base.remove_old_files (candidates, cutoff);
+    }
     protected override Posix.uid_t effective_uid () {
         return root ? (Posix.uid_t) 0 : Posix.geteuid ();
     }
@@ -294,6 +299,12 @@ private void automatic_cleanup (string path) throws Error {
     var another = new Store (path, 2);
     durable (old, "missed");
     File.new_for_path (old).set_attribute_uint64 (FileAttribute.TIME_MODIFIED, 1, FileQueryInfoFlags.NONE);
+    // Correcting a fast clock must neither trigger a second pass immediately
+    // nor leave cleanup suspended until the old date catches up.
+    File.new_for_path (stamp).set_attribute_uint64 (FileAttribute.TIME_MODIFIED,
+        (uint64) (at / TimeSpan.SECOND), FileQueryInfoFlags.NONE);
+    another.maintain (now ());
+    assert (regular (old) && modified_us (stamp) < at - TimeSpan.DAY);
     int64 next = modified_us (stamp) + TimeSpan.DAY;
     another.maintain (next - 1);
     assert (regular (old));
@@ -301,6 +312,32 @@ private void automatic_cleanup (string path) throws Error {
     assert (!regular (old) && regular (young));
     another.usage (true);
     assert (!regular (young));
+}
+
+private void maintenance_batch (string path) throws Error {
+    var store = new PrivacyStore (path);
+    var other = new Store (path, 2);
+    var w = new DraftWindow ();
+    w.save (store, "first", "one");
+    w.save (store, "second", "two");
+    var objects = path + "/objects/";
+    var adopted = uuid ();
+    var obsolete = uuid ();
+    durable (objects + adopted, "two");
+    durable (objects + obsolete, "unused");
+    // Interleave a publication deterministically after enumeration and
+    // before the batch reacquires the writer lock. The text hash stays valid.
+    store.before_batch = () => {
+        other.change ((c) => {
+            var note = docs (c.lookup (w.id)).get_object_element (1);
+            note.set_string_member ("draft_object", adopted);
+        });
+    };
+    store.maintain (now () + 8 * TimeSpan.DAY);
+    var saved = other.read ();
+    var note = docs (saved.lookup (w.id)).get_object_element (1);
+    assert (str (note, "draft_object") == adopted && other.payload (note, "draft") == "two");
+    assert (!regular (objects + obsolete));
 }
 
 private void queued_policy (string path) throws Error {
@@ -340,5 +377,6 @@ internal void privacy_tests (string path, Mounts mounts) throws Error {
     forget_one_tab (path + "-tab");
     remove_records (path + "-cleanup");
     automatic_cleanup (path + "-maintenance");
+    maintenance_batch (path + "-batch");
     queued_policy (path + "-policy");
 }

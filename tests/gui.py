@@ -523,7 +523,9 @@ def maintenance():
         if item.exists():
             os.utime(item, (past, past))
     app = start('--new-document')
-    wait_for(lambda: not old.exists(), 'automatic cleanup after restart', timeout=12)
+    # If the worker is still busy at startup, the coordinator defers the
+    # pass by a minute. Allow that tick without restarting the scenario.
+    wait_for(lambda: not old.exists(), 'automatic cleanup after restart', timeout=75)
     assert recent.is_file() and payload(draft) == 'x'
     assert stamp.read_bytes() == b'' and stamp.stat().st_mode & 0o777 == 0o600
     quit_app(app)
