@@ -1137,12 +1137,12 @@ namespace SessionSaverPlugin {
             }
         }
 
-        public int64 usage (bool clean) throws Error {
+        public int64 usage (bool clean, out int removed_files = null, out int64 removed_bytes = null) throws Error {
             var guard = writer ();
-            return usage_locked (latest (), clean);
+            return usage_locked (latest (), clean, out removed_files, out removed_bytes);
         }
-        private int64 usage_locked (Catalog c, bool clean, out int removed_files = null,
-                                    out int64 removed_bytes = null) throws Error {
+        private int64 usage_locked (Catalog c, bool clean, out int removed_files,
+                                    out int64 removed_bytes) throws Error {
             removed_files = 0;
             removed_bytes = 0;
             if (clean && c.fallback)

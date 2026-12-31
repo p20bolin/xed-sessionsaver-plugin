@@ -220,6 +220,18 @@ private void remove_records (string path) throws Error {
     assert (!regular (object_path) && !read_text (path + "/catalog.json").contains (wid));
     var empty = store.review_exclusions (files, mine, preview);
     assert (empty.removed_files == 0 && empty.removed_bytes == 0);
+    // The standalone button must report the deleted copies separately
+    // from the storage total that stays visible in preferences.
+    durable (path + "/objects/" + uuid (), "one");
+    durable (path + "/objects/" + uuid (), "two");
+    int count;
+    int64 bytes;
+    assert (store.usage (false, out count, out bytes) == empty.remaining_bytes + 6);
+    assert (count == 0 && bytes == 0);
+    assert (store.usage (true, out count, out bytes) == empty.remaining_bytes);
+    assert (count == 2 && bytes == 6);
+    assert (store.usage (true, out count, out bytes) == empty.remaining_bytes);
+    assert (count == 0 && bytes == 0);
     var remaining = store.read ().lookup (str (other.record, "session_id"));
     assert (store.payload (docs (remaining).get_object_element (0), "draft") == "shared");
 

@@ -3193,6 +3193,21 @@ def privacy_cleanup():
     keys('Alt_L+r')
     wait_for_dialog('', 3)
     shot('cleanup-empty')
+    keys('Return')
+    wait_for_dialog('Recovery Preferences', 2)
+
+    # Leave the exclusions text view, then tab past the enabled exclusion
+    # button to Clean Unused Recovery Files. It reports both outcomes too.
+    unused = [unused_recovery_file(), unused_recovery_file()]
+    for outcome in ('removed', 'empty'):
+        keys('Alt_L+e', 'Control_L+Tab', 'Tab', 'Return')
+        wait_for_dialog('', 3)
+        assert all(not item.exists() for item in unused)
+        assert payload(latest()['documents'][0]) == 'x'
+        shot('clean-unused-' + outcome)
+        if outcome == 'removed':
+            keys('Return')
+            wait_for_dialog('Recovery Preferences', 2)
     close_cleanup_result()
     assert payload(latest()['documents'][0]) == 'x'
     quit_app(app)

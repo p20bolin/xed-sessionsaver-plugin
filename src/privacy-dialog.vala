@@ -133,10 +133,8 @@ namespace SessionSaverPlugin {
                     notice (parent, _ ("Cleanup incomplete. Retry Remove Excluded Recovery Files after these windows close.\n%s").printf (string.joinv ("\n", result.blocked.to_array ())));
                 else if (retry) {
                     if (result.removed_files > 0)
-                        notice (parent, dngettext (SCHEMA,
-                            "Removed %d recovery file (%s).\nNo excluded recovery files remain.",
-                            "Removed %d recovery files (%s).\nNo excluded recovery files remain.",
-                            result.removed_files).printf (result.removed_files, format_size (result.removed_bytes)));
+                        notice (parent, removed_recovery_files (result.removed_files, result.removed_bytes) +
+                            "\n" + _ ("No excluded recovery files remain."));
                     else if (result.sessions.is_empty)
                         notice (parent, _ ("No excluded or unused recovery files found."));
                     else

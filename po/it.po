@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
-"POT-Creation-Date: 2026-12-30 20:48+0000\n"
-"PO-Revision-Date: 2026-12-30 20:49+0000\n"
+"POT-Creation-Date: 2026-12-31 03:55+0000\n"
+"PO-Revision-Date: 2026-12-31 03:55+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: it\n"
 "Language: it\n"
@@ -199,7 +199,7 @@ msgstr "Verifica dell’archivio…"
 
 #: src/dialogs.vala:244
 msgid "Remove Excluded _Recovery Files…"
-msgstr "Rimuovi i file di _recupero esclusi…"
+msgstr "Rimuovi i file _di recupero esclusi…"
 
 #: src/dialogs.vala:245
 msgid ""
@@ -309,16 +309,27 @@ msgstr ""
 msgid "Recovery files   %s"
 msgstr "File di recupero   %s"
 
-#: src/dialogs.vala:339
+#: src/dialogs.vala:329
+#, c-format
+msgid "Removed %d recovery file (%s)."
+msgid_plural "Removed %d recovery files (%s)."
+msgstr[0] "Rimosso %d file di recupero (%s)."
+msgstr[1] "Rimossi %d file di recupero (%s)."
+
+#: src/dialogs.vala:344
+msgid "No unused recovery files found."
+msgstr "Nessun file di recupero inutilizzato trovato."
+
+#: src/dialogs.vala:355
 msgid "New recovery store verified. The old folder is unchanged."
 msgstr ""
 "Nuovo archivio di recupero verificato. La vecchia cartella è invariata."
 
-#: src/dialogs.vala:340
+#: src/dialogs.vala:356
 msgid "Recovery store verified and moved."
 msgstr "Archivio di recupero verificato e spostato."
 
-#: src/dialogs.vala:341
+#: src/dialogs.vala:357
 #, c-format
 msgid ""
 "Recovery directory unchanged.\n"
@@ -327,138 +338,138 @@ msgstr ""
 "Cartella di recupero invariata.\n"
 "%s"
 
-#: src/dialogs.vala:431
+#: src/dialogs.vala:447
 msgid "Copy Path"
 msgid_plural "Copy Paths"
 msgstr[0] "Copia percorso"
 msgstr[1] "Copia percorsi"
 
-#: src/dialogs.vala:510
+#: src/dialogs.vala:526
 msgid "Manage Sessions"
 msgstr "Gestisci sessioni"
 
-#: src/dialogs.vala:511
+#: src/dialogs.vala:527
 msgid "Close"
 msgstr "Chiudi"
 
-#: src/dialogs.vala:522 src/sessionsaver.vala:194 src/sessionsaver.vala:940
+#: src/dialogs.vala:538 src/sessionsaver.vala:194 src/sessionsaver.vala:940
 msgid "Save Session As…"
 msgstr "Salva sessione come…"
 
-#: src/dialogs.vala:524 src/sessionsaver.vala:195
+#: src/dialogs.vala:540 src/sessionsaver.vala:195
 msgid "Update Named Session…"
 msgstr "Aggiorna sessione con nome…"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Group by Type"
 msgstr "Raggruppa per tipo"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Current Window only"
 msgstr "Solo finestra corrente"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Unresolved only"
 msgstr "Solo problemi irrisolti"
 
-#: src/dialogs.vala:540
+#: src/dialogs.vala:556
 msgid "All"
 msgstr "Tutte"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
+#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
 msgctxt "session type"
 msgid "Named"
 msgstr "Con nome"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
+#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
 msgctxt "session type"
 msgid "Automatic"
 msgstr "Automatica"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721
+#: src/dialogs.vala:556 src/dialogs.vala:737
 msgid "Unresolved / Error"
 msgstr "Problemi irrisolti / Errori"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721
+#: src/dialogs.vala:556 src/dialogs.vala:737
 msgid "Current Window"
 msgstr "Finestra corrente"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Type"
 msgstr "Tipo"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgctxt "session column"
 msgid "Saved"
 msgstr "Salvataggio"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Session / File"
 msgstr "Sessione / File"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Tabs"
 msgstr "Schede"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Status"
 msgstr "Stato"
 
-#: src/dialogs.vala:645 src/protection-dialog.vala:266
+#: src/dialogs.vala:661 src/protection-dialog.vala:266
 msgid "_Open"
 msgstr "_Apri"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "Open in _New Window"
 msgstr "Apri in una _nuova finestra"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Append"
 msgstr "A_ggiungi"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Rename"
 msgstr "_Rinomina"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Update…"
 msgstr "Agg_iorna…"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Delete"
 msgstr "_Elimina"
 
-#: src/dialogs.vala:653
+#: src/dialogs.vala:669
 msgid "_Expand All"
 msgstr "E_spandi tutto"
 
-#: src/dialogs.vala:654
+#: src/dialogs.vala:670
 msgid "_Collapse All"
 msgstr "C_omprimi tutto"
 
-#: src/dialogs.vala:657
+#: src/dialogs.vala:673
 msgid "_Preview"
 msgstr "Ante_prima"
 
-#: src/dialogs.vala:658
+#: src/dialogs.vala:674
 msgid "Show the unsaved text of the selected files and drafts"
 msgstr "Mostra il testo non salvato dei file e delle bozze selezionati"
 
-#: src/dialogs.vala:680
+#: src/dialogs.vala:696
 msgctxt "last named save"
 msgid "None"
 msgstr "Nessuno"
 
-#: src/dialogs.vala:682
+#: src/dialogs.vala:698
 msgid "Pending"
 msgstr "In attesa"
 
-#: src/dialogs.vala:683
+#: src/dialogs.vala:699
 msgid "Disabled"
 msgstr "Disattivato"
 
 #. Translators: tab count, unsaved count, last named save, recovery status.
-#: src/dialogs.vala:685
+#: src/dialogs.vala:701
 #, c-format
 msgid ""
 "Current window   ·   %s   ·   %s\n"
@@ -469,7 +480,7 @@ msgstr ""
 "Ultimo salvataggio con nome    %s\n"
 "Recupero automatico    %s"
 
-#: src/dialogs.vala:688
+#: src/dialogs.vala:704
 #, c-format
 msgid ""
 "\n"
@@ -478,7 +489,7 @@ msgstr ""
 "\n"
 "Aperta da    %s"
 
-#: src/dialogs.vala:690
+#: src/dialogs.vala:706
 #, c-format
 msgid ""
 "\n"
@@ -487,15 +498,15 @@ msgstr ""
 "\n"
 "Sessione corrente    %s"
 
-#: src/dialogs.vala:690
+#: src/dialogs.vala:706
 msgid "None"
 msgstr "Nessuna"
 
-#: src/dialogs.vala:755
+#: src/dialogs.vala:771
 msgid " · This window"
 msgstr " · Questa finestra"
 
-#: src/dialogs.vala:756
+#: src/dialogs.vala:772
 #, c-format
 msgid ""
 "\n"
@@ -504,62 +515,62 @@ msgstr ""
 "\n"
 "In uso · %s"
 
-#: src/dialogs.vala:757
+#: src/dialogs.vala:773
 msgid " · Current"
 msgstr " · Corrente"
 
-#: src/dialogs.vala:762
+#: src/dialogs.vala:778
 msgid "Unsaved changes"
 msgstr "Modifiche non salvate"
 
-#: src/dialogs.vala:766
+#: src/dialogs.vala:782
 msgid "Set aside"
 msgstr "Accantonata"
 
-#: src/dialogs.vala:767
+#: src/dialogs.vala:783
 msgid "Tracking stopped"
 msgstr "Monitoraggio interrotto"
 
-#: src/dialogs.vala:768
+#: src/dialogs.vala:784
 msgid "Damaged"
 msgstr "Danneggiata"
 
-#: src/dialogs.vala:800
+#: src/dialogs.vala:816
 msgid "Detached"
 msgstr "Scollegato"
 
-#: src/dialogs.vala:801
+#: src/dialogs.vala:817
 msgid "Reference only\n"
 msgstr "Solo riferimento\n"
 
-#: src/dialogs.vala:802
+#: src/dialogs.vala:818
 msgid "Draft\n"
 msgstr "Bozza\n"
 
-#: src/dialogs.vala:803
+#: src/dialogs.vala:819
 msgid "Unsaved\n"
 msgstr "Non salvato\n"
 
-#: src/dialogs.vala:804
+#: src/dialogs.vala:820
 msgid "Appended copy\n"
 msgstr "Copia aggiunta\n"
 
-#: src/dialogs.vala:912
+#: src/dialogs.vala:928
 msgid "Select a session first."
 msgstr "Prima selezionare una sessione."
 
-#: src/dialogs.vala:919
+#: src/dialogs.vala:935
 msgid "Rename"
 msgstr "Rinomina"
 
-#: src/dialogs.vala:923
+#: src/dialogs.vala:939
 msgid "Open the recovery set and use Save Session As to save a layout."
 msgstr ""
 "Aprire il gruppo di recupero e usare Salva sessione come per salvare una "
 "disposizione."
 
 #. Translators: deleting a layout also discards its saved scratchpads.
-#: src/dialogs.vala:928
+#: src/dialogs.vala:944
 #, c-format
 msgid ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
@@ -568,12 +579,12 @@ msgstr ""
 "Eliminare la disposizione «%s» e le relative bozze salvate? I gruppi di "
 "recupero automatico resteranno disponibili."
 
-#: src/dialogs.vala:929
+#: src/dialogs.vala:945
 #, c-format
 msgid "Delete %s"
 msgstr "Elimina %s"
 
-#: src/dialogs.vala:930
+#: src/dialogs.vala:946
 #, c-format
 msgid ""
 "\n"
@@ -582,7 +593,7 @@ msgstr ""
 "\n"
 "Per «%s»"
 
-#: src/dialogs.vala:931
+#: src/dialogs.vala:947
 msgid ""
 "\n"
 "This discards this recovery set and its unsaved work. Other windows and layouts are unchanged."
@@ -1137,7 +1148,7 @@ msgid "Discard Stored Drafts?"
 msgstr "Scartare le bozze archiviate?"
 
 #: src/privacy-dialog.vala:61 src/privacy-dialog.vala:118
-#: src/privacy-dialog.vala:147 src/revert.vala:115 src/sessionsaver.vala:1083
+#: src/privacy-dialog.vala:145 src/revert.vala:115 src/sessionsaver.vala:1083
 #: src/sessionsaver.vala:1122
 msgid "_Cancel"
 msgstr "_Annulla"
@@ -1254,33 +1265,22 @@ msgstr ""
 "%s"
 
 #: src/privacy-dialog.vala:137
-#, c-format
-msgid ""
-"Removed %d recovery file (%s).\n"
-"No excluded recovery files remain."
-msgid_plural ""
-"Removed %d recovery files (%s).\n"
-"No excluded recovery files remain."
-msgstr[0] ""
-"Rimosso %d file di recupero (%s).\n"
-"Non restano file di recupero esclusi."
-msgstr[1] ""
-"Rimossi %d file di recupero (%s).\n"
-"Non restano file di recupero esclusi."
+msgid "No excluded recovery files remain."
+msgstr "Non restano file di recupero esclusi."
 
-#: src/privacy-dialog.vala:141
+#: src/privacy-dialog.vala:139
 msgid "No excluded or unused recovery files found."
 msgstr "Nessun file di recupero escluso o inutilizzato trovato."
 
-#: src/privacy-dialog.vala:143
+#: src/privacy-dialog.vala:141
 msgid "Removed excluded files from saved sessions."
 msgstr "I file esclusi sono stati rimossi dalle sessioni salvate."
 
-#: src/privacy-dialog.vala:147
+#: src/privacy-dialog.vala:145
 msgid "_Review Again"
 msgstr "_Riesamina"
 
-#: src/privacy-dialog.vala:150
+#: src/privacy-dialog.vala:148
 #, c-format
 msgid ""
 "Exclusions are active. Cleanup incomplete. Retry Remove Excluded Recovery Files.\n"
@@ -1289,7 +1289,7 @@ msgstr ""
 "Le esclusioni sono attive. Pulizia incompleta. Riprovare con «Rimuovi i file di recupero esclusi».\n"
 "%s"
 
-#: src/privacy-dialog.vala:151
+#: src/privacy-dialog.vala:149
 #, c-format
 msgid ""
 "Exclusions unchanged.\n"

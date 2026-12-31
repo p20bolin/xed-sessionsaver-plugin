@@ -960,11 +960,11 @@ When adding an exclusion, check named layouts, automatic sets and per-document f
 |---|---|
 | **Keep Them** | Apply the exclusion to future captures. Explain that existing paths, filenames and any stored drafts remain readable in the recovery folder |
 | **Remove Recovery Files** | Apply the exclusion and remove matching records from the active store. List any unsaved versions by file and require separate confirmation before discarding them |
-| **Cancel** | Leave the exclusion list and stored records unchanged. Canceling the draft confirmation also returns without deleting anything |
+| **Cancel** | Leave the exclusion list, saved paths and drafts unchanged. Canceling the draft confirmation also returns without deleting anything |
 
 After **Keep Them**, allow the user to run the same cleanup later without lifting the exclusion. Remove only matching records. Keep the other tabs in a set-aside original retrievable. For a dirty tab open in this process, confirmed removal deletes its stored draft and leaves the buffer and its modified state intact. Subsequent checkpoints must respect the exclusion. Closing the tab or window still requires Xed’s ordinary save or discard decision (§7.5.1).
 
-**Remove Excluded Recovery Files…** uses the saved rules. Disclose that confirmed removal also sweeps all unused recovery files in the active folder. When no matches remain, the explicit button runs that sweep without another question. Report the count and combined size of files deleted, distinguish removal of session references alone and say when nothing needed removal. Applying a new rule with no matches, choosing **Keep Them** or cancelling must never trigger the sweep. **Clean Unused Recovery Files** runs the sweep alone.
+**Remove Excluded Recovery Files…** uses the saved rules. Disclose that confirmed removal also sweeps all unused recovery files in the active folder. When no matches remain, the explicit button runs that sweep without another question. Report the count and combined size of files deleted, distinguish removal of session references alone and say when nothing needed removal. Applying a new rule with no matches, choosing **Keep Them** or cancelling must never trigger the sweep. **Clean Unused Recovery Files** runs the sweep alone and reports the count and combined size of deleted files or says when none were found.
 
 Keep the exclusion rule in preferences, separate from recovery records. Explain that the rule itself can reveal the directory name. Skip records owned by a live window in another Xed process. Identify those windows and offer to retry after they close. Do not report a complete cleanup while any match remains.
 

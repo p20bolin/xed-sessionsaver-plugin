@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
-"POT-Creation-Date: 2026-12-30 20:48+0000\n"
-"PO-Revision-Date: 2026-12-30 20:49+0000\n"
+"POT-Creation-Date: 2026-12-31 03:55+0000\n"
+"PO-Revision-Date: 2026-12-31 03:55+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: en\n"
 "Language: en\n"
@@ -298,15 +298,26 @@ msgstr ""
 msgid "Recovery files   %s"
 msgstr "Recovery files   %s"
 
-#: src/dialogs.vala:339
+#: src/dialogs.vala:329
+#, c-format
+msgid "Removed %d recovery file (%s)."
+msgid_plural "Removed %d recovery files (%s)."
+msgstr[0] "Removed %d recovery file (%s)."
+msgstr[1] "Removed %d recovery files (%s)."
+
+#: src/dialogs.vala:344
+msgid "No unused recovery files found."
+msgstr "No unused recovery files found."
+
+#: src/dialogs.vala:355
 msgid "New recovery store verified. The old folder is unchanged."
 msgstr "New recovery store verified. The old folder is unchanged."
 
-#: src/dialogs.vala:340
+#: src/dialogs.vala:356
 msgid "Recovery store verified and moved."
 msgstr "Recovery store verified and moved."
 
-#: src/dialogs.vala:341
+#: src/dialogs.vala:357
 #, c-format
 msgid ""
 "Recovery directory unchanged.\n"
@@ -315,138 +326,138 @@ msgstr ""
 "Recovery directory unchanged.\n"
 "%s"
 
-#: src/dialogs.vala:431
+#: src/dialogs.vala:447
 msgid "Copy Path"
 msgid_plural "Copy Paths"
 msgstr[0] "Copy Path"
 msgstr[1] "Copy Paths"
 
-#: src/dialogs.vala:510
+#: src/dialogs.vala:526
 msgid "Manage Sessions"
 msgstr "Manage Sessions"
 
-#: src/dialogs.vala:511
+#: src/dialogs.vala:527
 msgid "Close"
 msgstr "Close"
 
-#: src/dialogs.vala:522 src/sessionsaver.vala:194 src/sessionsaver.vala:940
+#: src/dialogs.vala:538 src/sessionsaver.vala:194 src/sessionsaver.vala:940
 msgid "Save Session As…"
 msgstr "Save Session As…"
 
-#: src/dialogs.vala:524 src/sessionsaver.vala:195
+#: src/dialogs.vala:540 src/sessionsaver.vala:195
 msgid "Update Named Session…"
 msgstr "Update Named Session…"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Group by Type"
 msgstr "Group by Type"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Current Window only"
 msgstr "Current Window only"
 
-#: src/dialogs.vala:532
+#: src/dialogs.vala:548
 msgid "Unresolved only"
 msgstr "Unresolved only"
 
-#: src/dialogs.vala:540
+#: src/dialogs.vala:556
 msgid "All"
 msgstr "All"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
+#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
 msgctxt "session type"
 msgid "Named"
 msgstr "Named"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721 src/dialogs.vala:754
+#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
 msgctxt "session type"
 msgid "Automatic"
 msgstr "Automatic"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721
+#: src/dialogs.vala:556 src/dialogs.vala:737
 msgid "Unresolved / Error"
 msgstr "Unresolved / Error"
 
-#: src/dialogs.vala:540 src/dialogs.vala:721
+#: src/dialogs.vala:556 src/dialogs.vala:737
 msgid "Current Window"
 msgstr "Current Window"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Type"
 msgstr "Type"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgctxt "session column"
 msgid "Saved"
 msgstr "Saved"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Session / File"
 msgstr "Session / File"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Tabs"
 msgstr "Tabs"
 
-#: src/dialogs.vala:608
+#: src/dialogs.vala:624
 msgid "Status"
 msgstr "Status"
 
-#: src/dialogs.vala:645 src/protection-dialog.vala:266
+#: src/dialogs.vala:661 src/protection-dialog.vala:266
 msgid "_Open"
 msgstr "_Open"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "Open in _New Window"
 msgstr "Open in _New Window"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Append"
 msgstr "_Append"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Rename"
 msgstr "_Rename"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Update…"
 msgstr "_Update…"
 
-#: src/dialogs.vala:645
+#: src/dialogs.vala:661
 msgid "_Delete"
 msgstr "_Delete"
 
-#: src/dialogs.vala:653
+#: src/dialogs.vala:669
 msgid "_Expand All"
 msgstr "_Expand All"
 
-#: src/dialogs.vala:654
+#: src/dialogs.vala:670
 msgid "_Collapse All"
 msgstr "_Collapse All"
 
-#: src/dialogs.vala:657
+#: src/dialogs.vala:673
 msgid "_Preview"
 msgstr "_Preview"
 
-#: src/dialogs.vala:658
+#: src/dialogs.vala:674
 msgid "Show the unsaved text of the selected files and drafts"
 msgstr "Show the unsaved text of the selected files and drafts"
 
-#: src/dialogs.vala:680
+#: src/dialogs.vala:696
 msgctxt "last named save"
 msgid "None"
 msgstr "None"
 
-#: src/dialogs.vala:682
+#: src/dialogs.vala:698
 msgid "Pending"
 msgstr "Pending"
 
-#: src/dialogs.vala:683
+#: src/dialogs.vala:699
 msgid "Disabled"
 msgstr "Disabled"
 
 #. Translators: tab count, unsaved count, last named save, recovery status.
-#: src/dialogs.vala:685
+#: src/dialogs.vala:701
 #, c-format
 msgid ""
 "Current window   ·   %s   ·   %s\n"
@@ -457,7 +468,7 @@ msgstr ""
 "Last named save    %s\n"
 "Automatic recovery    %s"
 
-#: src/dialogs.vala:688
+#: src/dialogs.vala:704
 #, c-format
 msgid ""
 "\n"
@@ -466,7 +477,7 @@ msgstr ""
 "\n"
 "Opened from    %s"
 
-#: src/dialogs.vala:690
+#: src/dialogs.vala:706
 #, c-format
 msgid ""
 "\n"
@@ -475,15 +486,15 @@ msgstr ""
 "\n"
 "Current session    %s"
 
-#: src/dialogs.vala:690
+#: src/dialogs.vala:706
 msgid "None"
 msgstr "None"
 
-#: src/dialogs.vala:755
+#: src/dialogs.vala:771
 msgid " · This window"
 msgstr " · This window"
 
-#: src/dialogs.vala:756
+#: src/dialogs.vala:772
 #, c-format
 msgid ""
 "\n"
@@ -492,60 +503,60 @@ msgstr ""
 "\n"
 "In use · %s"
 
-#: src/dialogs.vala:757
+#: src/dialogs.vala:773
 msgid " · Current"
 msgstr " · Current"
 
-#: src/dialogs.vala:762
+#: src/dialogs.vala:778
 msgid "Unsaved changes"
 msgstr "Unsaved changes"
 
-#: src/dialogs.vala:766
+#: src/dialogs.vala:782
 msgid "Set aside"
 msgstr "Set aside"
 
-#: src/dialogs.vala:767
+#: src/dialogs.vala:783
 msgid "Tracking stopped"
 msgstr "Tracking stopped"
 
-#: src/dialogs.vala:768
+#: src/dialogs.vala:784
 msgid "Damaged"
 msgstr "Damaged"
 
-#: src/dialogs.vala:800
+#: src/dialogs.vala:816
 msgid "Detached"
 msgstr "Detached"
 
-#: src/dialogs.vala:801
+#: src/dialogs.vala:817
 msgid "Reference only\n"
 msgstr "Reference only\n"
 
-#: src/dialogs.vala:802
+#: src/dialogs.vala:818
 msgid "Draft\n"
 msgstr "Draft\n"
 
-#: src/dialogs.vala:803
+#: src/dialogs.vala:819
 msgid "Unsaved\n"
 msgstr "Unsaved\n"
 
-#: src/dialogs.vala:804
+#: src/dialogs.vala:820
 msgid "Appended copy\n"
 msgstr "Appended copy\n"
 
-#: src/dialogs.vala:912
+#: src/dialogs.vala:928
 msgid "Select a session first."
 msgstr "Select a session first."
 
-#: src/dialogs.vala:919
+#: src/dialogs.vala:935
 msgid "Rename"
 msgstr "Rename"
 
-#: src/dialogs.vala:923
+#: src/dialogs.vala:939
 msgid "Open the recovery set and use Save Session As to save a layout."
 msgstr "Open the recovery set and use Save Session As to save a layout."
 
 #. Translators: deleting a layout also discards its saved scratchpads.
-#: src/dialogs.vala:928
+#: src/dialogs.vala:944
 #, c-format
 msgid ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
@@ -554,12 +565,12 @@ msgstr ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
 "will remain available."
 
-#: src/dialogs.vala:929
+#: src/dialogs.vala:945
 #, c-format
 msgid "Delete %s"
 msgstr "Delete %s"
 
-#: src/dialogs.vala:930
+#: src/dialogs.vala:946
 #, c-format
 msgid ""
 "\n"
@@ -568,7 +579,7 @@ msgstr ""
 "\n"
 "For “%s”"
 
-#: src/dialogs.vala:931
+#: src/dialogs.vala:947
 msgid ""
 "\n"
 "This discards this recovery set and its unsaved work. Other windows and layouts are unchanged."
@@ -1106,7 +1117,7 @@ msgid "Discard Stored Drafts?"
 msgstr "Discard Stored Drafts?"
 
 #: src/privacy-dialog.vala:61 src/privacy-dialog.vala:118
-#: src/privacy-dialog.vala:147 src/revert.vala:115 src/sessionsaver.vala:1083
+#: src/privacy-dialog.vala:145 src/revert.vala:115 src/sessionsaver.vala:1083
 #: src/sessionsaver.vala:1122
 msgid "_Cancel"
 msgstr "_Cancel"
@@ -1217,33 +1228,22 @@ msgstr ""
 "%s"
 
 #: src/privacy-dialog.vala:137
-#, c-format
-msgid ""
-"Removed %d recovery file (%s).\n"
-"No excluded recovery files remain."
-msgid_plural ""
-"Removed %d recovery files (%s).\n"
-"No excluded recovery files remain."
-msgstr[0] ""
-"Removed %d recovery file (%s).\n"
-"No excluded recovery files remain."
-msgstr[1] ""
-"Removed %d recovery files (%s).\n"
-"No excluded recovery files remain."
+msgid "No excluded recovery files remain."
+msgstr "No excluded recovery files remain."
 
-#: src/privacy-dialog.vala:141
+#: src/privacy-dialog.vala:139
 msgid "No excluded or unused recovery files found."
 msgstr "No excluded or unused recovery files found."
 
-#: src/privacy-dialog.vala:143
+#: src/privacy-dialog.vala:141
 msgid "Removed excluded files from saved sessions."
 msgstr "Removed excluded files from saved sessions."
 
-#: src/privacy-dialog.vala:147
+#: src/privacy-dialog.vala:145
 msgid "_Review Again"
 msgstr "_Review Again"
 
-#: src/privacy-dialog.vala:150
+#: src/privacy-dialog.vala:148
 #, c-format
 msgid ""
 "Exclusions are active. Cleanup incomplete. Retry Remove Excluded Recovery Files.\n"
@@ -1252,7 +1252,7 @@ msgstr ""
 "Exclusions are active. Cleanup incomplete. Retry Remove Excluded Recovery Files.\n"
 "%s"
 
-#: src/privacy-dialog.vala:151
+#: src/privacy-dialog.vala:149
 #, c-format
 msgid ""
 "Exclusions unchanged.\n"

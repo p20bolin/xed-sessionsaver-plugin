@@ -248,10 +248,10 @@ namespace SessionSaverPlugin {
         grid.attach (retry, 1, row++);
         var clean = new Gtk.Button.with_label (_ ("Clean Unused Recovery Files"));
         clean.tooltip_text = _ ("Remove only files that no session or fallback copy needs for recovery.");
-        clean.clicked.connect (() => show_usage.begin (w, usage, true));
+        clean.clicked.connect (() => show_usage.begin (w, dialog, usage, true));
         grid.attach (usage, 0, row);
         grid.attach (clean, 1, row++);
-        show_usage.begin (w, usage, false);
+        show_usage.begin (w, dialog, usage, false);
         var protect = new Gtk.Button.with_mnemonic (w.core.store.encrypted ? _ ("Password and _Keyring…") : _ ("Encrypt Recovery (_Key Setup)…"));
         protect.sensitive = !w.core.incompatible;
         protect.clicked.connect (() => dialog.response (101));
@@ -325,12 +325,28 @@ namespace SessionSaverPlugin {
     internal string recovery_usage (int64 bytes) {
         return _ ("Recovery files   %s").printf (format_size (bytes));
     }
-    private async void show_usage (SessionSaverWindow w, Gtk.Label label, bool clean) {
+    internal string removed_recovery_files (int count, int64 bytes) {
+        return dngettext (SCHEMA, "Removed %d recovery file (%s).", "Removed %d recovery files (%s).",
+                          count).printf (count, format_size (bytes));
+    }
+    private async void show_usage (SessionSaverWindow w, Gtk.Dialog dialog, Gtk.Label label, bool clean) {
+        var store = w.core.store;
+        if (clean) dialog.sensitive = false;
         try {
             int64 n = 0;
-            yield w.core.run (() => { n = w.core.store.usage (clean); });
+            int removed = 0;
+            int64 bytes = 0;
+            yield w.core.run (() => { n = store.usage (clean, out removed, out bytes); });
+            if (!w.alive || !dialog.get_visible ()) return;
             label.label = recovery_usage (n);
-        } catch (Error e) { label.label = e.message; }
+            if (clean)
+                notice (dialog, removed > 0 ? removed_recovery_files (removed, bytes) :
+                    _ ("No unused recovery files found."));
+        } catch (Error e) {
+            if (w.alive && dialog.get_visible ()) label.label = e.message;
+        } finally {
+            if (clean && w.alive) dialog.sensitive = true;
+        }
     }
     private async void move_store (SessionSaverWindow w, string path) {
         bool fresh = w.core.incompatible;
