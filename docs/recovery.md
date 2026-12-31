@@ -247,7 +247,7 @@ If the share goes offline, unlock recovery to keep editing the cached copy. Reco
 
 If other details changed or the old and new numeric addresses cannot both be verified, use **Save As…** elsewhere or restore the original mapping. Registrations made with an earlier test build need a successful checkpoint while the original mapping is present before an address change can be recognized.
 
-**Excluded directories.** Exclusions follow links on the same share in both directions. A link to an excluded file is omitted from named layouts, including when the share is unregistered. Earlier layouts skip that link on open. Use **Remove Excluded Records** to remove stored references. A directory exclusion specified through a link also covers its target. If Xed cannot verify an exclusion, it suspends new coverage for affected paths. An already checked copy can stay editable offline under unchanged rules. Reconnect before reviewing or removing stored records for a link.
+**Excluded directories.** Exclusions follow links on the same share in both directions. A link to an excluded file is omitted from named layouts, including when the share is unregistered. Earlier layouts skip that link on open. Use **Remove Excluded Recovery Files…** to remove saved paths and drafts. A directory exclusion specified through a link also covers its target. If Xed cannot verify an exclusion, it suspends new coverage for affected paths. An already checked copy can stay editable offline under unchanged rules. Reconnect before reviewing or removing saved paths and drafts for a link.
 
 **Slow or stalled connections.** Recovery waits up to five seconds per share read. While a kernel read is still pending, further attempts on that share use the cached copy when available. Up to four such reads can be outstanding across shares. Linux can still delay Xed’s own open and save operations or the file chooser. Avoid forced or lazy unmounts during a save.
 
@@ -279,7 +279,7 @@ Ctrl+S, **Save Files and Session**, and **Save** in the Ctrl+W and Close All pro
 
 Turning recovery off for one tab immediately starts removing that tab’s automatic record, including its base and previous draft, from both catalogs. You can keep editing. Save the tab normally before closing it, or turn recovery back on to resume checkpoints. Other windows, separately saved layouts and other copies of the same file keep their records. Only objects no longer needed by either catalog are removed.
 
-If cleanup fails, the tab stays excluded and Xed warns that earlier data may remain. Check the storage permissions and available space. Use **Clean Unused Objects** for unreferenced data. For a file that is still listed, review the directory exclusion options below. Previous stores, backups and exported files are separate copies.
+If cleanup fails, the tab stays excluded and Xed warns that earlier data may remain. Check the storage permissions and available space. Use **Clean Unused Recovery Files** to clear files no session needs. For a file that is still listed, review the directory exclusion options below. Previous stores, backups and exported files are separate copies.
 
 ### Document size
 
@@ -289,15 +289,23 @@ If you lower the limit while editing a previously covered file, Save still check
 
 ### Excluding a directory after saving
 
-When you add a rule, review the counts for matching files, sessions and stored draft versions. The scan includes named layouts, automatic sets, set-aside originals and earlier versions in both catalogs.
+When you add a rule, Xed checks named layouts, automatic sets, set-aside originals and earlier versions. If nothing matches, the rule takes effect without deleting anything. Otherwise, review the counts for matching files, sessions and stored draft versions.
 
 - **Keep Them** applies the rule to future captures. Earlier filenames, paths and drafts can remain readable in the recovery folder.
-- **Remove Stored Records** removes matches from this store. Check the file list before confirming **Discard Stored Drafts**. Open buffers keep their unsaved edits. Save them normally to retain those edits. Other tabs and objects still used by either catalog survive cleanup.
-- **Cancel** at either prompt leaves the new exclusion unapplied and the records unchanged.
+- **Remove Recovery Files** clears matching paths and drafts, including earlier versions. It also deletes **all unused recovery files** in the active recovery folder. Check the file list before confirming **Discard Stored Drafts**. Your original files and open edits stay intact. Save open edits normally to keep them.
+- **Cancel** at either prompt leaves the new exclusion unapplied and the recovery files unchanged.
 
-Use **Remove Excluded Records…** later to repeat cleanup with the saved rules. If another Xed process owns a listed window, close it and retry. If cleanup was interrupted, retry even if only unused objects remain. Review the new counts if the matching records changed.
+Use **Remove Excluded Recovery Files…** to repeat cleanup with your saved rules. If another Xed process owns a listed window, close it and try again. If no matches remain, the button immediately clears unused recovery files across the active folder without asking again.
 
-Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merge exports and Xed’s recent-file history can retain copies or paths. **Clean Unused Objects** removes objects referenced by neither catalog. Routine commits also retire objects that age out of both generations.
+### Unused recovery files
+
+An interrupted checkpoint or cleanup can leave a copy of text that no session or fallback version uses. These files can survive later checkpoints. They do not appear in **Manage Sessions** and Xed cannot restore them. They can contain edits or come from locations outside your exclusions.
+
+**Clean Unused Recovery Files** deletes only these unused files. Both cleanup buttons preserve files needed by remaining sessions and their fallback versions. Ordinary checkpoints also remove older copies as they fall out of use.
+
+Both buttons report the number and total size of recovery files deleted or tell you when there was nothing to remove. One document can have several recovery files, such as the original text, a draft and its previous version. If cleanup only removes a saved path, Xed reports that separately.
+
+Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merge exports and Xed’s recent-file history can retain copies or paths.
 
 ### Encrypted recovery
 

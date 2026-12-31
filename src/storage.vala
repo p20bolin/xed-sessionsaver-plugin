@@ -64,7 +64,8 @@ namespace SessionSaverPlugin {
             if (st.st_uid == Posix.geteuid () && (st.st_mode & 0077) == 0) private_tree = true;
         }
     }
-    internal bool regular (string path) throws Error {
+    internal bool regular (string path, out int64 size = null) throws Error {
+        size = 0;
         require_user (Posix.geteuid ());
         Posix.Stat st;
         if (Posix.lstat (path, out st) != 0) {
@@ -73,6 +74,7 @@ namespace SessionSaverPlugin {
         }
         if (!private_file (st))
             throw new IOError.PERMISSION_DENIED (_ ("Unsafe recovery file. Check permissions and links."));
+        size = st.st_size;
         return true;
     }
     internal void durable (string path, string text) throws Error {
@@ -1046,14 +1048,14 @@ namespace SessionSaverPlugin {
             bool old_changed = prior != null && review.scan (this, prior, "previous", owned, guards);
             if (confirmed == null) return review;
             if (!review.same_scope (confirmed))
-                throw new IOError.BUSY (_ ("The matching records or their owners changed. Review them again."));
+                throw new IOError.BUSY (_ ("The matching files or the windows using them changed. Review them again."));
             if (policy != null) {
                 var active = policy.get_strv ("exclude");
                 foreach (var rule in dirs)
                     if (!(rule in active)) throw new IOError.BUSY (_ ("Exclusions changed. Review them again."));
             }
             publish_cleanup (c, prior, changed, old_changed);
-            usage_locked (c, true);
+            review.remaining_bytes = usage_locked (c, true, out review.removed_files, out review.removed_bytes);
             return review;
         }
 
@@ -1123,7 +1125,7 @@ namespace SessionSaverPlugin {
                         if (keep.has_key (key) || !Uuid.string_is_valid (key)) continue;
                         string file = objects + "/" + key;
                         if (regular (file) && FileUtils.unlink (file) != 0)
-                            throw new IOError.FAILED (_ ("Could not remove unused recovery objects."));
+                            throw new IOError.FAILED (_ ("Could not remove unused recovery files."));
                     }
                 }
                 return c;
@@ -1135,13 +1137,16 @@ namespace SessionSaverPlugin {
             }
         }
 
-        public int64 usage (bool clean) throws Error {
+        public int64 usage (bool clean, out int removed_files = null, out int64 removed_bytes = null) throws Error {
             var guard = writer ();
-            return usage_locked (latest (), clean);
+            return usage_locked (latest (), clean, out removed_files, out removed_bytes);
         }
-        private int64 usage_locked (Catalog c, bool clean) throws Error {
+        private int64 usage_locked (Catalog c, bool clean, out int removed_files,
+                                    out int64 removed_bytes) throws Error {
+            removed_files = 0;
+            removed_bytes = 0;
             if (clean && c.fallback)
-                throw new IOError.INVALID_DATA (_ ("Repair the damaged catalog before cleaning unused objects."));
+                throw new IOError.INVALID_DATA (_ ("Repair the damaged catalog before cleaning unused recovery files."));
             var refs = references (c);
             if (regular (previous)) refs.set_all (references (parse (previous)));
             var dir = Dir.open (objects);
@@ -1149,14 +1154,17 @@ namespace SessionSaverPlugin {
             int64 total = 0;
             while ((id = dir.read_name ()) != null) {
                 string file = objects + "/" + id;
-                if (!Uuid.string_is_valid (id) || !regular (file)) continue;
+                if (!Uuid.string_is_valid (id)) continue;
+                int64 size;
+                if (!regular (file, out size)) continue;
                 if (clean && !refs.has_key (id)) {
                     if (FileUtils.unlink (file) != 0)
-                        throw new IOError.FAILED (_ ("Cleanup incomplete. Retry removing unused objects."));
+                        throw new IOError.FAILED (_ ("Cleanup incomplete. Retry removing unused recovery files."));
+                    removed_files++;
+                    removed_bytes += size;
                     continue;
                 }
-                Posix.Stat st;
-                if (Posix.lstat (file, out st) == 0) total += st.st_size;
+                total += size;
             }
             return total;
         }

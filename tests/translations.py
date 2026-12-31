@@ -43,6 +43,24 @@ def key(entry):
     return entry.msgctxt, entry.msgid, entry.msgid_plural
 
 
+def check_preference_mnemonics(catalog, language):
+    # GTK cycles focus instead of activating a button when Alt keys collide.
+    # Check both layouts with saved exclusions so the cleanup button is enabled.
+    common = ['_Apply', '_Excluded directories, one absolute path or remote URI per line',
+              'Remove Excluded _Recovery Files…']
+    plaintext = ['_Private recovery directory (plaintext)', 'Encrypt Recovery (_Key Setup)…']
+    encrypted = ['_Private recovery directory (encrypted)', 'Password and _Keyring…',
+                 'Protected _Mounts…', 'Remote _Folders…', 'Removable _Drives…', '_Network Shares…']
+    for mode in (plaintext, encrypted):
+        used = {}
+        for msgid in common + mode:
+            entry = catalog.find(msgid)
+            label = entry.msgstr if entry.translated() else msgid
+            shortcut = label.split('_', 1)[1][0].casefold()
+            assert shortcut not in used, (language, 'Recovery Preferences', shortcut, used[shortcut], label)
+            used[shortcut] = label
+
+
 def validate(template, catalog, language):
     active = {key(e): e for e in catalog if not e.obsolete}
     assert set(active) == set(template), (language, set(active) ^ set(template))
@@ -71,10 +89,11 @@ def validate(template, catalog, language):
             # UI strings are plain text. Any markup stays in the caller,
             # which must escape interpolated values.
             assert not re.search(r'</?[A-Za-z][^>]*>', value), k
+    check_preference_mnemonics(catalog, language)
 
 
 def reject_bad_examples(template, italian):
-    for bad in ('missing', 'fuzzy', 'plural', 'mnemonic', 'markup', 'literal'):
+    for bad in ('missing', 'fuzzy', 'plural', 'mnemonic', 'duplicate', 'markup', 'literal'):
         catalog = copy.deepcopy(italian)
         if bad == 'missing':
             catalog.pop()
@@ -84,6 +103,9 @@ def reject_bad_examples(template, italian):
             catalog.find('%u tab').msgstr_plural[1] = ''
         if bad == 'mnemonic':
             catalog.find('_Open').msgstr = 'Apri'
+        if bad == 'duplicate':
+            catalog.find('Remove Excluded _Recovery Files…').msgstr = '_Rimuovi i file di recupero esclusi…'
+            catalog.find('Remote _Folders…').msgstr = 'Cartelle _remote…'
         if bad == 'markup':
             catalog.find('Cancel').msgstr = '<b>Annulla'
         try:

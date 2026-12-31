@@ -11,6 +11,9 @@ namespace SessionSaverPlugin {
         private Gee.Set<string> versions = new Gee.HashSet<string> ();
         private Gee.Set<string> scope = new Gee.HashSet<string> ();
         public int draft_count { get { return versions.size; } }
+        public int removed_files;
+        public int64 removed_bytes;
+        public int64 remaining_bytes;
         public string[] rules;
         public ExclusionReview (string[] dirs) { rules = dirs; }
 
