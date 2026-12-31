@@ -25,6 +25,8 @@ People keep their only copy of unsaved work in it, so the rules under
   decisions (D*), storage format (§7.2), write protocol (§7.3), test plan (§10).
 - `docs/protectedRecoveryPlan.md`: encryption, protected mounts, removable
   drives, network shares and remote folders (P2-R*), with the threat model (§2).
+- `docs/unreferencedDraftsPlan.md`: deferred design for inspecting an offline
+  copy of unreferenced drafts, including privacy limits (§3).
 - `docs/phase1Acceptance.md`, `docs/phase2Acceptance.md`: dated records of what
   was tested on which version, and the remaining limits.
 
