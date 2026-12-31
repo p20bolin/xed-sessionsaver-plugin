@@ -50,6 +50,7 @@ namespace SessionSaverPlugin {
             chooser_hook = 0;
             if (subscription != 0) app.get_dbus_connection ()?.signal_unsubscribe (subscription);
             subscription = 0;
+            core?.stop_maintenance ();
             core = null;
         }
     }

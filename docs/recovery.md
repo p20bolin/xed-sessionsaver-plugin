@@ -307,6 +307,12 @@ Both buttons report the number and total size of recovery files deleted or tell 
 
 Cleanup cannot guarantee secure erasure. Backups, earlier recovery folders, merge exports and Xed’s recent-file history can retain copies or paths.
 
+**Missing text after a crash?** An interrupted checkpoint may have left a copy that Xed cannot restore. Before running cleanup or moving recovery, preserve a private copy of the entire recovery folder, including the encryption header if present. Keep the copy secure. It can contain unsaved work and is outside automatic cleanup.
+
+**Automatic cleanup.** While the plugin is running, it checks for unused recovery files at most once every 24 hours per folder. It can delete them once they are **seven days old**, measured from the last time the file was written. This can be earlier than when the copy fell out of use. The system clock and file timestamps affect the cutoff.
+
+Xed keeps copies needed for recovery, including previous versions. Automatic cleanup waits while recovery is locked or either catalog is missing or cannot be verified. It can also be delayed if Xed is busy or closes soon after startup. The seven days apply only to background cleanup. Ordinary checkpoints still retire old versions as they fall out of use, and explicit cleanup can delete unused files immediately.
+
 ### Encrypted recovery
 
 Encryption is optional for local recovery. It covers named layouts, paths, history, both catalogs, drafts, bases and fallback versions in the new folder. Selecting [protected data disks](#protected-data-disks), [Cryptomator FUSE vaults](#cryptomator-fuse-vaults), [removable drives](#removable-drives) or [network shares](#network-shares) requires an unlocked encrypted store. Remote folders require a [separate selection](#remote-folders) in that store.

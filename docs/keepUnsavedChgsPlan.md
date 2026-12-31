@@ -393,11 +393,14 @@ session-recovery/
         <opaque-object-id>
     staging/
     locks/
+        maintenance
 ```
 
 The catalog contains window identities, named sessions, automatic recovery records, named-save associations and references to immutable content objects.
 
 Use opaque identifiers for storage objects.
+
+The optional `locks/maintenance` marker is empty and private (0600). Its modification time records the last automatic cleanup attempt in this folder. It contains no identifiers, paths or text. It is local to the folder, outside both catalogs and omitted from a move. Existing version 2 stores need no conversion.
 
 #### 7.2.1 Document records
 
@@ -534,6 +537,13 @@ After opening Project and saving as Project2, only Project2 can offer this windo
 6. Release the lock. Report completion or failure. A failed publication leaves the last good generation usable. Newly orphaned objects can be reclaimed on a later locked pass.
 
 A process must claim a window lease before taking ownership. Recheck it after user interaction. Two processes cannot own one set. For competing named updates, reload and offer another name or a freshly confirmed replacement. Do not hold the writer lock while awaiting a dialog or a file save.
+
+**Automatic cleanup of interrupted writes ([#58](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/58)).** Routine publication still retires objects as they leave both catalogs. Explicit cleanup can immediately remove all unreferenced objects. For leftovers that routine publication misses, use the following best-effort pass.
+
+1. Schedule one timer per coordinator after initialization, successful unlock or a change of store. Check again hourly while enabled. Defer while busy and cancel the timer on deactivation. Do all disk work on the FIFO without prompting for keys.
+2. Take the writer lock without waiting. Require the existing private directories, an active version 2 store, the expected encryption header if encrypted and two readable catalogs with verified checksums. Under the lock, check and reserve the rolling 24-hour interval using the marker. A crash after reservation can defer work until the next day. If a clock correction leaves the marker in the future, reset it to the current time and wait another 24 hours before scanning. Never adjust object timestamps.
+3. Enumerate outside the lock. Consider only private, single-link regular files with UUID names in `objects/` that neither generation uses. Require a positive modification time at least seven days old. The file is immutable, so this estimates age since writing. The instant it lost its last reference is unknown.
+4. In batches of up to 128 candidates, reacquire the writer lock without waiting. Revalidate the store and both catalogs, including previous drafts and all bases, and check each file's safety and age again before unlinking. Stop on contention or failed catalog validation. A failure can leave more unused files for a later pass. Never rewrite catalogs or read source documents as part of this work.
 
 #### 7.3.1 Saving and updating a named session
 

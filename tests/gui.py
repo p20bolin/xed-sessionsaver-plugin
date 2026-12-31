@@ -502,6 +502,36 @@ def fallback():
     print('fallback passed', flush=True)
 
 
+def maintenance():
+    fresh_store('privacy-maintenance')
+    app = start('--new-document')
+    keys('x')
+    quit_app(app)
+    assert (store / 'catalog.previous.json').exists()
+    draft = latest()['documents'][0]
+    assert payload(draft) == 'x'
+
+    # Simulate unpublished files left by an earlier process. Age only the
+    # disposable fixtures, including any daily marker from the first launch.
+    old, recent = [store / 'objects' / str(uuid4()) for _ in range(2)]
+    for item in (old, recent):
+        item.write_bytes(b'unpublished')
+        item.chmod(0o600)
+    stamp = store / 'locks/maintenance'
+    past = time.time() - 8 * 86400
+    for item in (old, store / 'objects' / draft['draft_object'], stamp):
+        if item.exists():
+            os.utime(item, (past, past))
+    app = start('--new-document')
+    # If the worker is still busy at startup, the coordinator defers the
+    # pass by a minute. Allow that tick without restarting the scenario.
+    wait_for(lambda: not old.exists(), 'automatic cleanup after restart', timeout=75)
+    assert recent.is_file() and payload(draft) == 'x'
+    assert stamp.read_bytes() == b'' and stamp.stat().st_mode & 0o777 == 0o600
+    quit_app(app)
+    print('maintenance passed', flush=True)
+
+
 def recovery():
     path = Path('résumé file.conf')
     path.write_text('abc')
@@ -5090,7 +5120,7 @@ if __name__ == '__main__':
     try:
         settings(['sessionsaver'])
         scenarios = ['smoke', 'manager', 'encoding', 'view_state', 'revert_history', 'named', 'recovery', 'crash', 'failure', 'explicit',
-                     'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback']
+                     'multi', 'named_busy', 'reattach', 'save_as', 'mount_loss', 'toggle', 'changed_source', 'exclude', 'fallback', 'maintenance']
         requested = sys.argv[2:]
         if requested[:1] == ['--localization']:
             scenarios = ['localization']

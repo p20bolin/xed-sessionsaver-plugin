@@ -291,15 +291,17 @@ namespace SessionSaverPlugin {
             }
         }
 
-        private Lease writer (bool catalog_only = false, bool creating = false) throws Error {
+        private Lease writer (bool catalog_only = false, bool creating = false, bool background = false) throws Error {
             require_user (effective_uid ());
-            private_dir (path);
-            private_dir (path + "/locks");
+            // Maintenance must neither bootstrap a missing folder nor queue
+            // behind a writer that is saving someone's work.
+            private_dir (path, !background);
+            private_dir (path + "/locks", !background);
             if (!catalog_only) {
-                private_dir (objects);
-                private_dir (path + "/staging");
+                private_dir (objects, !background);
+                private_dir (path + "/staging", !background);
             }
-            var guard = new Lease (path + "/locks/writer", true);
+            var guard = new Lease (path + "/locks/writer", !background);
             check_marker ();
             if (creating) {
                 if (regular (header) || regular (current) || regular (previous))
@@ -1167,6 +1169,75 @@ namespace SessionSaverPlugin {
                 total += size;
             }
             return total;
+        }
+
+        // Background deletion requires positive evidence from both generations.
+        // In particular, never use latest()'s empty or fallback catalog here.
+        private Gee.Map<string,string> maintenance_references () throws Error {
+            var keep = references (decode_catalog (read_record (current), 2, true));
+            keep.set_all (references (decode_catalog (read_record (previous), 2, true)));
+            return keep;
+        }
+
+        private static int64 private_mtime (string file) {
+            Posix.Stat st;
+            if (Posix.lstat (file, out st) != 0 || !private_file (st)) return 0;
+            return (int64) st.st_mtim.tv_sec * TimeSpan.SECOND + st.st_mtim.tv_nsec / 1000;
+        }
+
+        private static bool old_file (string file, int64 cutoff) {
+            int64 modified = private_mtime (file);
+            return modified > 0 && modified <= cutoff;
+        }
+
+        protected virtual void remove_old_files (Gee.List<string> candidates, int64 cutoff) throws Error {
+            var guard = writer (false, false, true);
+            var keep = maintenance_references ();
+            foreach (var id in candidates) {
+                if (!Uuid.string_is_valid (id) || keep.has_key (id)) continue;
+                string file = objects + "/" + id;
+                if (old_file (file, cutoff)) FileUtils.unlink (file);
+            }
+        }
+
+        internal void maintain (int64 at) throws Error {
+            if (version != 2) return;
+            Gee.Map<string,string> keep;
+            {
+                var guard = writer (false, false, true);
+                // An empty marker coordinates windows, processes and restarts.
+                // Reserve the pass before releasing the lock for enumeration.
+                string stamp = path + "/locks/maintenance";
+                bool clock_reversed = false;
+                if (regular (stamp)) {
+                    int64 last = private_mtime (stamp);
+                    if (last <= 0) return;
+                    clock_reversed = last > at;
+                    if (!clock_reversed && last > at - TimeSpan.DAY) return;
+                }
+                if (!regular (current) || !regular (previous)) return;
+                keep = maintenance_references ();
+                durable (stamp, "");
+                // After a clock correction start a fresh 24-hour interval.
+                // Never use a future timestamp to authorize an early deletion.
+                if (clock_reversed) return;
+            }
+            // The immutable file's mtime is the only age available after a
+            // crash. Recheck both age and reachability under short writer leases.
+            int64 cutoff = at - 7 * TimeSpan.DAY;
+            var candidates = new Gee.ArrayList<string> ();
+            var dir = Dir.open (objects);
+            string? id;
+            while ((id = dir.read_name ()) != null) {
+                if (!Uuid.string_is_valid (id) || keep.has_key (id) || !old_file (objects + "/" + id, cutoff))
+                    continue;
+                candidates.add (id);
+                if (candidates.size == 128) {
+                    remove_old_files (candidates, cutoff);
+                    candidates.clear ();
+                }
+            }
+            if (!candidates.is_empty) remove_old_files (candidates, cutoff);
         }
 
         // Both operations hold the destination writer lease until the
