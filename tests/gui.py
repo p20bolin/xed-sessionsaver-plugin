@@ -404,7 +404,8 @@ def smoke():
 
 def view_state():
     settings(1, 'idle-seconds', SCHEMA)
-    path = Path('Å notes #1.txt')
+    path = Path('My notes', 'Å notes #1.txt')
+    path.parent.mkdir()
     original = b'\xef\xbb\xbfbase\r\n'
     path.write_bytes(original)
     app = start(str(path))
@@ -441,6 +442,8 @@ def view_state():
     tabs = latest()['documents']
     assert [d['document_id'] for d in tabs] == ids
     assert [payload(d) for d in tabs] == [base + 'x', 'ak', 'bβz']
+    # The draft alone would also survive if its source could not be found.
+    assert tabs[0]['source_uri'] == path.resolve().as_uri() and not tabs[0].get('detached')
     assert path.read_bytes() == original
     print('view_state passed', flush=True)
 
