@@ -84,8 +84,126 @@ private void listing_tests () throws Error {
     assert (list.blocks ().size == 5 && list.group (older) == 3 && list.group (newer) == 1);
 }
 
-internal void manager_tests () throws Error {
+private Json.Object scratch (string text) {
+    var d = document ("", "Unsaved Document");
+    d.set_boolean_member ("modified", true);
+    d.set_string_member ("draft_sha256", digest (text));
+    d.set_string_member ("draft_object", digest (text));
+    return d;
+}
+
+private string row_status (Catalog c, Json.Object s) {
+    return string.joinv (", ", new Totals.of (c, s).labels ());
+}
+
+// A row counts what opening it brings back. Only the decision to offer a set
+// leaves out drafts that its layout also holds.
+private void status_counts () throws Error {
+    var c = new Catalog (2);
+    var layout = session (uuid (), "Project");
+    docs (layout).add_object_element (document ("file:///input.txt", "input.txt"));
+    docs (layout).add_object_element (scratch ("note"));
+    c.put (layout, 0);
+    var work = automatic_row (c, str (layout, "session_id"), uuid (), true, 100);
+    docs (work).add_object_element (scratch ("note"));
+    assert (row_status (c, layout) == "1 draft");
+    assert (row_status (c, work) == "1 unsaved file, 1 draft" && c.pending_count (work) == 1);
+    var tabs = docs (work);
+    assert (tab_status (tabs.get_object_element (0), false) == "Unsaved");
+    assert (tab_status (tabs.get_object_element (1), c.changed_drafts (work)[1]) == "Draft");
+
+    // Both rows would say "1 draft" after an edit, so the count says more.
+    tabs.remove_element (1);
+    tabs.add_object_element (scratch ("longer note"));
+    assert (row_status (c, work) == "1 unsaved file, 1 draft, changed" && c.pending_count (work) == 2);
+    assert (c.changed_drafts (work)[1] && !c.changed_drafts (work)[0]);
+    assert (tab_status (tabs.get_object_element (1), true) == "Draft\nChanged");
+    tabs.add_object_element (scratch ("note"));
+    assert (row_status (c, work) == "1 unsaved file, 2 drafts, 1 changed");
+    // One stored copy covers one tab.
+    tabs.add_object_element (scratch ("note"));
+    assert (row_status (c, work) == "1 unsaved file, 3 drafts, 2 changed");
+
+    // Without a layout there is nothing to differ from.
+    c.drop (str (layout, "session_id"));
+    assert (row_status (c, work) == "1 unsaved file, 3 drafts" && c.pending_count (work) == 4);
+    assert (string.joinv (", ", new Totals ().labels ()) == "0 unsaved files");
+}
+
+// Recover "draft" for a file whose original text was "base".
+private Json.Object edited (Snapshot snap, string path, Mounts table, bool lost = false) throws Error {
+    durable (path, "base");
+    var d = document (File.new_for_path (path).get_uri (), Path.get_basename (path));
+    new Disk (d, {}, table).establish (d, "base");
+    d.set_boolean_member ("modified", true);
+    if (lost) {
+        d.set_boolean_member ("detached", true);
+        d.set_string_member ("source_status", "missing");
+    }
+    snap.add (d, "base", "draft");
+    return d;
+}
+
+private void status_sources (string path, Mounts table) throws Error {
+    private_dir (path);
+    private_dir (path + "/private");
+    var store = new Store (path + "/store", 2);
+    store.read ();
+    var snap = new Snapshot (session (uuid ()));
+    string[] names = {"edited", "conflict", "missing", "matching", "returned", "rejoined", "private/file", "copy"};
+    foreach (var name in names) edited (snap, path + "/" + name, table, name == "returned" || name == "rejoined");
+    // A clean tab that lost its file opens normally once the file is back.
+    var clean = document (File.new_for_path (path + "/edited").get_uri (), "clean");
+    clean.set_boolean_member ("detached", true);
+    clean.set_string_member ("source_status", "missing");
+    snap.add (clean, null, null);
+    var copy = docs (snap.record).get_object_element (7);
+    copy.set_boolean_member ("appended_copy", true);
+    copy.set_boolean_member ("detached", true);
+    store.commit (snap, 0);
+    var layout = new Snapshot (session (uuid (), "Places"));
+    var place = new Json.Object ();
+    place.set_string_member ("document_id", uuid ());
+    place.set_string_member ("source_uri", File.new_for_path (path + "/private/file").get_uri ());
+    place.set_boolean_member ("reference_only", true);
+    layout.add (place, null, null);
+    store.commit_layout (layout, 0, null, 0, store.claim (str (layout.record, "window_id")), () => {});
+
+    durable (path + "/conflict", "other");
+    assert (FileUtils.unlink (path + "/missing") == 0);
+    foreach (var name in new string[] {"matching", "rejoined", "copy"}) durable (path + "/" + name, "draft");
+    string before = read_text (store.path + "/catalog.json");
+    var c = store.read ();
+    check_sources (store, c, {path + "/private"}, table);
+    var row = c.lookup (str (snap.record, "session_id"));
+    string[] expected = {"Unsaved", "Unsaved\nConflict", "Unsaved\nSource missing", "", "Unsaved\nSource returned",
+                         "", "Excluded", "Appended copy\nUnsaved", "Source returned"};
+    assert (docs (row).get_length () == expected.length);
+    for (uint i = 0; i < expected.length; i++) {
+        string label = tab_status (docs (row).get_object_element (i), false);
+        if (label != expected[i]) error ("Tab %u says “%s”, not “%s”", i, label, expected[i]);
+    }
+    // Edited, conflict, missing, returned and copy stay unsaved. All of them
+    // except the first also need a decision.
+    assert (row_status (c, row) == "5 unsaved files" && unresolved_tabs (row) == 4);
+    var places = c.lookup (str (layout.record, "session_id"));
+    assert (tab_status (docs (places).get_object_element (0), false) == "Reference only\nExcluded");
+    assert (unresolved_tabs (places) == 0 && new Listing (c, uuid ()).group (places) == 2);
+
+    // These are notes for the manager. What to offer and keep is unchanged.
+    assert (before == read_text (store.path + "/catalog.json"));
+    assert (c.pending_count (row) == 8);
+    durable (store.path + "/objects/" + str (docs (row).get_object_element (0), "draft_object"), "broken");
+    c = store.read ();
+    check_sources (store, c, {}, table);
+    row = c.lookup (str (snap.record, "session_id"));
+    assert (flag (row, "damaged") && tab_status (docs (row).get_object_element (0), false) == "Unsaved\nDamaged");
+}
+
+internal void manager_tests (string path, Mounts table) throws Error {
     listing_tests ();
+    status_counts ();
+    status_sources (path, table);
     var a = document ("file:///shared.txt", "shared.txt");
     a.set_string_member ("source_sha256", digest ("original"));
     a.set_boolean_member ("uncertain", false);

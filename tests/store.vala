@@ -311,7 +311,7 @@ int main (string[] args) {
         privacy_tests (folder + "/privacy", local);
         layout_tests (folder + "/layouts", local);
         routing_tests (folder + "/routes");
-        manager_tests ();
+        manager_tests (folder + "/manager", local);
         preview_tests (folder + "/previews", local);
         decisions (folder, local);
         mounts (folder);

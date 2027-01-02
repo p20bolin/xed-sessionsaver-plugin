@@ -1,34 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Peter Bolin
 // SPDX-License-Identifier: GPL-3.0-only
 namespace SessionSaverPlugin {
-    // An excluded reference never enters the editor. Accessible references
-    // use Xed's loader directly, without copying their contents into Disk.
-    internal string reference_status (string uri, string[] filters, Mounts mounts) {
-        string? safe = safe_location (uri);
-        if (safe == null || explicitly_excluded (safe, filters, mounts)) return "omitted";
-        if (safe.has_prefix ("file:///") && mounts.inspect (safe, {}).blocked) return "unavailable";
-        return file_status (File.new_for_uri (safe));
-    }
-
-    // Let Xed detect the encoding of a clean file. A metadata query also
-    // avoids reading an entire oversized reference into the restore plan.
-    internal string file_status (File file) {
-        var stop = new Cancellable ();
-        var timer = new TimeoutSource (3000);
-        timer.set_callback (() => { stop.cancel (); return false; });
-        timer.attach (null);
-        try {
-            var info = file.query_info ("standard::type,access::can-read", FileQueryInfoFlags.NONE, stop);
-            if (info.get_file_type () != FileType.REGULAR ||
-                (info.has_attribute ("access::can-read") && !info.get_attribute_boolean ("access::can-read")))
-                return "unreadable";
-            return "available";
-        } catch (IOError.NOT_FOUND e) { return "missing"; }
-          catch (IOError.PERMISSION_DENIED e) { return "unreadable"; }
-          catch (Error e) { return "unavailable"; }
-        finally { timer.destroy (); }
-    }
-
     internal class RestoreEntry : Object {
         public Json.Object info;
         public string? draft;
@@ -148,9 +120,9 @@ namespace SessionSaverPlugin {
         var dialog = new Gtk.MessageDialog (parent, Gtk.DialogFlags.MODAL | Gtk.DialogFlags.DESTROY_WITH_PARENT,
             Gtk.MessageType.QUESTION, Gtk.ButtonsType.NONE, _ ("Resume unsaved work for “%s”?"), title (route.target));
         dialog.title = _ ("Unsaved Work");
-        // Translators: date, tab count and unsaved count for the pending work.
+        // Translators: date, tab count, and the unsaved files and drafts in the pending work.
         dialog.secondary_text = _ ("%s   ·   %s   ·   %s\n\nOpening the saved layout puts this work aside. You can still resume it in Manage Sessions.").printf (
-            stamp (num (set, "saved_at")), tab_count (docs (set).get_length ()), unsaved_count (route.pending_edits));
+            stamp (num (set, "saved_at")), tab_count (docs (set).get_length ()), string.joinv ("   ·   ", route.totals.labels ()));
         dialog.add_button (_ ("_Resume Unsaved Work"), 0);
         dialog.add_button (_ ("Open _Saved Version"), 1);
         dialog.add_button (_ ("Cancel"), Gtk.ResponseType.CANCEL);

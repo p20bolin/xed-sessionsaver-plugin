@@ -131,7 +131,19 @@ Scratchpads have no path. If the selection has no locations, your clipboard stay
 - Files without unsaved changes have no stored text to show. Files you have excluded stay hidden. If the newest draft is damaged, the preview shows the earlier draft that Xed would recover and says so.
 - Anyone who can see your screen can read the preview. Turn it off before sharing your screen.
 
-With **Group by Type** and **All**, each named layout leads a block. Every associated recovery set with pending work has its own **Unsaved changes** row, newest checkpoint first. These rows remain visible when you collapse the layout. Clean sets follow them. An unresolved file moves the block into **Unresolved / Error**. The filters match individual records, including when a set and its layout appear under the same heading. **Current Window** includes the current name even if you never saved it yourself. Click Type, Saved, Session / File or Tabs to sort, then click again to reverse. Disable grouping for a global sort.
+With **Group by Type** and **All**, each named layout leads a block. Every associated recovery set with pending work has its own **Unsaved changes** row, newest checkpoint first. These rows remain visible when you collapse the layout. Clean sets follow them. A file that needs a decision moves the block into **Unresolved / Error**. The filters match individual records, including when a set and its layout appear under the same heading. **Current Window** includes the current name even if you never saved it yourself. Click Type, Saved, Session / File or Tabs to sort, then click again to reverse. Disable grouping for a global sort.
+
+<a id="session-status"></a>
+**Status** shows what you get by opening that row. A layout counts only its saved drafts, because it opens files from disk. A recovery row counts its unsaved files and its drafts.
+
+- **1 draft, changed** on a recovery row means the draft's text isn't in the named session, because you edited or added it since. Use **Update Named Session…** to store it there.
+- **Unresolved** counts files that need a decision, such as **Source missing** or **Conflict**. Expand the row to see which ones.
+- **Source returned** means a missing or disconnected file is back. A file with edits still needs [reattaching](#missing-files-and-independent-edits). One without edits opens normally and isn't counted as unresolved.
+- A file that already matches its recovered text has no status and isn't counted. It opens with nothing to save.
+- **Excluded** files aren't counted either, because Xed won't open them.
+- For network shares and remote folders, the list knows only whether you are connected. It doesn't contact the server, so open the session to find out whether the file there has changed.
+
+The buttons act on the selected row:
 
 - **Open** on a name checks for a live owner or pending work. Open an automatic row directly to resume that exact window, including work **Set aside**. Xed protects unrelated work by opening another window when needed. A live owner keeps its lease. **This window** cannot be opened again.
 - **Append** copies the selected layout or checkpoint into this window. It is disabled on the automatic row marked **This window**. You can still append a named layout associated with this window. Each append copies its scratchpads, even when their text matches an open draft. The destination keeps its name and the source stays intact. If a file is already open, appending the layout skips the duplicate reference. To retrieve edits choose the automatic row. Xed skips a file draft only when the original, contents and save format match.

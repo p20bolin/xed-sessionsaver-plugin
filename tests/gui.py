@@ -2617,6 +2617,57 @@ def remote_recovery():
     print('remote_recovery passed', flush=True)
 
 
+def remote_status():
+    import webdav
+
+    def mount(*args):
+        subprocess.run(['gio', 'mount', *args, dav.root], check=True, timeout=10, stdin=subprocess.DEVNULL)
+
+    def unlock(matches, resume=True):
+        settings(str(resume).lower(), 'resume', SCHEMA)
+        app = encrypted_start()
+        keys(*password, 'Return')
+        wait_for_focused_xed(1, matches, 'unlocked store')
+        return app
+
+    def unresolved(*expected):
+        app = unlock(lambda title: title.startswith('Unsaved Document'), resume=False)
+        check_unresolved(expected, read_clipboard)
+        quit_app(app)
+
+    def offline(title):
+        return 'Source unavailable' in title
+
+    subprocess.run(['gsettings', 'reset-recursively', SCHEMA], check=True)
+    fresh_store('remote-status')
+    password = 'disposablephrase'
+    # Always unresolved, so the list is never empty once it has loaded.
+    gone = Path('gone.txt').resolve()
+    gone.write_text('base\n')
+    app = start(str(gone))
+    keys('End', 'x')
+    quit_app(app)
+    gone.unlink()
+    reader, read_clipboard = clipboard_reader()
+    with webdav.server() as dav:
+        mount()
+        quit_app(enroll_remote(dav, password))
+        mount('-u')
+        quit_app(unlock(offline))  # Stores the lost connection.
+        unresolved(gone, dav.uri)
+        mount()
+        unresolved(gone)  # A clean tab opens without a decision.
+        mount('-u')
+        app = unlock(offline)
+        keys('Control_L+End', 'z')
+        quit_app(app)
+        mount()
+        unresolved(gone, dav.uri)  # Edits still need reattaching.
+        mount('-u')
+    reader.destroy()
+    print('remote_status passed', flush=True)
+
+
 def remote_close():
     import webdav
 
@@ -4326,6 +4377,80 @@ def manager_preview():
     print('manager_preview passed', flush=True)
 
 
+def check_unresolved(expected, read_clipboard):
+    # Opens the manager on Unresolved / Error and copies every listed path.
+    # Ctrl+A covers the rows again after the worker has checked the files.
+    select_first(3)
+
+    def listed():
+        keys('Control_L+a', 'Control_L+c')
+        return sorted(read_clipboard().split('\n')) == sorted(map(str, expected))
+
+    wait_for(listed, f'unresolved files {expected}')
+    shot('unresolved')
+    keys('Escape')
+    wait_for(lambda: 'Manage Sessions' not in windows(), 'closed manager')
+
+
+def manager_status():
+    fresh_store('status-store')
+    gone, private, back = paths = [Path(name + '.txt').resolve() for name in ('gone', 'private', 'back')]
+    for path in paths:
+        path.write_text('base\n')
+        app = start(str(path))
+        keys('End', 'x')
+        quit_app(app)
+        path.unlink()
+    # Checkpoint the last one while its file is missing.
+    app = start()
+    wait_for(lambda: 'Source missing' in windows()[0], 'missing source')
+    keys('End', 'y')
+    quit_app(app)
+    assert latest()['documents'][0]['detached'] and payload(latest()['documents'][0]) == 'basexy'
+    reader, read_clipboard = clipboard_reader()
+    app = start('--new-document')
+    back.write_text('base\n')  # Returned, and its draft still needs reattaching.
+    check_unresolved([gone, private, back], read_clipboard)
+    back.write_text('basexy\n')  # Nothing is left to decide or save.
+    settings([str(private)], 'exclude', SCHEMA)
+    check_unresolved([gone], read_clipboard)
+    settings([], 'exclude', SCHEMA)
+    reader.destroy()
+    quit_app(app)
+
+    # Inspect these: a layout with a draft, its unsaved file, then a changed draft.
+    fresh_store('count-store')
+    path = Path('notes.txt').resolve()
+    path.write_text('base\n')
+    app = start(str(path))
+    keys('End', 'x', 'Control_L+n', 'n', 'Control_L+Alt_L+s')
+    wait_for_dialog('Save Session As', 2)
+    keys('p', 'Alt_L+y')
+    wait_for(lambda: len(catalog()['named_save_history']) == 1, 'layout without files')
+    for picture in ('status-counts', 'status-changed'):
+        grouped_manager()
+        keys('Alt_L+e')
+        time.sleep(.3)  # Let GTK activate the mnemonic button.
+        shot(picture)
+        keys('Escape')
+        wait_for(lambda: 'Manage Sessions' not in windows(), 'closed manager')
+        before = latest()['generation']
+        if picture == 'status-counts':
+            settings(1, 'idle-seconds', SCHEMA)
+            keys('o')
+            wait_for(lambda: latest()['generation'] > before, 'checkpoint of the changed draft')
+    quit_app(app)
+    app = start('--new-document')
+    open_first()
+    wait_for(lambda: 'Unsaved Work' in windows(), 'offer with counts')
+    shot('status-offer')
+    keys('Escape')
+    quit_app(app)
+    settings(0, 'filter', SCHEMA)
+    settings('true', 'group', SCHEMA)
+    print('manager_status passed', flush=True)
+
+
 def manager_refresh():
     files = [Path(n).resolve() for n in ['first.txt', 'second.txt']]
     for path in files:
@@ -5129,7 +5254,7 @@ if __name__ == '__main__':
             scenarios = ['recovery_keyring']
             requested = requested[1:]
         elif requested[:1] == ['--remote']:
-            scenarios = ['remote_recovery', 'remote_close']
+            scenarios = ['remote_recovery', 'remote_status', 'remote_close']
             requested = requested[1:]
         elif requested[:1] == ['--vaults']:
             scenarios = ['protected_vault']
@@ -5163,7 +5288,7 @@ if __name__ == '__main__':
                          'revert_lines', 'revert_repeat', 'revert_pending_edit']
             requested = requested[1:]
         elif requested[:1] == ['--manager']:
-            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_preview', 'manager_self', 'append_drafts',
+            scenarios = ['manager_pair', 'manager_refresh', 'manager_paths', 'manager_preview', 'manager_status', 'manager_self', 'append_drafts',
                          'append_named', 'append_save_as', 'manager_busy', 'scratchpad_term']
             requested = requested[1:]
         elif requested[:1] == ['--waiting']:

@@ -815,7 +815,8 @@ Automatic recovery     Today, 3:42 PM
 Last named save         Xed Development
                         Today, 2:15 PM
 
-8 tabs · 3 unsaved · 1 missing source
+8 tabs · 2 unsaved files · 1 draft
+1 unresolved
 
 [Update Named Session…]  [Save Session As…]
 ```
@@ -841,7 +842,7 @@ A new window with no successful named saves displays `None` for the last named s
 |---|---|
 | Named | All named layouts |
 | Automatic | Every automatic set, including associated clean, set-aside and live sets |
-| Unresolved / Error | Records with missing, inaccessible, conflicting or damaged documents |
+| Unresolved / Error | Records with missing, inaccessible, conflicting or damaged documents, or edits waiting to be reattached (§7.8.8) |
 | Current Window | This window’s automatic set, current name and named saves associated with its UUID |
 | All | Every record, including those condensed in the grouped overview |
 
@@ -905,6 +906,8 @@ For [#16](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/16), **Ctrl
 
 **Preserve As…** is removed from Phase 1. Resume the set, then use the normal named-save workflow.
 
+The **Status** column follows §7.8.8.
+
 #### 7.8.5 Future named-save history
 
 Retain sufficient information to subsequently display a chronological list of named saves associated with a logical window.
@@ -948,6 +951,33 @@ Update the confirmation button as checks change, for example **Revert 3 Files** 
 - **Exclusions.** Apply the same coverage check as a restore before reading the draft. An excluded file shows **Excluded from recovery** and no text. If the exclusions change while a page is open, clear it at once and check again. Check again after a catalog change too, because it can withdraw a drive, share or remote folder. Discard any read that started under the old rules.
 - **Damage.** If the newest draft or its base fails verification, show the previous distinct draft that a restore would use (§7.3.2), with its time. If neither verifies, show no text.
 - **Encryption.** The page exists only in memory. The manager is unavailable while the store is locked. If recovery can later lock itself while Xed runs ([#32](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/32)), locking must clear an open page.
+
+#### 7.8.8 Status column
+
+**R15, R23 · [#63](https://github.com/p20bolin/xed-sessionsaver-plugin/issues/63).** A row describes what opening it gives, and its totals match the tabs listed below it. Count files and drafts separately. Use the same wording in the window summary and the resume offer.
+
+| Row | Totals | File | Untitled draft |
+|---|---|---|---|
+| Named | `1 draft` | No label, because it opens from disk | `Draft` |
+| Automatic | `1 unsaved file`, `1 draft` | `Unsaved` if edited | `Draft` |
+| Automatic, draft text not in its named layout | `1 draft, changed` or `2 drafts, 1 changed` | | `Draft`, `Changed` |
+
+The number of tabs with work that the named layout lacks still decides what to offer, which row is called **Unsaved changes** and what retention may remove. Do not display that number, because it leaves out drafts that the layout also holds.
+
+| State found when the manager loads | Label | Counted as unsaved | Counted as unresolved |
+|---|---|---|---|
+| Missing, unavailable, unreadable, conflicting or damaged | Its own label | If edited | Yes |
+| Source back, with edits to reattach | `Source returned` | Yes | Yes |
+| Source back, no edits | `Source returned` | No | No, it opens normally |
+| Disk already holds the recovered text | None | No | No |
+| Excluded location | `Excluded` | No | No, it will not open |
+| Appended copy, even if its text matches the disk | `Appended copy` | Yes | Yes |
+
+Session rows show totals only. Put a state on the tab’s own line.
+
+Compare local files on the worker each time the list loads. Never contact a server for this list. The mount table or desktop connection shows that a lost share or remote folder is back, which replaces a stored `Source unavailable` or `Server address changed`. Other stored states, such as `Conflict`, stay until the tab is opened. If the server fails while the connection stays open, the list can say `Source returned` until then.
+
+These results exist only in the manager’s copy of the catalog. Do not store them, and keep retention on the stricter stored status.
 
 ### 7.9 Preferences and privacy
 
@@ -1167,6 +1197,7 @@ The Group F trial also reproduced a lost **Open** request in the `shared` scenar
 | M7 · Exclusions | Revert a covered file alongside a tab excluded by directory or per-tab choice. Check that only the covered edit is lost. Repeat with only excluded edits and verify the explanation | R2, R12, R25 |
 | M7 · Repeat request | Hold the writer lock while confirming Revert. When the reloaded tab accepts input, press Ctrl+Alt+R twice and edit again. Release the lock. Verify one fresh checklist, cancel it and check that the new edit survives with its original document ID and the disk file is unchanged | R2, R9, R25 |
 | M8 | Added after the Phase 1 acceptance record. Preview a scratchpad, an edited file and two drafts of the same file side by side. Check the starting line, line counts and copied text. Preview a set owned by another window. Check that both catalogs and the source stay unchanged and that arrow keys, Copy Path and Enter still act on the list. Exclude the file while its text is shown and check that the text goes away. Remove the exclusion and check that it returns. Damage the newest draft and check that the earlier one is identified. Repeat with an encrypted store and inspect it for plaintext | R15, R27 |
+| M9 | Added after the Phase 1 acceptance record. Save a layout while a file and a draft are unsaved. Check the totals in the window summary, both rows and the resume offer, then edit the draft and check **changed**. Check each state in §7.8.8, including a reconnected remote file with and without edits. Verify that the stored catalog stays unchanged | R15, R23 |
 
 ### 10.5 Lifecycle, waiting windows and privacy
 

@@ -60,7 +60,8 @@ namespace SessionSaverPlugin {
         public string request;
         public Json.Object? target;
         public Json.Object? pending;
-        public int pending_edits;
+        // What resuming the pending work would bring back.
+        public Totals? totals;
         public Gee.ArrayList<Json.Object> owners = new Gee.ArrayList<Json.Object> ();
 
         private static bool newer (Json.Object a, Json.Object? b, bool launch) {
@@ -93,10 +94,9 @@ namespace SessionSaverPlugin {
                 if (id == "") {
                     if (newer (s, target, true)) target = s;
                 } else {
-                    int edits = c.pending_count (s);
-                    if (edits > 0 && newer (s, pending, false)) {
+                    if (c.pending_count (s) > 0 && newer (s, pending, false)) {
                         pending = s;
-                        pending_edits = edits;
+                        totals = new Totals.of (c, s);
                     }
                 }
             }

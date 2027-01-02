@@ -359,7 +359,7 @@ private void scratchpad_routing (string path) throws Error {
     assert (after.lookup (str (matching, "session_id")) == null);
     assert (after.lookup (str (latest, "session_id")) != null && after.lookup (aside_id) != null);
     var route = store.route (id);
-    assert (route.pending_edits == 1 && str (route.pending, "session_id") == str (changed, "session_id"));
+    assert (string.joinv (" · ", route.totals.labels ()) == "1 draft, changed" && str (route.pending, "session_id") == str (changed, "session_id"));
 }
 
 private void rejected_delete (Store peer, Json.Object entry) throws Error {

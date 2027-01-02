@@ -10,6 +10,7 @@ pluginslibdir = join_paths(libdir, 'xed', 'plugins')
 sources = files(
     'sessionsaver.vala',
     'session.vala',
+    'status.vala',
     'preview.vala',
     'layout.vala',
     'routing.vala',
