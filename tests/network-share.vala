@@ -2,6 +2,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using SessionSaverPlugin;
 
+// The manager learns from the mount table alone that a share is back. It must
+// not read the file, so it cannot report the conflict that is there.
+private void reconnected_share (Store store, string id, Mounts table) throws Error {
+    foreach (string last in new string[] {"unavailable", AddressChange.STATUS, "conflict"}) {
+        var c = store.read ();
+        var tab = docs (c.lookup (id)).get_object_element (0);
+        tab.set_string_member ("source_status", last);
+        tab.set_boolean_member ("detached", true);
+        check_sources (store, c, {}, table);
+        string label = last == "conflict" ? "Conflict" : "Source returned";
+        assert (tab_status (tab, false) == label);
+        assert (unresolved_tabs (c.lookup (id)) == (last == "conflict" ? 1 : 0));
+        tab.set_boolean_member ("modified", true);
+        assert (tab_status (tab, false) == "Unsaved\n" + label && unresolved_tabs (c.lookup (id)) == 1);
+    }
+}
+
 internal void network_mounts (string folder, string point, string uri, string root) throws Error {
     string info = folder + "/mountinfo";
     string tab = folder + "/fstab";
@@ -118,6 +135,7 @@ internal void network_mounts (string folder, string point, string uri, string ro
         var snap = new Snapshot (session (uuid ()));
         snap.add (doc, "base", null);
         store.commit (snap, 0);
+        reconnected_share (store, str (snap.record, "session_id"), table);
         foreach (string replacement in new string[] {root, root + prefix + source.replace ("team", "wrong") + "\n",
                  root + prefix + source.replace ("files", "other") + "\n", root + mount_line (point, "ext4", "/dev/disk"),
                  root + prefix.replace ("0:43 / ", "0:43 /elsewhere ") + source + "\n",

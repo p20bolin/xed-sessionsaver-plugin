@@ -246,6 +246,34 @@ namespace SessionSaverPlugin {
         }
     }
 
+    // An excluded reference never enters the editor. Accessible references
+    // use Xed's loader directly, without copying their contents into Disk.
+    internal string reference_status (string uri, string[] filters, Mounts mounts) {
+        string? safe = safe_location (uri);
+        if (safe == null || explicitly_excluded (safe, filters, mounts)) return "omitted";
+        if (safe.has_prefix ("file:///") && mounts.inspect (safe, {}).blocked) return "unavailable";
+        return file_status (File.new_for_uri (safe));
+    }
+
+    // Let Xed detect the encoding of a clean file. A metadata query also
+    // avoids reading an entire oversized reference into the restore plan.
+    internal string file_status (File file) {
+        var stop = new Cancellable ();
+        var timer = new TimeoutSource (3000);
+        timer.set_callback (() => { stop.cancel (); return false; });
+        timer.attach (null);
+        try {
+            var info = file.query_info ("standard::type,access::can-read", FileQueryInfoFlags.NONE, stop);
+            if (info.get_file_type () != FileType.REGULAR ||
+                (info.has_attribute ("access::can-read") && !info.get_attribute_boolean ("access::can-read")))
+                return "unreadable";
+            return "available";
+        } catch (IOError.NOT_FOUND e) { return "missing"; }
+          catch (IOError.PERMISSION_DENIED e) { return "unreadable"; }
+          catch (Error e) { return "unavailable"; }
+        finally { timer.destroy (); }
+    }
+
     internal void import_legacy (Catalog c, Variant saved, string[] uris, string[] excluded,
                                  Mounts? table = null, int limit = LAYOUT_LIMIT) throws Error {
         if (flag (c.root, "imported")) return;

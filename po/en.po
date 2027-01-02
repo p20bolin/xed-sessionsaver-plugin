@@ -5,7 +5,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: com.github.tudo75.xed-sessionsaver-plugin 0.2.0\n"
-"POT-Creation-Date: 2026-12-31 03:55+0000\n"
+"POT-Creation-Date: 2027-01-02 06:22+0000\n"
 "PO-Revision-Date: 2026-12-31 03:55+0000\n"
 "Last-Translator: SessionSaver contributors\n"
 "Language-Team: en\n"
@@ -15,11 +15,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: data/sessionsaver-plugin.desktop.in:4
+#: data/sessionsaver-plugin.desktop.in:5
 msgid "SessionSaver & Recovery"
 msgstr "SessionSaver & Recovery"
 
-#: data/sessionsaver-plugin.desktop.in:6 data/sessionsaver-plugin.desktop.in:7
+#: data/sessionsaver-plugin.desktop.in:7 data/sessionsaver-plugin.desktop.in:8
 msgid "Save named sessions and recover unsaved work per window"
 msgstr "Save named sessions and recover unsaved work per window"
 
@@ -31,35 +31,35 @@ msgstr "Saved sessions"
 msgid "Archive of the saved sessions."
 msgstr "Archive of the saved sessions."
 
-#: src/coordinator.vala:198
+#: src/coordinator.vala:225
 msgid "Recovery changed. Please retry."
 msgstr "Recovery changed. Please retry."
 
-#: src/coordinator.vala:227
+#: src/coordinator.vala:255
 msgid "Cannot select the verified recovery folder. Restart Xed."
 msgstr "Cannot select the verified recovery folder. Restart Xed."
 
-#: src/coordinator.vala:233 src/storage.vala:255 src/storage.vala:266
+#: src/coordinator.vala:261 src/storage.vala:255 src/storage.vala:266
 msgid "Unlock recovery first."
 msgstr "Unlock recovery first."
 
-#: src/coordinator.vala:234
+#: src/coordinator.vala:262
 msgid "Recovery storage is moving."
 msgstr "Recovery storage is moving."
 
-#: src/coordinator.vala:253
+#: src/coordinator.vala:281
 msgid "Choose a separate empty directory."
 msgstr "Choose a separate empty directory."
 
-#: src/coordinator.vala:256
+#: src/coordinator.vala:284
 msgid "Choose an empty directory."
 msgstr "Choose an empty directory."
 
-#: src/coordinator.vala:258
+#: src/coordinator.vala:286
 msgid "Folder in use."
 msgstr "Folder in use."
 
-#: src/coordinator.vala:289
+#: src/coordinator.vala:318
 msgid "Recovery preferences are not writable."
 msgstr "Recovery preferences are not writable."
 
@@ -94,8 +94,8 @@ msgstr "Continue"
 #: src/document.vala:622 src/document.vala:632 src/document.vala:643
 #: src/named-dialog.vala:65 src/protection-dialog.vala:53
 #: src/protection-dialog.vala:185 src/protection-dialog.vala:223
-#: src/reopen.vala:156 src/reopen.vala:205 src/sessionsaver.vala:280
-#: src/sessionsaver.vala:940 src/sessionsaver.vala:1163
+#: src/reopen.vala:128 src/reopen.vala:177 src/sessionsaver.vala:281
+#: src/sessionsaver.vala:941 src/sessionsaver.vala:1164
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -104,7 +104,7 @@ msgctxt "button"
 msgid "Save"
 msgstr "Save"
 
-#: src/dialogs.vala:154 src/sessionsaver.vala:199
+#: src/dialogs.vala:154 src/sessionsaver.vala:200
 msgid "Recovery Preferences…"
 msgstr "Recovery Preferences…"
 
@@ -340,11 +340,11 @@ msgstr "Manage Sessions"
 msgid "Close"
 msgstr "Close"
 
-#: src/dialogs.vala:538 src/sessionsaver.vala:194 src/sessionsaver.vala:940
+#: src/dialogs.vala:538 src/sessionsaver.vala:195 src/sessionsaver.vala:941
 msgid "Save Session As…"
 msgstr "Save Session As…"
 
-#: src/dialogs.vala:540 src/sessionsaver.vala:195
+#: src/dialogs.vala:540 src/sessionsaver.vala:196
 msgid "Update Named Session…"
 msgstr "Update Named Session…"
 
@@ -364,21 +364,21 @@ msgstr "Unresolved only"
 msgid "All"
 msgstr "All"
 
-#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
+#: src/dialogs.vala:556 src/dialogs.vala:743 src/dialogs.vala:776
 msgctxt "session type"
 msgid "Named"
 msgstr "Named"
 
-#: src/dialogs.vala:556 src/dialogs.vala:737 src/dialogs.vala:770
+#: src/dialogs.vala:556 src/dialogs.vala:743 src/dialogs.vala:776
 msgctxt "session type"
 msgid "Automatic"
 msgstr "Automatic"
 
-#: src/dialogs.vala:556 src/dialogs.vala:737
+#: src/dialogs.vala:556 src/dialogs.vala:743
 msgid "Unresolved / Error"
 msgstr "Unresolved / Error"
 
-#: src/dialogs.vala:556 src/dialogs.vala:737
+#: src/dialogs.vala:556 src/dialogs.vala:743
 msgid "Current Window"
 msgstr "Current Window"
 
@@ -456,8 +456,8 @@ msgstr "Pending"
 msgid "Disabled"
 msgstr "Disabled"
 
-#. Translators: tab count, unsaved count, last named save, recovery status.
-#: src/dialogs.vala:701
+#. Translators: tab count, unsaved files and drafts, last named save, recovery status.
+#: src/dialogs.vala:707
 #, c-format
 msgid ""
 "Current window   ·   %s   ·   %s\n"
@@ -468,7 +468,7 @@ msgstr ""
 "Last named save    %s\n"
 "Automatic recovery    %s"
 
-#: src/dialogs.vala:704
+#: src/dialogs.vala:710
 #, c-format
 msgid ""
 "\n"
@@ -477,7 +477,7 @@ msgstr ""
 "\n"
 "Opened from    %s"
 
-#: src/dialogs.vala:706
+#: src/dialogs.vala:712
 #, c-format
 msgid ""
 "\n"
@@ -486,15 +486,15 @@ msgstr ""
 "\n"
 "Current session    %s"
 
-#: src/dialogs.vala:706
+#: src/dialogs.vala:712
 msgid "None"
 msgstr "None"
 
-#: src/dialogs.vala:771
+#: src/dialogs.vala:777
 msgid " · This window"
 msgstr " · This window"
 
-#: src/dialogs.vala:772
+#: src/dialogs.vala:778
 #, c-format
 msgid ""
 "\n"
@@ -503,60 +503,40 @@ msgstr ""
 "\n"
 "In use · %s"
 
-#: src/dialogs.vala:773
+#: src/dialogs.vala:779
 msgid " · Current"
 msgstr " · Current"
 
-#: src/dialogs.vala:778
+#: src/dialogs.vala:784
 msgid "Unsaved changes"
 msgstr "Unsaved changes"
 
-#: src/dialogs.vala:782
+#: src/dialogs.vala:788
 msgid "Set aside"
 msgstr "Set aside"
 
-#: src/dialogs.vala:783
+#: src/dialogs.vala:789
 msgid "Tracking stopped"
 msgstr "Tracking stopped"
 
-#: src/dialogs.vala:784
+#: src/dialogs.vala:790
 msgid "Damaged"
 msgstr "Damaged"
 
-#: src/dialogs.vala:816
-msgid "Detached"
-msgstr "Detached"
-
-#: src/dialogs.vala:817
-msgid "Reference only\n"
-msgstr "Reference only\n"
-
-#: src/dialogs.vala:818
-msgid "Draft\n"
-msgstr "Draft\n"
-
-#: src/dialogs.vala:819
-msgid "Unsaved\n"
-msgstr "Unsaved\n"
-
-#: src/dialogs.vala:820
-msgid "Appended copy\n"
-msgstr "Appended copy\n"
-
-#: src/dialogs.vala:928
+#: src/dialogs.vala:898
 msgid "Select a session first."
 msgstr "Select a session first."
 
-#: src/dialogs.vala:935
+#: src/dialogs.vala:905
 msgid "Rename"
 msgstr "Rename"
 
-#: src/dialogs.vala:939
+#: src/dialogs.vala:909
 msgid "Open the recovery set and use Save Session As to save a layout."
 msgstr "Open the recovery set and use Save Session As to save a layout."
 
 #. Translators: deleting a layout also discards its saved scratchpads.
-#: src/dialogs.vala:944
+#: src/dialogs.vala:914
 #, c-format
 msgid ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
@@ -565,12 +545,12 @@ msgstr ""
 "Delete the layout “%s” and its saved scratchpads? Automatic recovery sets "
 "will remain available."
 
-#: src/dialogs.vala:945
+#: src/dialogs.vala:915
 #, c-format
 msgid "Delete %s"
 msgstr "Delete %s"
 
-#: src/dialogs.vala:946
+#: src/dialogs.vala:916
 #, c-format
 msgid ""
 "\n"
@@ -579,7 +559,7 @@ msgstr ""
 "\n"
 "For “%s”"
 
-#: src/dialogs.vala:947
+#: src/dialogs.vala:917
 msgid ""
 "\n"
 "This discards this recovery set and its unsaved work. Other windows and layouts are unchanged."
@@ -598,7 +578,6 @@ msgstr ""
 "Save normally or use Save As. Recovery keeps the last eligible checkpoint."
 
 #: src/document.vala:248 src/revert.vala:35 src/revert.vala:49
-#: src/session.vala:111
 msgid "Excluded from recovery"
 msgstr "Excluded from recovery"
 
@@ -631,7 +610,7 @@ msgstr "Locate Original…"
 msgid "Save As…"
 msgstr "Save As…"
 
-#: src/document.vala:411 src/sessionsaver.vala:1480
+#: src/document.vala:411 src/sessionsaver.vala:1481
 msgid "Details"
 msgstr "Details"
 
@@ -1117,8 +1096,8 @@ msgid "Discard Stored Drafts?"
 msgstr "Discard Stored Drafts?"
 
 #: src/privacy-dialog.vala:61 src/privacy-dialog.vala:118
-#: src/privacy-dialog.vala:145 src/revert.vala:115 src/sessionsaver.vala:1083
-#: src/sessionsaver.vala:1122
+#: src/privacy-dialog.vala:145 src/revert.vala:115 src/sessionsaver.vala:1084
+#: src/sessionsaver.vala:1123
 msgid "_Cancel"
 msgstr "_Cancel"
 
@@ -1643,84 +1622,84 @@ msgstr ""
 "Could not verify the remote save. Check the connection and retry before "
 "replacing the file."
 
-#: src/reopen.vala:85 src/storage.vala:419
+#: src/reopen.vala:57 src/storage.vala:421
 msgid "The session changed. Open it again."
 msgstr "The session changed. Open it again."
 
-#: src/reopen.vala:125
+#: src/reopen.vala:97
 msgid "There are no eligible tabs to open. The original session is unchanged."
 msgstr ""
 "There are no eligible tabs to open. The original session is unchanged."
 
-#: src/reopen.vala:126
+#: src/reopen.vala:98
 msgid ""
 "Excluded or damaged tabs were skipped. The saved session has been retained."
 msgstr ""
 "Excluded or damaged tabs were skipped. The saved session has been retained."
 
-#: src/reopen.vala:129
+#: src/reopen.vala:101 src/status.vala:56
 #, c-format
 msgid "%d unsaved file"
 msgid_plural "%d unsaved files"
 msgstr[0] "%d unsaved file"
 msgstr[1] "%d unsaved files"
 
-#: src/reopen.vala:130
+#: src/reopen.vala:102 src/status.vala:58
 #, c-format
 msgid "%d draft"
 msgid_plural "%d drafts"
 msgstr[0] "%d draft"
 msgstr[1] "%d drafts"
 
-#: src/reopen.vala:134
+#: src/reopen.vala:106
 #, c-format
 msgid "Appended %d tab."
 msgid_plural "Appended %d tabs."
 msgstr[0] "Appended %d tab."
 msgstr[1] "Appended %d tabs."
 
-#: src/reopen.vala:135
+#: src/reopen.vala:107
 #, c-format
 msgid "%d tab already open."
 msgid_plural "%d tabs already open."
 msgstr[0] "%d tab already open."
 msgstr[1] "%d tabs already open."
 
-#: src/reopen.vala:137
+#: src/reopen.vala:109
 #, c-format
 msgid "Restored %s and %s."
 msgstr "Restored %s and %s."
 
-#: src/reopen.vala:139
+#: src/reopen.vala:111
 #, c-format
 msgid "Restored %s."
 msgstr "Restored %s."
 
-#: src/reopen.vala:140
+#: src/reopen.vala:112
 #, c-format
 msgid "%d file unavailable."
 msgid_plural "%d files unavailable."
 msgstr[0] "%d file unavailable."
 msgstr[1] "%d files unavailable."
 
-#: src/reopen.vala:141
+#: src/reopen.vala:113
 #, c-format
 msgid "%d tab skipped."
 msgid_plural "%d tabs skipped."
 msgstr[0] "%d tab skipped."
 msgstr[1] "%d tabs skipped."
 
-#: src/reopen.vala:149
+#: src/reopen.vala:121
 #, c-format
 msgid "Resume unsaved work for “%s”?"
 msgstr "Resume unsaved work for “%s”?"
 
-#: src/reopen.vala:150
+#: src/reopen.vala:122
 msgid "Unsaved Work"
 msgstr "Unsaved Work"
 
-#. Translators: date, tab count and unsaved count for the pending work.
-#: src/reopen.vala:152
+#. Translators: date, tab count, and the unsaved files and drafts in the pending work.
+#: src/reopen.vala:124
 #, c-format
 msgid ""
 "%s   ·   %s   ·   %s\n"
@@ -1731,34 +1710,34 @@ msgstr ""
 "\n"
 "Opening the saved layout puts this work aside. You can still resume it in Manage Sessions."
 
-#: src/reopen.vala:154
+#: src/reopen.vala:126
 msgid "_Resume Unsaved Work"
 msgstr "_Resume Unsaved Work"
 
-#: src/reopen.vala:155
+#: src/reopen.vala:127
 msgid "Open _Saved Version"
 msgstr "Open _Saved Version"
 
-#: src/reopen.vala:166
+#: src/reopen.vala:138
 #, c-format
 msgid "Window %s · %s · %s"
 msgstr "Window %s · %s · %s"
 
-#: src/reopen.vala:200
+#: src/reopen.vala:172
 #, c-format
 msgid "“%s” is already open in this window."
 msgstr "“%s” is already open in this window."
 
-#: src/reopen.vala:206
+#: src/reopen.vala:178
 msgid "Choose an open window"
 msgstr "Choose an open window"
 
-#: src/reopen.vala:216
+#: src/reopen.vala:188
 #, c-format
 msgid "In use by %s"
 msgstr "In use by %s"
 
-#: src/reopen.vala:216
+#: src/reopen.vala:188
 msgid "If focus did not switch, check the owning desktop."
 msgstr "If focus did not switch, check the owning desktop."
 
@@ -1855,7 +1834,7 @@ msgstr "Working document"
 msgid "Action"
 msgstr "Action"
 
-#: src/routing.vala:78 src/storage.vala:714
+#: src/routing.vala:79 src/storage.vala:716
 msgid "Session is missing."
 msgstr "Session is missing."
 
@@ -1865,72 +1844,68 @@ msgid ""
 msgstr ""
 "Session or ownership changed. Open it again to review the current work."
 
-#. Translators: number of tabs containing unsaved changes.
-#: src/session.vala:91
-#, c-format
-msgid "%u unsaved"
-msgid_plural "%u unsaved"
-msgstr[0] "%u unsaved"
-msgstr[1] "%u unsaved"
-
-#: src/session.vala:95
+#: src/session.vala:93
 #, c-format
 msgid "%d unresolved"
 msgid_plural "%d unresolved"
 msgstr[0] "%d unresolved"
 msgstr[1] "%d unresolved"
 
-#: src/session.vala:102
+#: src/session.vala:100
 msgid "Source unavailable"
 msgstr "Source unavailable"
 
-#: src/session.vala:103
+#: src/session.vala:101
 msgid "Source unreadable"
 msgstr "Source unreadable"
 
-#: src/session.vala:104
+#: src/session.vala:102
 msgid "Source missing"
 msgstr "Source missing"
 
-#: src/session.vala:105
+#: src/session.vala:103
 msgid "Source over size limit"
 msgstr "Source over size limit"
 
-#. Translators: the stored document failed verification, even if it has no
-#. source file.
-#: src/session.vala:107
+#. Translators: the stored document failed verification, even if it has no source file.
+#: src/session.vala:105
 msgctxt "stored document"
 msgid "Damaged"
 msgstr "Damaged"
 
-#: src/session.vala:108
+#: src/session.vala:106
 msgid "Conflict"
 msgstr "Conflict"
 
-#: src/session.vala:109
+#: src/session.vala:107
 msgid "Server address changed"
 msgstr "Server address changed"
 
-#: src/session.vala:110
+#: src/session.vala:108
 msgid "Source returned"
 msgstr "Source returned"
 
-#: src/session.vala:112
+#. Translators: status of a file in a location the user excluded from recovery.
+#: src/session.vala:110
+msgid "Excluded"
+msgstr "Excluded"
+
+#: src/session.vala:111
 msgid "Check source"
 msgstr "Check source"
 
-#: src/session.vala:117
+#: src/session.vala:116
 #, c-format
 msgid "%u tab"
 msgid_plural "%u tabs"
 msgstr[0] "%u tab"
 msgstr[1] "%u tabs"
 
-#: src/session.vala:122
+#: src/session.vala:121
 msgid "Empty window"
 msgstr "Empty window"
 
-#: src/session.vala:220
+#: src/session.vala:234
 msgid ""
 "Session changed in another window. Refresh and confirm again or save under "
 "another name."
@@ -1938,34 +1913,33 @@ msgstr ""
 "Session changed in another window. Refresh and confirm again or save under "
 "another name."
 
-#: src/session.vala:225
+#: src/session.vala:239
 msgid ""
 "That name is in use. Choose another name or update the existing session."
 msgstr ""
 "That name is in use. Choose another name or update the existing session."
 
-#: src/sessionsaver.vala:196
+#: src/sessionsaver.vala:197
 msgid "Manage Sessions…"
 msgstr "Manage Sessions…"
 
-#. Translators: this action discards changes. Distinguish it from recovering
-#. work.
-#: src/sessionsaver.vala:198
+#. Translators: this action discards changes. Distinguish it from recovering work.
+#: src/sessionsaver.vala:199
 msgid "Revert Unsaved Files…"
 msgstr "Revert Unsaved Files…"
 
-#: src/sessionsaver.vala:200
+#: src/sessionsaver.vala:201
 msgid "Toggle Recovery for This Tab"
 msgstr "Toggle Recovery for This Tab"
 
 #. Translators: Restore Tabs is the other plugin's name in Xed.
-#: src/sessionsaver.vala:234
+#: src/sessionsaver.vala:235
 msgid ""
 "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery."
 msgstr ""
 "Recovery paused. Disable Restore Tabs before using SessionSaver & Recovery."
 
-#: src/sessionsaver.vala:275
+#: src/sessionsaver.vala:276
 msgid ""
 "Recovery is locked. Use Recovery Preferences to unlock. Save edits normally "
 "meanwhile."
@@ -1973,26 +1947,26 @@ msgstr ""
 "Recovery is locked. Use Recovery Preferences to unlock. Save edits normally "
 "meanwhile."
 
-#: src/sessionsaver.vala:280
+#: src/sessionsaver.vala:281
 msgid "Choose Another Folder…"
 msgstr "Choose Another Folder…"
 
-#: src/sessionsaver.vala:284
+#: src/sessionsaver.vala:285
 #, c-format
 msgid "Recovery failed. %s"
 msgstr "Recovery failed. %s"
 
-#: src/sessionsaver.vala:285
+#: src/sessionsaver.vala:286
 msgid "Damaged catalog. Using the previous generation."
 msgstr "Damaged catalog. Using the previous generation."
 
-#: src/sessionsaver.vala:394
+#: src/sessionsaver.vala:395
 msgid ""
 "Recovery is busy. Retry the tab toggle when the current operation finishes."
 msgstr ""
 "Recovery is busy. Retry the tab toggle when the current operation finishes."
 
-#: src/sessionsaver.vala:440
+#: src/sessionsaver.vala:441
 #, c-format
 msgid ""
 "This tab is excluded, but earlier recovery data may remain.\n"
@@ -2001,23 +1975,23 @@ msgstr ""
 "This tab is excluded, but earlier recovery data may remain.\n"
 "%s"
 
-#: src/sessionsaver.vala:554
+#: src/sessionsaver.vala:555
 msgid "Document has not finished loading."
 msgstr "Document has not finished loading."
 
-#: src/sessionsaver.vala:573
+#: src/sessionsaver.vala:574
 msgid "Recovery settings changed during reactivation."
 msgstr "Recovery settings changed during reactivation."
 
-#: src/sessionsaver.vala:608
+#: src/sessionsaver.vala:609
 msgid "Recovery policy changed. Review the excluded locations."
 msgstr "Recovery policy changed. Review the excluded locations."
 
-#: src/sessionsaver.vala:663
+#: src/sessionsaver.vala:664
 msgid "A document or recovery operation was still busy."
 msgstr "A document or recovery operation was still busy."
 
-#: src/sessionsaver.vala:684
+#: src/sessionsaver.vala:685
 #, c-format
 msgid ""
 "Could not checkpoint before stopping recovery. %s\n"
@@ -2026,51 +2000,51 @@ msgstr ""
 "Could not checkpoint before stopping recovery. %s\n"
 "The last checkpoint may still be offered. Check Manage Sessions."
 
-#: src/sessionsaver.vala:741
+#: src/sessionsaver.vala:742
 #, c-format
 msgid "Checkpoint failed. %s"
 msgstr "Checkpoint failed. %s"
 
-#: src/sessionsaver.vala:751
+#: src/sessionsaver.vala:752
 msgid "Wait for the file to finish loading or saving."
 msgstr "Wait for the file to finish loading or saving."
 
-#: src/sessionsaver.vala:763 src/sessionsaver.vala:1231
+#: src/sessionsaver.vala:764 src/sessionsaver.vala:1232
 msgid "Recovery is busy or paused. Please retry."
 msgstr "Recovery is busy or paused. Please retry."
 
-#: src/sessionsaver.vala:776 src/sessionsaver.vala:847
+#: src/sessionsaver.vala:777 src/sessionsaver.vala:848
 msgid "The window changed. Review the layout again."
 msgstr "The window changed. Review the layout again."
 
-#: src/sessionsaver.vala:812 src/sessionsaver.vala:817
+#: src/sessionsaver.vala:813 src/sessionsaver.vala:818
 msgid "Tabs changed during save."
 msgstr "Tabs changed during save."
 
-#: src/sessionsaver.vala:823
+#: src/sessionsaver.vala:824
 msgid "File coverage is still being checked. Please retry."
 msgstr "File coverage is still being checked. Please retry."
 
-#: src/sessionsaver.vala:918
+#: src/sessionsaver.vala:919
 msgid ""
 "Layout unchanged. Finish or cancel outstanding file saves before retrying."
 msgstr ""
 "Layout unchanged. Finish or cancel outstanding file saves before retrying."
 
-#: src/sessionsaver.vala:922
+#: src/sessionsaver.vala:923
 msgid "A source still has unsaved changes."
 msgstr "A source still has unsaved changes."
 
-#: src/sessionsaver.vala:940
+#: src/sessionsaver.vala:941
 msgid "Review Again"
 msgstr "Review Again"
 
-#: src/sessionsaver.vala:946
+#: src/sessionsaver.vala:947
 #, c-format
 msgid "Session was not saved. %s"
 msgstr "Session was not saved. %s"
 
-#: src/sessionsaver.vala:996
+#: src/sessionsaver.vala:997
 msgid ""
 "Files saved. Recovery is busy or a document needs attention. Try closing "
 "again when it is ready."
@@ -2078,36 +2052,36 @@ msgstr ""
 "Files saved. Recovery is busy or a document needs attention. Try closing "
 "again when it is ready."
 
-#: src/sessionsaver.vala:1001
+#: src/sessionsaver.vala:1002
 msgid "Files saved. Checking recovery coverage before closing…"
 msgstr "Files saved. Checking recovery coverage before closing…"
 
-#: src/sessionsaver.vala:1002
+#: src/sessionsaver.vala:1003
 msgid "Checking Recovery"
 msgstr "Checking Recovery"
 
-#: src/sessionsaver.vala:1003
+#: src/sessionsaver.vala:1004
 msgid "_Keep Window Open"
 msgstr "_Keep Window Open"
 
-#: src/sessionsaver.vala:1052
+#: src/sessionsaver.vala:1053
 msgid "A file is still being checked. Try closing again when it is ready."
 msgstr "A file is still being checked. Try closing again when it is ready."
 
-#: src/sessionsaver.vala:1083
+#: src/sessionsaver.vala:1084
 #, c-format
 msgid "Save “%s” to a file? The window will stay open."
 msgstr "Save “%s” to a file? The window will stay open."
 
-#: src/sessionsaver.vala:1083 src/sessionsaver.vala:1122
+#: src/sessionsaver.vala:1084 src/sessionsaver.vala:1123
 msgid "_Save"
 msgstr "_Save"
 
-#: src/sessionsaver.vala:1083
+#: src/sessionsaver.vala:1084
 msgid "S_kip"
 msgstr "S_kip"
 
-#: src/sessionsaver.vala:1104
+#: src/sessionsaver.vala:1105
 msgid ""
 "Recovery is busy or a document needs attention. Finish the operation before "
 "closing."
@@ -2115,7 +2089,7 @@ msgstr ""
 "Recovery is busy or a document needs attention. Finish the operation before "
 "closing."
 
-#: src/sessionsaver.vala:1121
+#: src/sessionsaver.vala:1122
 #, c-format
 msgid ""
 "Save changes to these documents outside recovery?\n"
@@ -2130,15 +2104,15 @@ msgstr ""
 "\n"
 "Close without Saving discards only the changes listed here."
 
-#: src/sessionsaver.vala:1122
+#: src/sessionsaver.vala:1123
 msgid "Close _without Saving"
 msgstr "Close _without Saving"
 
-#: src/sessionsaver.vala:1147
+#: src/sessionsaver.vala:1148
 msgid "The window changed during the checkpoint."
 msgstr "The window changed during the checkpoint."
 
-#: src/sessionsaver.vala:1162
+#: src/sessionsaver.vala:1163
 #, c-format
 msgid ""
 "Could not preserve this window.\n"
@@ -2147,31 +2121,31 @@ msgstr ""
 "Could not preserve this window.\n"
 "%s"
 
-#: src/sessionsaver.vala:1163
+#: src/sessionsaver.vala:1164
 msgid "Retry"
 msgstr "Retry"
 
-#: src/sessionsaver.vala:1163
+#: src/sessionsaver.vala:1164
 msgid "Save Normally"
 msgstr "Save Normally"
 
-#: src/sessionsaver.vala:1172 src/sessionsaver.vala:1187
+#: src/sessionsaver.vala:1173 src/sessionsaver.vala:1188
 msgid "Working document changed during review"
 msgstr "Working document changed during review"
 
-#: src/sessionsaver.vala:1201
+#: src/sessionsaver.vala:1202
 msgid "Xed could not reload the file"
 msgstr "Xed could not reload the file"
 
-#: src/sessionsaver.vala:1210
+#: src/sessionsaver.vala:1211
 msgid "Working document or disk contents changed during reload"
 msgstr "Working document or disk contents changed during reload"
 
-#: src/sessionsaver.vala:1259
+#: src/sessionsaver.vala:1260
 msgid "There are no unsaved changes in this window."
 msgstr "There are no unsaved changes in this window."
 
-#: src/sessionsaver.vala:1289
+#: src/sessionsaver.vala:1290
 #, c-format
 msgid ""
 "These changes could not be reverted.\n"
@@ -2180,35 +2154,35 @@ msgstr ""
 "These changes could not be reverted.\n"
 "%s"
 
-#: src/sessionsaver.vala:1440
+#: src/sessionsaver.vala:1441
 #, c-format
 msgid "%d other window has unsaved work."
 msgid_plural "%d other windows have unsaved work."
 msgstr[0] "%d other window has unsaved work."
 msgstr[1] "%d other windows have unsaved work."
 
-#: src/sessionsaver.vala:1445
+#: src/sessionsaver.vala:1446
 #, c-format
 msgid "Could not check for other unsaved windows. %s"
 msgstr "Could not check for other unsaved windows. %s"
 
-#: src/sessionsaver.vala:1471
+#: src/sessionsaver.vala:1472
 msgid "_Manage Sessions…"
 msgstr "_Manage Sessions…"
 
-#: src/sessionsaver.vala:1475
+#: src/sessionsaver.vala:1476
 msgid "Revert _Unsaved Files…"
 msgstr "Revert _Unsaved Files…"
 
-#: src/sessionsaver.vala:1527
+#: src/sessionsaver.vala:1528
 msgid "Recovery is busy or paused. Retry the session request when ready."
 msgstr "Recovery is busy or paused. Retry the session request when ready."
 
-#: src/sessionsaver.vala:1557
+#: src/sessionsaver.vala:1558
 msgid "A checkpoint or update is still running. Retry from Manage Sessions."
 msgstr "A checkpoint or update is still running. Retry from Manage Sessions."
 
-#: src/sessionsaver.vala:1576
+#: src/sessionsaver.vala:1577
 #, c-format
 msgid ""
 "Damaged recovery data. Opening a copy and keeping the saved session.\n"
@@ -2217,11 +2191,11 @@ msgstr ""
 "Damaged recovery data. Opening a copy and keeping the saved session.\n"
 "%s"
 
-#: src/sessionsaver.vala:1587
+#: src/sessionsaver.vala:1588
 msgid "Enable automatic recovery before resuming a working set."
 msgstr "Enable automatic recovery before resuming a working set."
 
-#: src/sessionsaver.vala:1617
+#: src/sessionsaver.vala:1618
 #, c-format
 msgid "Cannot open session. %s"
 msgstr "Cannot open session. %s"
@@ -2259,6 +2233,42 @@ msgstr "Cannot inspect the original directory."
 #: src/source.vala:206
 msgid "Network mount changed. Check the connection and retry."
 msgstr "Network mount changed. Check the connection and retry."
+
+#. Translators: %s is "1 draft". Its text differs from the saved session.
+#: src/status.vala:61
+#, c-format
+msgid "%s, changed"
+msgstr "%s, changed"
+
+#. Translators: %s is a number of drafts, such as "3 drafts". %d of them differ from the saved session.
+#: src/status.vala:64
+#, c-format
+msgid "%s, %d changed"
+msgid_plural "%s, %d changed"
+msgstr[0] "%s, %d changed"
+msgstr[1] "%s, %d changed"
+
+#: src/status.vala:76
+msgid "Reference only\n"
+msgstr "Reference only\n"
+
+#. Translators: a draft whose text differs from the saved session.
+#: src/status.vala:79
+msgctxt "draft"
+msgid "Changed"
+msgstr "Changed"
+
+#: src/status.vala:80
+msgid "Draft\n"
+msgstr "Draft\n"
+
+#: src/status.vala:81
+msgid "Unsaved\n"
+msgstr "Unsaved\n"
+
+#: src/status.vala:82
+msgid "Appended copy\n"
+msgstr "Appended copy\n"
 
 #: src/storage.vala:7
 msgid ""
@@ -2402,35 +2412,35 @@ msgstr ""
 msgid "Recovery location changed. Restart Xed."
 msgstr "Recovery location changed. Restart Xed."
 
-#: src/storage.vala:306
+#: src/storage.vala:308
 msgid "Destination is in use."
 msgstr "Destination is in use."
 
-#: src/storage.vala:309
+#: src/storage.vala:311
 msgid "Recovery key changed. Restart Xed and unlock again."
 msgstr "Recovery key changed. Restart Xed and unlock again."
 
-#: src/storage.vala:311
+#: src/storage.vala:313
 msgid "Recovery is locked. Open Recovery Preferences to unlock it."
 msgstr "Recovery is locked. Open Recovery Preferences to unlock it."
 
-#: src/storage.vala:318
+#: src/storage.vala:320
 msgid "Invalid window ID."
 msgstr "Invalid window ID."
 
-#: src/storage.vala:464
+#: src/storage.vala:466
 msgid "Invalid recovery catalog."
 msgstr "Invalid recovery catalog."
 
-#: src/storage.vala:471
+#: src/storage.vala:473
 msgid "Recovery catalog checksum mismatch."
 msgstr "Recovery catalog checksum mismatch."
 
-#: src/storage.vala:473
+#: src/storage.vala:475
 msgid "Recovery catalog checksum missing."
 msgstr "Recovery catalog checksum missing."
 
-#: src/storage.vala:475
+#: src/storage.vala:477
 #, c-format
 msgid ""
 "Recovery folder uses version %s. This build requires version %d. Choose a "
@@ -2439,95 +2449,95 @@ msgstr ""
 "Recovery folder uses version %s. This build requires version %d. Choose a "
 "separate empty folder."
 
-#: src/storage.vala:478
+#: src/storage.vala:480
 msgid "Incomplete catalog."
 msgstr "Incomplete catalog."
 
-#: src/storage.vala:481
+#: src/storage.vala:483
 msgid "Invalid records."
 msgstr "Invalid records."
 
-#: src/storage.vala:486
+#: src/storage.vala:488
 msgid "Invalid session."
 msgstr "Invalid session."
 
-#: src/storage.vala:492
+#: src/storage.vala:494
 msgid "Invalid recovery document."
 msgstr "Invalid recovery document."
 
-#: src/storage.vala:498
+#: src/storage.vala:500
 msgid "Invalid draft history."
 msgstr "Invalid draft history."
 
-#: src/storage.vala:507
+#: src/storage.vala:509
 msgid "Invalid named save history."
 msgstr "Invalid named save history."
 
-#: src/storage.vala:529
+#: src/storage.vala:531
 msgid "Encrypted recovery catalogs are missing."
 msgstr "Encrypted recovery catalogs are missing."
 
-#: src/storage.vala:603
+#: src/storage.vala:605
 msgid "Recovery preferences changed. Retry the operation."
 msgstr "Recovery preferences changed. Retry the operation."
 
-#: src/storage.vala:637
+#: src/storage.vala:639
 msgid "Invalid recovery object ID."
 msgstr "Invalid recovery object ID."
 
-#: src/storage.vala:639
+#: src/storage.vala:641
 msgid "Recovery checksum mismatch."
 msgstr "Recovery checksum mismatch."
 
-#: src/storage.vala:718
+#: src/storage.vala:720
 msgid "Using the previous catalog."
 msgstr "Using the previous catalog."
 
-#: src/storage.vala:730
+#: src/storage.vala:732
 #, c-format
 msgid "generation %s"
 msgstr "generation %s"
 
-#: src/storage.vala:734
+#: src/storage.vala:736
 msgid "%Y-%m-%d %H:%M:%S %Z"
 msgstr "%Y-%m-%d %H:%M:%S %Z"
 
-#: src/storage.vala:736
+#: src/storage.vala:738
 #, c-format
 msgid "%s — recovered the previous draft (%s)."
 msgstr "%s — recovered the previous draft (%s)."
 
-#: src/storage.vala:740
+#: src/storage.vala:742
 #, c-format
 msgid "%s — no verified draft available. Skipped this tab."
 msgstr "%s — no verified draft available. Skipped this tab."
 
-#: src/storage.vala:744
+#: src/storage.vala:746
 #, c-format
 msgid "Damaged recovery data. %s"
 msgstr "Damaged recovery data. %s"
 
-#: src/storage.vala:755
+#: src/storage.vala:757
 msgid "This tab is no longer in the session."
 msgstr "This tab is no longer in the session."
 
-#: src/storage.vala:759
+#: src/storage.vala:761
 msgid "Only the location of this file is stored."
 msgstr "Only the location of this file is stored."
 
-#: src/storage.vala:760
+#: src/storage.vala:762
 msgid "No unsaved text is stored for this tab."
 msgstr "No unsaved text is stored for this tab."
 
-#: src/storage.vala:766
+#: src/storage.vala:768
 msgid "Excluded from recovery."
 msgstr "Excluded from recovery."
 
-#: src/storage.vala:773
+#: src/storage.vala:775
 msgid "This draft is damaged and cannot be shown."
 msgstr "This draft is damaged and cannot be shown."
 
-#: src/storage.vala:779
+#: src/storage.vala:781
 msgid ""
 "The newest draft is damaged. This is the earlier draft that opening it would"
 " recover."
@@ -2535,145 +2545,145 @@ msgstr ""
 "The newest draft is damaged. This is the earlier draft that opening it would"
 " recover."
 
-#: src/storage.vala:835
+#: src/storage.vala:837
 msgid "Use the named layout transaction."
 msgstr "Use the named layout transaction."
 
-#: src/storage.vala:847
+#: src/storage.vala:849
 msgid "The working set changed before closing."
 msgstr "The working set changed before closing."
 
-#: src/storage.vala:880
+#: src/storage.vala:882
 msgid "Invalid layout or window lease."
 msgstr "Invalid layout or window lease."
 
-#: src/storage.vala:887
+#: src/storage.vala:889
 msgid "Named layouts cannot store file contents."
 msgstr "Named layouts cannot store file contents."
 
-#: src/storage.vala:906
+#: src/storage.vala:908
 msgid "Session changed. Refresh and confirm again."
 msgstr "Session changed. Refresh and confirm again."
 
-#: src/storage.vala:928
+#: src/storage.vala:930
 msgid "Remote folder permission changed. Check Recovery Preferences."
 msgstr "Remote folder permission changed. Check Recovery Preferences."
 
-#: src/storage.vala:930
+#: src/storage.vala:932
 msgid "Protected mount permission changed. Check Recovery Preferences."
 msgstr "Protected mount permission changed. Check Recovery Preferences."
 
-#: src/storage.vala:935
+#: src/storage.vala:937
 msgid "Document size limit changed. Retry the checkpoint."
 msgstr "Document size limit changed. Retry the checkpoint."
 
-#: src/storage.vala:999
+#: src/storage.vala:1001
 msgid "Session changed. Refresh the list."
 msgstr "Session changed. Refresh the list."
 
-#: src/storage.vala:1001
+#: src/storage.vala:1003
 msgid "Open the set and save its layout."
 msgstr "Open the set and save its layout."
 
-#: src/storage.vala:1035
+#: src/storage.vala:1037
 msgid "File exclusions changed. Retry the checkpoint."
 msgstr "File exclusions changed. Retry the checkpoint."
 
-#: src/storage.vala:1043
+#: src/storage.vala:1045
 msgid "Repair the damaged catalog before removing records."
 msgstr "Repair the damaged catalog before removing records."
 
-#: src/storage.vala:1051
+#: src/storage.vala:1053
 msgid ""
 "The matching files or the windows using them changed. Review them again."
 msgstr ""
 "The matching files or the windows using them changed. Review them again."
 
-#: src/storage.vala:1055
+#: src/storage.vala:1057
 msgid "Exclusions changed. Review them again."
 msgstr "Exclusions changed. Review them again."
 
-#: src/storage.vala:1070
+#: src/storage.vala:1072
 msgid "Could not verify the previous recovery catalog."
 msgstr "Could not verify the previous recovery catalog."
 
-#: src/storage.vala:1075
+#: src/storage.vala:1077
 msgid "Could not verify the current recovery catalog."
 msgstr "Could not verify the current recovery catalog."
 
-#: src/storage.vala:1084
+#: src/storage.vala:1086
 msgid "This recovery set belongs to another window."
 msgstr "This recovery set belongs to another window."
 
-#: src/storage.vala:1110
+#: src/storage.vala:1112
 msgid "Repair the recovery catalog before removing records."
 msgstr "Repair the recovery catalog before removing records."
 
-#: src/storage.vala:1114
+#: src/storage.vala:1116
 msgid "The recovery set changed. Retry after checking Manage Sessions."
 msgstr "The recovery set changed. Retry after checking Manage Sessions."
 
-#: src/storage.vala:1128
+#: src/storage.vala:1130
 msgid "Could not remove unused recovery files."
 msgstr "Could not remove unused recovery files."
 
-#: src/storage.vala:1149
+#: src/storage.vala:1151
 msgid "Repair the damaged catalog before cleaning unused recovery files."
 msgstr "Repair the damaged catalog before cleaning unused recovery files."
 
-#: src/storage.vala:1162
+#: src/storage.vala:1164
 msgid "Cleanup incomplete. Retry removing unused recovery files."
 msgstr "Cleanup incomplete. Retry removing unused recovery files."
 
-#: src/storage.vala:1180
+#: src/storage.vala:1251
 msgid "Recovery key verification failed."
 msgstr "Recovery key verification failed."
 
-#: src/storage.vala:1185
+#: src/storage.vala:1256
 msgid "Could not finalize the new encrypted store."
 msgstr "Could not finalize the new encrypted store."
 
-#: src/storage.vala:1189
+#: src/storage.vala:1260
 msgid "Cannot sync encrypted directory."
 msgstr "Cannot sync encrypted directory."
 
-#: src/storage.vala:1196
+#: src/storage.vala:1267
 msgid "Choose a separate encrypted recovery folder."
 msgstr "Choose a separate encrypted recovery folder."
 
-#: src/storage.vala:1199
+#: src/storage.vala:1270
 msgid "Recovery folder not found. Check that the volume is mounted."
 msgstr "Recovery folder not found. Check that the volume is mounted."
 
-#: src/storage.vala:1213
+#: src/storage.vala:1284
 msgid "Choose a separate empty recovery folder."
 msgstr "Choose a separate empty recovery folder."
 
-#: src/storage.vala:1216 src/storage.vala:1245
+#: src/storage.vala:1287 src/storage.vala:1316
 msgid "Choose an empty recovery directory."
 msgstr "Choose an empty recovery directory."
 
-#: src/storage.vala:1225
+#: src/storage.vala:1296
 msgid "New encrypted catalog verification failed."
 msgstr "New encrypted catalog verification failed."
 
-#: src/storage.vala:1236
+#: src/storage.vala:1307
 msgid "Encrypt into a separate empty recovery directory."
 msgstr "Encrypt into a separate empty recovery directory."
 
-#: src/storage.vala:1240
+#: src/storage.vala:1311
 msgid "Repair damaged catalog before moving."
 msgstr "Repair damaged catalog before moving."
 
-#: src/storage.vala:1242
+#: src/storage.vala:1313
 msgid "Choose a separate empty folder."
 msgstr "Choose a separate empty folder."
 
-#: src/storage.vala:1267
+#: src/storage.vala:1338
 msgid "Previous catalog verification failed."
 msgstr "Previous catalog verification failed."
 
-#: src/storage.vala:1271
+#: src/storage.vala:1342
 msgid "Destination verification failed."
 msgstr "Destination verification failed."
 

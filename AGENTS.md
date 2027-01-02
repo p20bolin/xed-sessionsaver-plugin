@@ -47,6 +47,7 @@ taken up, then create an issue for it to track and agree on details.
 | Reading sources, conflicts, merge export | `source.vala`, `merge-export.vala` |
 | Which locations are covered | `mounts.vala`, `vault-mount.vala`, `network-share.vala`, `remote.vala`, `exclusions.vala` |
 | Named layouts, resume, waiting windows | `layout.vala`, `named-dialog.vala`, `reopen.vala`, `routing.vala` |
+| Status column and totals in the manager | `status.vala` |
 | Draft previews in the manager | `preview.vala`, `preview-pane.vala` |
 | Selective revert, other dialogs | `revert.vala`, `privacy-dialog.vala`, `protection-dialog.vala` |
 

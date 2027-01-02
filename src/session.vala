@@ -69,6 +69,9 @@ namespace SessionSaverPlugin {
         return flag (a, "bom_in_buffer") == flag (b, "bom_in_buffer");
     }
     internal unowned Json.Array docs (Json.Object s) { return s.get_array_member ("documents"); }
+    internal bool scratchpad (Json.Object d) {
+        return str (d, "source_uri") == "" && str (d, "origin") == "untitled";
+    }
     internal bool unresolved (Json.Object d) {
         string status = str (d, "source_status");
         // A minimal reference has no status until an open attempt.
@@ -86,11 +89,6 @@ namespace SessionSaverPlugin {
     internal int64 last_use (Json.Object s) {
         return int64.max (num (s, "saved_at"), num (s, "closed_at"));
     }
-    internal string unsaved_count (uint n) {
-        // Translators: number of tabs containing unsaved changes.
-        return dngettext (SCHEMA, "%u unsaved", "%u unsaved", n).printf (n);
-    }
-
     internal string unresolved_count (int n) {
         return dngettext (SCHEMA, "%d unresolved", "%d unresolved", n).printf (n);
     }
@@ -108,7 +106,8 @@ namespace SessionSaverPlugin {
             case "conflict": return _ ("Conflict");
             case AddressChange.STATUS: return _ ("Server address changed");
             case "available": return _ ("Source returned");
-            case "excluded": return _ ("Excluded from recovery");
+            // Translators: status of a file in a location the user excluded from recovery.
+            case "excluded": return _ ("Excluded");
             default: return _ ("Check source");
         }
     }
@@ -150,12 +149,18 @@ namespace SessionSaverPlugin {
             }
             return null;
         }
+        private Json.Object? layout_of (Json.Object s) {
+            var layout = lookup (str (s, "current_session_id"));
+            return layout == null || !named (layout) || num (root, "version") != 2 ? null : layout;
+        }
+        // Flag each tab whose draft differs from the associated layout.
         // A named layout owns a copy of each saved scratchpad. Reopening
         // creates new document IDs, so consume one matching hash per tab.
         // Keep GTK's modified flag and the actual drafts intact.
-        public int pending_count (Json.Object s) {
-            var layout = lookup (str (s, "current_session_id"));
-            if (layout == null || !named (layout) || num (root, "version") != 2) return count (s);
+        public bool[] changed_drafts (Json.Object s) {
+            var changed = new bool[docs (s).get_length ()];
+            var layout = layout_of (s);
+            if (layout == null) return changed;
             var saved = new Gee.HashMultiSet<string> ();
             for (uint i = 0; i < docs (layout).get_length (); i++) {
                 var d = docs (layout).get_object_element (i);
@@ -163,12 +168,21 @@ namespace SessionSaverPlugin {
                 if (str (d, "origin") == "untitled" && hash != "" && str (d, "draft_object") != "")
                     saved.add (hash);
             }
-            int pending = 0;
-            for (uint i = 0; i < docs (s).get_length (); i++) {
+            for (uint i = 0; i < changed.length; i++) {
                 var d = docs (s).get_object_element (i);
-                if (!flag (d, "modified")) continue;
-                if (str (d, "source_uri") != "" || str (d, "origin") != "untitled" ||
-                    !saved.remove (str (d, "draft_sha256"))) pending++;
+                changed[i] = flag (d, "modified") && scratchpad (d) && !saved.remove (str (d, "draft_sha256"));
+            }
+            return changed;
+        }
+        // The tabs with work that the associated layout lacks. This decides
+        // what to offer, highlight and retain. Totals says what to display.
+        public int pending_count (Json.Object s) {
+            if (layout_of (s) == null) return count (s);
+            var changed = changed_drafts (s);
+            int pending = 0;
+            for (uint i = 0; i < changed.length; i++) {
+                var d = docs (s).get_object_element (i);
+                if (changed[i] || (flag (d, "modified") && !scratchpad (d))) pending++;
             }
             return pending;
         }
@@ -266,7 +280,7 @@ namespace SessionSaverPlugin {
             return (named (s) && str (s, "session_id") == current_name) || catalog.associated (wid, s);
         }
         public int group (Json.Object s) {
-            if (count (s, true) > 0 || flag (s, "damaged")) return 0;
+            if (unresolved_tabs (s) > 0 || flag (s, "damaged")) return 0;
             if (associated (s)) return 1;
             return named (s) ? 2 : 3;
         }

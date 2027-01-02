@@ -697,15 +697,21 @@ namespace SessionSaverPlugin {
                 "   " + stamp (num (last, "saved_at"));
             string recovery = auto_set == null ? _ ("Pending") : stamp (num (auto_set, "saved_at"));
             if (!p.get_boolean ("automatic")) recovery = _ ("Disabled");
-            // Translators: tab count, unsaved count, last named save, recovery status.
+            var live = new Totals ();
+            foreach (var d in w.window.get_unsaved_documents ()) {
+                // A detached tab keeps its original location only in the record.
+                if (d.get_location () == null && str (w.tracked (d).meta, "source_uri") == "") live.drafts++;
+                else live.files++;
+            }
+            // Translators: tab count, unsaved files and drafts, last named save, recovery status.
             summary.label = _ ("Current window   ·   %s   ·   %s\nLast named save    %s\nAutomatic recovery    %s").printf (
                 tab_count (w.window.get_documents ().length ()),
-                unsaved_count (w.window.get_unsaved_documents ().length ()),
+                string.joinv ("   ·   ", live.labels ()),
                 last_text, w.core.problem ?? recovery) + (from == null ? "" : _ ("\nOpened from    %s").printf (title (from)));
             var current = data.lookup (w.current_session_id);
             summary.label += _ ("\nCurrent session    %s").printf (current == null ? _ ("None") : title (current));
-            if (auto_set != null && count (auto_set, true) > 0)
-                summary.label += "\n" + unresolved_count (count (auto_set, true));
+            if (auto_set != null && unresolved_tabs (auto_set) > 0)
+                summary.label += "\n" + unresolved_count (unresolved_tabs (auto_set));
             var list = new Listing (data, w.wid, w.current_session_id);
             list.filter = p.get_int ("filter");
             list.grouped = p.get_boolean ("group");
@@ -782,11 +788,13 @@ namespace SessionSaverPlugin {
             if (flag (s, "set_aside")) status.add (_ ("Set aside"));
             if (flag (s, "tracking_stopped")) status.add (_ ("Tracking stopped"));
             if (flag (s, "damaged")) status.add (_ ("Damaged"));
-            int issues = count (s, true);
+            int issues = unresolved_tabs (s);
             if (issues > 0) status.add (unresolved_count (issues));
-            if (pending > 0) status.add (unsaved_count (pending));
+            var totals = new Totals.of (data, s);
+            if (!totals.empty) status.add_all_array (totals.labels ());
             var detail = string.joinv ("\n", status.to_array ());
             uint n = docs (s).get_length ();
+            var changed = data.changed_drafts (s);
             Gtk.TreeIter parent;
             rows.append (out parent, null);
             rows.set (parent, Col.ID, id, Col.DOC, "", Col.TYPE, kind, Col.TITLE, label,
@@ -810,20 +818,13 @@ namespace SessionSaverPlugin {
                         else folder = full;
                     }
                 }
-                string state = str (d, "source_status");
-                if (state == "available" || state == "none") state = "";
-                else if (state != "") state = source_label (state);
-                if (state == "" && flag (d, "detached") && !flag (d, "appended_copy")) state = _ ("Detached");
-                if (flag (d, "reference_only")) state = _ ("Reference only\n") + state;
-                if (uri == "") state = _ ("Draft\n") + state;
-                else if (flag (d, "modified")) state = _ ("Unsaved\n") + state;
-                if (flag (d, "appended_copy")) state = _ ("Appended copy\n") + state;
+                string state = tab_status (d, changed[i]);
                 string text = name + (folder == "" ? "" : "\n" + folder);
                 string tip = name + (full == "" ? "" : "\n" + full) + "\n" + state;
                 Gtk.TreeIter child;
                 rows.append (out child, parent);
                 rows.set (child, Col.ID, id, Col.DOC, str (d, "document_id"), Col.URI, uri, Col.TITLE, text,
-                    Col.PAD, 34u, Col.STATE, state.strip (), Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (tip));
+                    Col.PAD, 34u, Col.STATE, state, Col.WEIGHT, 400, Col.TOOLTIP, Markup.escape_text (tip));
             }
         }
         private void updated () {
@@ -842,42 +843,11 @@ namespace SessionSaverPlugin {
                 yield w.core.run (() => {
                     var store = w.core.store;
                     snapshot = store.read ();
-                    var mounts = store.mounts ();
                     foreach (var key in snapshot.sessions.get_members ()) {
                         var s = snapshot.lookup (key);
                         if (!named (s) && store.in_use (s)) live.add (key);
-                        for (uint i = 0; i < docs (s).get_length (); i++) {
-                            var d = docs (s).get_object_element (i);
-                            try {
-                                string uri = str (d, "source_uri");
-                                if (flag (d, "reference_only")) {
-                                    if (uri.has_prefix ("file:///")) {
-                                        string state = reference_status (uri, excluded, mounts);
-                                        d.set_string_member ("source_status", state);
-                                    }
-                                    continue;
-                                }
-                                string? draft = store.payload (d, "draft");
-                                string? original = store.payload (d, "base");
-                                string state;
-                                if (uri == "") continue;
-                                var source = mounts.inspect (uri, excluded, d);
-                                if (!source.covered) state = "excluded";
-                                else if (!source.available) state = source.unavailable_status;
-                                else if (source.remote || source.network) continue; // Opening the manager must not poll remote servers.
-                                else if (draft == null) state = file_status (File.new_for_uri (uri));
-                                else {
-                                    var disk = new Disk (d, excluded, mounts, store.limit);
-                                    state = disk.compare (d, original, draft);
-                                    if (state == "modified" || state == "clean") state = "available";
-                                }
-                                d.set_string_member ("source_status", state);
-                            } catch (Error e) {
-                                d.set_string_member ("source_status", "damaged");
-                                s.set_boolean_member ("damaged", true);
-                            }
-                        }
                     }
+                    check_sources (store, snapshot, excluded, store.mounts ());
                 });
                 if (open && num (snapshot.root, "generation") >= num (data.root, "generation")) {
                     owners = live;
